@@ -32,6 +32,7 @@ import {
 import { DraftProcessEvents } from "./draft-process-events"
 import { ExecutionEvents } from "./execution-events"
 import { ResolverRuntime } from "./graphql-api"
+import { makeListRefreshSubscription } from "./list-refresh-events"
 import { ProcessDurationService } from "./process-duration-service"
 import { ProcessEvents } from "./process-events"
 import { createResolverExecutor } from "./resolver-utils"
@@ -479,6 +480,7 @@ export const rxdbSchema = Effect.gen(function* () {
       // biome-ignore lint/suspicious/noExplicitAny: graphql resolver type mismatch
     } as any,
     Subscription: {
+      listRefresh: yield* makeListRefreshSubscription,
       streamDraftProcessExecution,
       streamTodo,
       streamProcess,

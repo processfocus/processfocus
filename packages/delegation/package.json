@@ -17,10 +17,11 @@
   "dependencies": {
     "@pf/auth-policy": "workspace:*",
     "@pf/auth-session": "workspace:*",
+    "@pf/db-info": "workspace:*",
     "@pf/openauth": "workspace:*",
     "@pf/request-time": "workspace:*",
     "effect": "4.1.4",
-    "jose": "^6.2.17"
+    "jose": "^6.2.18"
   },
   "license": "SEE LICENSE IN LICENSE.md"
 }

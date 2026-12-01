@@ -419,7 +419,7 @@ export interface VerifyResult<T extends SubjectSchema> {
   /**
    * @internal
    */
-  aud: string
+  aud: string | string[]
   /**
    * The decoded subjects from the access token.
    *
@@ -998,9 +998,9 @@ export function createClient(input: ClientInput): Client {
         const validated = await subjects[result.payload.type]![
           "~standard"
         ].validate(result.payload.properties)
-        if (!validated.issues && result.payload.mode === "access")
+        if (!validated.issues && result.payload.mode === "access" && result.payload.aud)
           return {
-            aud: result.payload.aud as string,
+            aud: result.payload.aud,
             subject: {
               type: result.payload.type,
               properties: validated.value,

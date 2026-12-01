@@ -132,6 +132,7 @@ export const checkFeaturePermissions = (
       ? new DelegationPrincipal(session.delegation.id, {
           owner: session.email,
           name: session.delegation.name,
+          viewOnly: session.delegation.viewOnly,
           roles: session.roles,
           orgUnitId: session.orgUnitPath,
         })

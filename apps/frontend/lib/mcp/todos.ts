@@ -188,10 +188,6 @@ const completeMetadata = {
 export const completeTodoTool = {
   metadata: completeMetadata,
   call: async (context, input) => {
-    if (!context.canAct)
-      return toolError(
-        "This connection has View work access and cannot complete To-Dos.",
-      )
     const args = Schema.decodeUnknownOption(CompleteArguments)(input)
     if (Option.isNone(args))
       return toolError(

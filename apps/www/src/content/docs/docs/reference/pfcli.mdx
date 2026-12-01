@@ -14,6 +14,7 @@ Pass an organisation directory directly to local commands. For example:
 ```bash
 pfcli import ./my-org --database-path ./data.db --issuer-url http://localhost:4020
 pfcli invitation registration-link ./my-org --email alice@example.com --frontend-url http://localhost:3000
+pfcli invitation registration-link --project "$PROJECT" --env dev --email alice@example.com
 ```
 
 Use `--database-path` for a local database outside the organisation's default

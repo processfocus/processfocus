@@ -50,6 +50,7 @@ const createUser = async (persona: string): Promise<PasskeyUser> => {
     createPasskeyUser(activeBrowser, {
       baseURL,
       graphqlEndpoint: endpoint,
+      verifyAt: process.env["BASE_URL"] ? "dashboard" : "graphql",
       workerIndex: Number(process.env["CUCUMBER_WORKER_ID"] ?? 0),
       invite: async (email) => {
         const machine = await runAuthenticate()

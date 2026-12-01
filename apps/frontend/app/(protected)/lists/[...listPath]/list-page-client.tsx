@@ -36,7 +36,9 @@ import {
   cn,
 } from "@pf/shadcn-components"
 import { ListCreateButton } from "../components/list-create-form"
+import { useListRefreshHints } from "../hooks/use-list-refresh-hints"
 import { useListSearchParams } from "../lib/list-process-dialog"
+import { isCurrentList } from "../lib/list-refresh"
 import { formatCellValue } from "../utils"
 import { useListRefresh } from "@/app/(protected)/lists/lib/list-refresh-provider"
 import { AnonymousPageLink } from "@/components/anonymous-page-link"
@@ -237,14 +239,6 @@ function triggerDownload(url: string): void {
   document.body.append(link)
   link.click()
   link.remove()
-}
-
-function isCurrentList(pathname: string, listPath: string) {
-  try {
-    return decodeURIComponent(pathname) === `/lists${listPath}`
-  } catch {
-    return false
-  }
 }
 
 export function ListControlsClient({
@@ -487,6 +481,25 @@ export function ListTableClient(
       }),
     [page, props.listResult.limit, props.filter, props.sort],
   )
+  const fetch = useCallback(
+    (query: typeof variables) =>
+      fetchFreshListData(client, props.currentList, query),
+    [client, props.currentList],
+  )
+  useListRefreshHints({
+    listPath: props.listPath,
+    watched: props.currentList.watchForRefresh,
+    variables,
+    isRefreshing: () => state.isRefreshing(props.listPath, variables),
+    refresh: (canApply) =>
+      state.refreshWatched(
+        props.listPath,
+        variables,
+        props.listResult,
+        fetch,
+        canApply,
+      ),
+  })
   const result = state.read(
     props.listPath,
     variables,
@@ -498,23 +511,15 @@ export function ListTableClient(
       props.listPath,
       variables,
       props.listResult,
-      (query) => fetchFreshListData(client, props.currentList, query),
+      fetch,
       snapshot,
     )
-  }, [
-    state,
-    snapshot,
-    props.listPath,
-    props.listResult,
-    variables,
-    client,
-    props.currentList,
-  ])
+  }, [state, snapshot, props.listPath, props.listResult, variables, fetch])
   useEffect(() => {
     if (
       result.kind !== "ready" ||
       result.data.page === variables.page ||
-      decodeURIComponent(window.location.pathname) !== `/lists${props.listPath}`
+      !isCurrentList(window.location.pathname, props.listPath)
     )
       return
     const url = new URL(window.location.href)

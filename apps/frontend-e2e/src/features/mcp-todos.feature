@@ -15,3 +15,8 @@ Feature: Work on actionable To-Dos over public MCP
     Then MCP renewal and disconnect leave the other client and Dashboard session working
     And an acting MCP client completes that approval only after confirmation and recovers a lost reply
     And the created approval remains absent after a hard refresh
+
+  @timeout:180000
+  Scenario: A user without issuance permission can decline a blocked MCP request
+    Given I am authenticated as provider user "settings-providers@example.com" with roles "/Employee"
+    Then I can deny a blocked MCP request with its original state

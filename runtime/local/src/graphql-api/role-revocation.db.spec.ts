@@ -36,10 +36,12 @@ import { createClient } from "@pf/openauth/client"
 import { storeOrganisation } from "@pf/org-to-db"
 import { buildDynamicSchema } from "@pf/org-to-graphql-schema"
 import {
+  List,
   OrgUnit,
   Organisation,
   OrganisationProviderTest,
   Role,
+  markRawSqlWrite,
 } from "@pf/process"
 import { RequestTime } from "@pf/request-time"
 import { TypedSqliteDrizzle } from "@pf/service-drizzle-sqlite"
@@ -57,6 +59,10 @@ import { SqliteQueueServiceLive } from "@pf/sqlite-queue-service"
 import { TodoSummaryComputationLive } from "@pf/todo-summary"
 import { DraftProcessEventsLive } from "../services/draft-process-events"
 import { ExecutionEventsLive } from "../services/execution-events"
+import {
+  ListRefreshEventsLive,
+  localCommittedTables,
+} from "../services/list-refresh-events"
 import {
   LocalDocumentStoreConfig,
   LocalDocumentStoreServiceLive,
@@ -82,8 +88,23 @@ const tokenSchema = Schema.decodeUnknownSync(
 async function fixture(additionalPolicy = "") {
   const dir = await mkdtemp("/tmp/opencode/role-revocation-")
   const org = new Organisation({ name: "Role revocation" })
-  for (const name of ["Administrator", "Employee", "Never"])
-    new Role(org, name, { name })
+  const adminRole = new Role(org, "Administrator", { name: "Administrator" })
+  for (const name of ["Employee", "Never"]) new Role(org, name, { name })
+  new List(org, "watched", {
+    name: "Watched",
+    roles: [adminRole],
+    watchTables: [schema.providerUser],
+    output: { name: Schema.String },
+    query: () =>
+      Effect.gen(function* () {
+        const db = yield* TypedSqliteDrizzle
+        const items = yield* db
+          .select({ name: schema.providerUser.name })
+          .from(schema.providerUser)
+          .where(eq(schema.providerUser.email, "owner@example.test"))
+        return { items, totalCount: items.length }
+      }).pipe(Effect.orDie),
+  })
   const finance = new OrgUnit(org, "finance", {
     name: "Finance",
     type: "department",
@@ -163,6 +184,7 @@ async function fixture(additionalPolicy = "") {
       TodoEventsLive,
       ProcessEventsLive,
       ExecutionEventsLive,
+      localCommittedTables(org).pipe(Layer.provideMerge(ListRefreshEventsLive)),
       Layer.succeed(DynamicSchemaConfig, {
         schemaPath: join(dir, "org.graphql"),
       }),
@@ -265,6 +287,22 @@ async function fixture(additionalPolicy = "") {
         })
       ).json(),
     )
+  const subscribeToList = async (token: string) => {
+    const { schema, subscribe, contextFactory, parse } = yoga.getEnveloped({
+      request: new Request("http://localhost/graphql", {
+        headers: { authorization: `Bearer ${token}` },
+      }),
+    })
+    const result = await subscribe({
+      schema,
+      document: parse('subscription { listRefresh(listPath: "/watched") }'),
+      contextValue: await contextFactory(),
+    })
+    if (!(Symbol.asyncIterator in result)) {
+      throw new Error(`List subscription failed: ${JSON.stringify(result)}`)
+    }
+    return result[Symbol.asyncIterator]()
+  }
   const login = async (email = "owner@example.test") => {
     app = await makeApp(email)
     const { challenge, url } = await client.authorize(
@@ -353,6 +391,7 @@ async function fixture(additionalPolicy = "") {
     runtime,
     seeded,
     query,
+    subscribeToList,
     login,
     refresh,
     prepare,
@@ -367,6 +406,75 @@ async function fixture(additionalPolicy = "") {
     },
   }
 }
+
+test("a marked raw write refreshes an authorised List and delivery checks live access", async () => {
+  const f = await fixture(
+    `forbid(principal == PF::ProviderUser::"other@example.test", action == PF::Action::"query", resource == PF::GraphQLField::"Query.listWatched");`,
+  )
+  try {
+    const owner = await f.login()
+    const other = await f.login("other@example.test")
+    const forbiddenBrowse = await f.subscribeToList(other.access_token)
+    expect(await forbiddenBrowse.next()).toMatchObject({ done: true })
+    await f.withdrawPolicy()
+    const employee = await f.switchRole(other, "/Employee")
+    const denied = await f.subscribeToList(employee.access_token)
+    expect(await denied.next()).toMatchObject({ done: true })
+
+    const subscription = await f.subscribeToList(owner.access_token)
+    const rename = (name: string) =>
+      f.runtime.runPromise(
+        markRawSqlWrite(
+          schema.providerUser,
+          (sql) =>
+            sql`UPDATE pf_provider_user SET name = ${name} WHERE email = 'owner@example.test'`,
+        ),
+      )
+    try {
+      const listQuery = "{ listWatched { items { name } } }"
+      expect((await f.query(owner.access_token, listQuery)).data).toEqual({
+        listWatched: { items: [{ name: "owner@example.test" }] },
+      })
+      await rename("Updated")
+      expect(
+        await Promise.race([
+          subscription.next(),
+          Bun.sleep(1000).then(() => null),
+        ]),
+      ).toEqual({
+        done: false,
+        value: { data: { listRefresh: true } },
+      })
+      expect((await f.query(owner.access_token, listQuery)).data).toEqual({
+        listWatched: { items: [{ name: "Updated" }] },
+      })
+
+      const administrator = await f.login("other@example.test")
+      expect((await f.removeAdmin(administrator.access_token)).data).toEqual({
+        updateProviderUser: { __typename: "UpdateProviderUserSuccess" },
+      })
+      const authorised = await f.subscribeToList(administrator.access_token)
+      try {
+        await rename("Updated again")
+        expect(await authorised.next()).toMatchObject({
+          done: false,
+          value: { data: { listRefresh: true } },
+        })
+        const afterRevocation = await Promise.race([
+          subscription.next(),
+          Bun.sleep(100).then(() => null),
+        ])
+        expect(afterRevocation).toBeNull()
+      } finally {
+        await authorised.return?.()
+      }
+    } finally {
+      await subscription.return?.()
+    }
+  } finally {
+    await f.close()
+  }
+}, 60_000)
 
 test("time-dependent role permission is rechecked at protected use after mechanical redemption and renewal", async () => {
   const f = await fixture(

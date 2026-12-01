@@ -16,6 +16,7 @@ mock.module("@/components/config-provider", () => ({
 const recreate = mock(async () => ({ success: true, errors: [] }))
 mock.module("@/lib/collections/replication-registry", () => ({
   recreateAllReplications: recreate,
+  resyncReplication: () => {},
 }))
 const { DevImportCompletedProvider } = await import(
   "../lib/dev/import-completed-query-invalidation"
@@ -26,9 +27,16 @@ test("an import refreshes List discovery but defers process data until the retai
     url: "http://localhost/processes/start/key-request?returnTo=/lists/register",
   })
   let deliver: ((event: MessageEvent<string>) => void) | undefined
+  let deliverFailure: ((event: MessageEvent<string>) => void) | undefined
   class Events {
     set onmessage(handler: (event: MessageEvent<string>) => void) {
       deliver = handler
+    }
+    addEventListener(
+      type: string,
+      handler: (event: MessageEvent<string>) => void,
+    ) {
+      if (type === "import-failure") deliverFailure = handler
     }
     close() {}
   }
@@ -58,6 +66,19 @@ test("an import refreshes List discovery but defers process data until the retai
     client.setQueryData(["formMetadata"], {})
     await render()
     expect(deliver).toBeDefined()
+    await act(() =>
+      deliverFailure!(
+        new dom.window.MessageEvent("import-failure", {
+          data: '"Could not compile the Process"',
+        }),
+      ),
+    )
+    expect(
+      document.querySelector('[aria-live="polite"]')?.textContent,
+    ).toContain("Could not compile the Process")
+    expect(client.getQueryState(["availableLists"])?.isInvalidated).toBe(false)
+    expect(client.getQueryState(["formMetadata"])?.isInvalidated).toBe(false)
+    expect(recreate).not.toHaveBeenCalled()
     await act(() =>
       deliver!(
         new dom.window.MessageEvent("message", {

@@ -99,6 +99,7 @@ const inspect = {
 }
 const start = {
   name: "start_process",
+  annotations: { readOnlyHint: false },
   description:
     "Submit an inspected Process start form only when the user explicitly chooses to start it and the target and answers are clear. Creating a List record does not start a Process. If both meanings are plausible, ask before writing and wait for the user's choice. For a related start keep the inspected listContext. Include displayed editable defaults the user accepted as explicit answers. Retain the exact executionId, processPath, input and listContext before sending; use those unchanged arguments to recover a lost response, never submit again to find out what happened.",
   inputSchema: {
@@ -168,8 +169,8 @@ interface StartReceipt {
   readonly expiresAt: number
   started: boolean
 }
-// The receipts share the local MCP grant lifetime boundary: process-local,
-// no answers or credentials stored, and never replay an uncertain mutation.
+// Process-local receipts bind a submission to its Delegation generation. They
+// store no answers or credentials and never replay an uncertain mutation.
 const receipts = new Map<string, StartReceipt>()
 const receiptLifetime = 60 * 60 * 1000
 const unavailable = () => toolError("The Process is not available to start.")
@@ -240,8 +241,6 @@ export const callProcessTool = ({
     }
     if (name !== inspect.name && name !== start.name && name !== recover.name)
       return toolError("Unknown tool.")
-    if ((name === start.name || name === recover.name) && !access.canAct)
-      return toolError("A View and act grant is required.")
 
     const started = (id: string) =>
       toolData({
@@ -290,10 +289,6 @@ export const callProcessTool = ({
       return toolError("Supply a Process path and optional form answers.")
     const { input: answers = {}, listContext } = inspection.value
     const processPath = normalizeProcessPath(inspection.value.processPath)
-    if (listContext && !access.canAct)
-      return toolError(
-        "A View and act grant is required for a related Process.",
-      )
     const { processStartForm: form } = yield* Effect.tryPromise(() =>
       client.request(startForm, { processPath, input: answers }),
     )
@@ -427,7 +422,7 @@ const fingerprint = (
   createHash("sha256")
     .update(
       JSON.stringify([
-        access.userId,
+        access.generationId,
         path,
         canonical(answers),
         canonical(listContext),

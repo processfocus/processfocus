@@ -153,7 +153,15 @@ export const stageVerifiedBrowserPluginArtifact = (options: {
     options.outputDirectory,
     `${options.expectedSha256}${options.stagedExtension}`,
   )
-  copyFileSync(realArtifactPath, stagedPath)
+  // A watched organisation build usually leaves most form artifacts unchanged.
+  // Avoid needlessly invalidating Next's compiled modules for those files.
+  if (
+    !existsSync(stagedPath) ||
+    createHash("sha256").update(readFileSync(stagedPath)).digest("hex") !==
+      options.expectedSha256
+  ) {
+    copyFileSync(realArtifactPath, stagedPath)
+  }
   return stagedPath
 }
 

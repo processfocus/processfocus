@@ -4,6 +4,12 @@ export const frontendArtifactPrefix = (
   environment: string,
 ): string => `pf/${project}/${environment}/frontend/`
 
+/** CloudFormation-generated physical name, with no version or alias suffix. */
+export const generatedBackendLambdaNamePattern = (
+  stackName: string,
+  logicalId: string,
+): string => `${stackName.slice(0, 25)}-${logicalId.slice(0, 24)}-????????????`
+
 /** Capabilities shared by ordinary and controller-managed build identities. */
 export const dockerBuildActions = {
   logs: ["logs:CreateLogStream", "logs:PutLogEvents"],

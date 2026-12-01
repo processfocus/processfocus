@@ -5,36 +5,11 @@ import { Context, Layer } from "effect"
 import * as schema from "@pf/drizzle-sqlite"
 import { makeSqliteDrizzle } from "./make-sqlite-drizzle"
 
-const relations = defineRelations(schema, (r) => ({
-  process: {
-    orgUnit: r.one.orgUnit({
-      from: r.process.orgUnitId,
-      to: r.orgUnit.id,
-      optional: false,
-    }),
-  },
-  providerUser: {
-    user: r.one.user({
-      from: r.providerUser.userId,
-      to: r.user.id,
-      optional: false,
-    }),
-    orgUnit: r.one.orgUnit({
-      from: r.providerUser.orgUnitId,
-      to: r.orgUnit.id,
-      optional: false,
-    }),
-  },
-  providerUserRole: {
-    role: r.one.role({
-      from: r.providerUserRole.roleId,
-      to: r.role.id,
-      optional: false,
-    }),
-  },
-}))
+// Generated table entries replace the empty entries; views still get queried
+// through the defaults since the generator only emits relations for tables.
+const relations = { ...defineRelations(schema), ...schema.schemaRelations }
 
-type TypedSqliteDatabase = SqliteRemoteDatabase<typeof schema, typeof relations>
+type TypedSqliteDatabase = SqliteRemoteDatabase<unknown, typeof relations>
 /**
  * Tag for typed Drizzle ORM database service.
  *
@@ -78,5 +53,5 @@ export class TypedSqliteDrizzle extends Context.Service<
  */
 export const TypedSqliteDrizzleLayer = Layer.effect(
   TypedSqliteDrizzle,
-  makeSqliteDrizzle({ schema, relations }),
+  makeSqliteDrizzle({ relations }),
 )

@@ -1,3 +1,5 @@
+import { createCollection } from "@tanstack/db"
+import { rxdbCollectionOptions } from "@tanstack/rxdb-db-collection"
 import type { ServerWebSocket } from "bun"
 import { Schema } from "effect"
 import { type RxCollection, createRxDatabase } from "rxdb"
@@ -6,6 +8,11 @@ import { filter, firstValueFrom, timeout } from "rxjs"
 import { getRealtimeRecipientId } from "@pf/auth-session/realtime-recipient"
 import { getSessionCacheScope } from "../lib/auth/session-cache-scope"
 import { createReplication } from "../lib/collections/replication-factory"
+import {
+  registerReplication,
+  unregisterReplication,
+} from "../lib/collections/replication-registry"
+import { refreshImportCompletedCollections } from "../lib/dev/import-completed-refresh"
 import { expect, it } from "bun:test"
 
 type Doc = { id: string; updatedAt: number }
@@ -26,7 +33,7 @@ const frameSchema = Schema.decodeUnknownSync(
   ),
 )
 
-it("resyncs unordered Process notifications without skipping other changes at the same revision", async () => {
+it("applies Process tombstones to the open catalog after live notification or import readiness", async () => {
   let revision = 1
   let socket: ServerWebSocket<undefined> | undefined
   let operationId = ""
@@ -48,10 +55,10 @@ it("resyncs unordered Process notifications without skipping other changes at th
       const documents =
         checkpoint && checkpoint.updatedAt >= revision
           ? []
-          : ["a", "z"].map((id) => ({
+          : ["a", "m", "z"].map((id) => ({
               id,
               updatedAt: revision,
-              deleted: revision === 2,
+              deleted: revision === 3 || (revision === 2 && id !== "m"),
             }))
       return Response.json({
         data: {
@@ -124,12 +131,24 @@ it("resyncs unordered Process notifications without skipping other changes at th
       variables: {},
     }),
   })
+  const catalog = createCollection(
+    rxdbCollectionOptions({ rxCollection: db.docs, startSync: true }),
+  )
+  registerReplication(
+    "Process",
+    async () => {
+      throw new Error("Import must keep the active Process replication")
+    },
+    async () => {},
+    () => replication.reSync(),
+  )
   try {
     await replication.awaitInitialReplication()
     await subscribed.promise
     await caughtUp.promise
     await replication.awaitInSync()
-    expect(await db.docs.find().exec()).toHaveLength(2)
+    await catalog.preload()
+    expect([...catalog.keys()].sort()).toEqual(["a", "m", "z"])
     revision = 2
     // Only the higher-ID event arrives; the lower-ID event is lost. Applying
     // this checkpoint directly leaves "a" cached forever after reconnect.
@@ -147,15 +166,39 @@ it("resyncs unordered Process notifications without skipping other changes at th
         },
       }),
     )
-    const rows = await firstValueFrom(
+    await firstValueFrom(
+      db.docs.find().$.pipe(
+        filter((rows) => rows.length === 1),
+        timeout(1500),
+      ),
+    )
+    expect([...catalog.keys()]).toEqual(["m"])
+    expect(checkpoints).toContainEqual({ id: "z", updatedAt: 1 })
+
+    // The last Process is removed, and the browser misses the WebSocket event.
+    // A successful import with no live paths must still pull the tombstone.
+    revision = 3
+    const removed = firstValueFrom(
       db.docs.find().$.pipe(
         filter((rows) => rows.length === 0),
         timeout(1500),
       ),
     )
-    expect(rows).toEqual([])
-    expect(checkpoints).toContainEqual({ id: "z", updatedAt: 1 })
+    await refreshImportCompletedCollections(
+      {
+        appSyncEventsHttpEndpoint: "",
+        graphqlEndpoint: server.url.href,
+        wsEndpoint: server.url.href.replace("http:", "ws:"),
+      },
+      session.userId,
+      { processPaths: [] },
+    )
+    await removed
+    expect(catalog.size).toBe(0)
+    expect(checkpoints).toContainEqual({ id: "z", updatedAt: 2 })
   } finally {
+    unregisterReplication("Process")
+    await catalog.cleanup()
     await replication.cancel()
     await db.remove()
     server.stop(true)

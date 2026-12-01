@@ -18,7 +18,11 @@ import {
   makeQueueLayer,
 } from "../../../runtime/local/src/test-support/queue-auth-stubs"
 import { PurchaseRequest } from "../src/purchase-request"
-import { TypedDemoDrizzleLayer } from "../src/schema/typed-drizzle"
+import { purchaseOrder } from "../src/schema/schema"
+import {
+  TypedDemoDrizzle,
+  TypedDemoDrizzleLayer,
+} from "../src/schema/typed-drizzle"
 import { expect, it } from "bun:test"
 
 it("starts the maintained purchase request through GraphQL, persists decoded values and rejects direct validation bypasses", async () => {
@@ -83,7 +87,12 @@ it("starts the maintained purchase request through GraphQL, persists decoded val
           ).text(),
         )
         yield* sql.unsafe(migration)
-        yield* sql`INSERT INTO purchase_order (id, item, price) VALUES ('existing', 'Purchased laptop', 500)`
+        const db = yield* TypedDemoDrizzle
+        yield* db.insert(purchaseOrder).values({
+          id: "existing",
+          item: "Purchased laptop",
+          price: 500,
+        })
         yield* sqliteDbCase.storeOrganisation(org)
         yield* sqliteDbCase.ensureProviderUser({
           email,

@@ -206,7 +206,8 @@ control token. Its `secret-login-presentation` operation toggles only the
 hydrated provider presentation value; `presentation-policy` independently grants
 or removes same-owner listing and issuance for the fixture Delegation. Verify all
 four combinations: the login page follows only `visible`, the profile's **Act on
-behalf** entry follows only the policy, and creation follows issuance policy.
+behalf** entry follows listing policy, and Delegations cannot create or replace
+secrets even with an organisation permit.
 Do not attach the handoff, browser storage, network capture, or any screenshot
 that contains a disclosed secret.
 

@@ -65,7 +65,9 @@ it("persists login and explicit logout intent through native local authenticatio
         const db = yield* TypedSqliteDrizzle
         const sql = yield* SqlClient.SqlClient
         // Ordinary OAuth storage must retain its own lock budget.
-        expect(yield* db.all(drizzleSql`PRAGMA busy_timeout`)).toEqual([[5000]])
+        expect(yield* db.values(drizzleSql`PRAGMA busy_timeout`)).toEqual([
+          [5000],
+        ])
         const [org] = yield* db
           .insert(schema.orgUnit)
           .values({ name: "Root", path: "/", orgUnitLevel: "root" })

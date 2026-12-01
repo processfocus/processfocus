@@ -16,6 +16,7 @@ namespace PF {
 
     // Membership does not inherit ProviderUser's type or attributes.
     entity Delegation in [ProviderUser, OrgUnit, Role] {
+        viewOnly: Bool,
         owner: ProviderUser,
         name: String,
         roles: Set<Role>,
@@ -91,11 +92,13 @@ namespace PF {
         stage: String,
         environment: String,
         todoId?: String,
+        inspectingStep?: Bool,
         assignedTo?: ProviderUser,
         cronStart?: Bool,
     };
 
-    action viewEmbeddedForm appliesTo {
+    action viewOnlyAllowed;
+    action viewEmbeddedForm in [viewOnlyAllowed] appliesTo {
         principal: [ProviderUser, Delegation, ServiceAccount],
         resource: Step,
         context: RequestContext,
@@ -115,7 +118,7 @@ namespace PF {
     };
 
     // View action for executions and lists
-    action view appliesTo {
+    action view in [viewOnlyAllowed] appliesTo {
         principal: [ProviderUser, Delegation, ServiceAccount],
         resource: [Execution, List],
         context: RequestContext,
@@ -147,7 +150,7 @@ namespace PF {
         context: RequestContext,
     };
 
-    action login appliesTo {
+    action login in [viewOnlyAllowed] appliesTo {
         principal: [ProviderUser, Delegation],
         resource: Application,
         context: RequestContext,
@@ -211,7 +214,7 @@ namespace PF {
     };
 
     // GraphQL field authorization actions
-    action query appliesTo {
+    action query in [viewOnlyAllowed] appliesTo {
         principal: [ProviderUser, Delegation, ServiceAccount],
         resource: GraphQLField,
         context: RequestContext,
@@ -223,14 +226,14 @@ namespace PF {
         context: RequestContext,
     };
 
-    action subscription appliesTo {
+    action subscription in [viewOnlyAllowed] appliesTo {
         principal: [ProviderUser, Delegation, ServiceAccount],
         resource: GraphQLField,
         context: RequestContext,
     };
 
     // Download action for files
-    action download appliesTo {
+    action download in [viewOnlyAllowed] appliesTo {
         principal: [ProviderUser, Delegation],
         resource: File,
         context: RequestContext,

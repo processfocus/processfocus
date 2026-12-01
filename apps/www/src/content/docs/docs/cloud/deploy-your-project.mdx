@@ -2,6 +2,73 @@
 title: Deploy your project
 ---
 
+## Deploy from your terminal with pfcli
+
+Run these commands from your organisation directory. If you followed
+[Creating your first process](/docs/creating-your-first-process/), you already
+installed the CLI in your project; `bun run pfcli` runs that local copy. Otherwise, install `@processfocus/cli` at the same version as
+your `processfocus` package. Keep the lockfile and leave `platformRef` unset
+to deploy the public release you tested locally.
+
+Sign in to the Console that hosts your project. If you use a different
+Console, replace the URL in the login command. Later commands use the Console
+you logged in to.
+
+```bash
+bun run pfcli auth login --base-url https://console.processfocus.com
+bun run pfcli projects
+```
+
+If you need a new project, run `bun run pfcli project create --name my-org
+--region <region-id>` with a region ID from your Console. Use the project
+number from the creation receipt or the project list. For a new project,
+create a stage for configuration and an environment to deploy into:
+
+```bash
+PROJECT=your-project-number
+bun run pfcli stage add --project "$PROJECT" dev
+bun run pfcli env add --project "$PROJECT" --stage dev dev
+```
+
+For an existing environment, skip creation and use its stage and environment
+names below. If your organisation uses Google sign-in, export its
+`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in your shell, then copy them
+to the stage. Passing just the key reads its value from the environment.
+
+```bash
+bun run pfcli config set --project "$PROJECT" --stage dev GOOGLE_CLIENT_ID
+bun run pfcli config set --project "$PROJECT" --stage dev GOOGLE_CLIENT_SECRET --secret
+bun run pfcli deploy . --project "$PROJECT" --env dev
+```
+
+The CLI builds and uploads the organisation, waits for the deployment, and
+prints the frontend URL. If it reports `InsufficientProjectCredit`, ask an
+operator to run **Add Project Credit** for your project number, then retry.
+If your terminal disconnects, check whether the deployment is still running
+before starting another:
+
+```bash
+bun run pfcli deploy status --project "$PROJECT" --env dev
+```
+
+Open `/login` on the printed frontend URL. For Google sign-in, register that
+origin followed by `/oauth/google/callback` as an authorised redirect URI
+on the Google OAuth client. Sign in with an invited email address if your
+organisation is invite-only. Redeploy after changing stage configuration.
+
+### Register a hosted passkey
+
+For an invite-only organisation using passkeys, skip the Google configuration
+and callback. After deployment, generate a registration link for the invited
+email on the hosted environment:
+
+```bash
+bun run pfcli invitation registration-link --project "$PROJECT" --env dev --email admin@example.com
+```
+
+Replace the sample email with the address in your invitation. Deliver the link
+privately to that person; anyone holding it can use it to register the passkey.
+
 ## Deploy from GitHub Actions
 
 Your own GitHub repository can deploy to Process Focus Cloud using OpenID

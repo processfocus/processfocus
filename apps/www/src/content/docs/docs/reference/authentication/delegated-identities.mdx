@@ -1,6 +1,7 @@
 ---
 title: Delegated identities
 description: How an agent signs in and acts on behalf of an existing user.
+reviewed: true
 ---
 
 A delegation lets an agent act on behalf of an existing user without going
@@ -8,9 +9,6 @@ through that user's interactive sign-in. Unlike a [system
 identity](/docs/reference/authentication/system-identities/), a delegation is
 linked to a user. It still has its own identity, so Process Focus can record
 which actions the delegation performed on the user's behalf.
-
-Unlike an agent using your interactive session, a delegation identifies both
-the agent and the user on whose behalf it acts.
 
 ## Enable secret sign-in in code
 
@@ -52,3 +50,7 @@ A delegation token is the named record; its secret is the credential used to
 sign in. Replacing a secret keeps the delegation's identity but invalidates
 the previous secret. Keep the secret private: anyone who has it can sign in
 as the delegation while it is valid.
+
+## MCP
+
+An MCP connection acts as a delegated identity.

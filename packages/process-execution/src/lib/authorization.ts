@@ -48,6 +48,7 @@ export const buildPrincipal = (
       return new DelegationPrincipal(props.delegation.id, {
         owner: props.email,
         name: props.delegation.name,
+        viewOnly: props.delegation.viewOnly,
         roles: props.roles,
         orgUnitId: props.orgUnitPath,
       })

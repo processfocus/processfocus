@@ -597,15 +597,6 @@ export const generateRelations = (
   typeMap: Map<string, TypeDeclaration>,
 ): string[] => {
   const relationDefs: string[] = []
-  const edgeName = (
-    type: TypeDeclaration,
-    attr: AttributeNode,
-  ): string | undefined =>
-    type.attributes.some(
-      (other) => other !== attr && other.baseName === attr.baseName,
-    )
-      ? `${toCamelCase(type.name)}_${toCamelCase(attr.name)}`
-      : undefined
 
   for (const type of program.types) {
     const constName = toCamelCase(type.name)
@@ -618,13 +609,14 @@ export const generateRelations = (
       if (referencedType) {
         const relationName = toCamelCase(attr.name)
         const referencedConstName = toCamelCase(referencedType.name)
-        const name = edgeName(type, attr)
         relations.push(
-          `  ${relationName}: one(${referencedConstName}, {\n` +
-            (name ? `    relationName: "${name}",\n` : "") +
-            `    fields: [${constName}.${relationName}Id],\n` +
-            `    references: [${referencedConstName}.id],\n` +
-            "  }),",
+          `    ${relationName}: r.one.${referencedConstName}({\n` +
+            `      from: r.${constName}.${relationName}Id,\n` +
+            `      to: r.${referencedConstName}.id,\n` +
+            (!attr.optional && referencedType.name !== type.name
+              ? "      optional: false,\n"
+              : "") +
+            "    }),",
         )
 
         // Track self-references for adding "many" relation later
@@ -644,7 +636,7 @@ export const generateRelations = (
       for (const attr of otherType.attributes) {
         if (attr.baseName === type.name) {
           const otherConstName = toCamelCase(otherType.name)
-          const name = edgeName(otherType, attr)
+          const to = `r.${otherConstName}.${toCamelCase(attr.name)}Id`
 
           if (attr.isSpecialization) {
             // Specialization: parent has "one" relation to child
@@ -652,11 +644,7 @@ export const generateRelations = (
             if (!oneRelations.has(relationName)) {
               oneRelations.add(relationName)
               relations.push(
-                `  ${relationName}: one(${otherConstName}, {\n` +
-                  (name ? `    relationName: "${name}",\n` : "") +
-                  `    fields: [${constName}.id],\n` +
-                  `    references: [${otherConstName}.${toCamelCase(attr.name)}Id],\n` +
-                  "  }),",
+                `    ${relationName}: r.one.${otherConstName}({ from: r.${constName}.id, to: ${to} }),`,
               )
             }
           } else {
@@ -666,7 +654,7 @@ export const generateRelations = (
               manyRelations.add(relationName)
               // Preserve the existing inverse's first foreign-key edge.
               relations.push(
-                `  ${relationName}: many(${otherConstName}${name ? `, { relationName: "${name}" }` : ""}),`,
+                `    ${relationName}: r.many.${otherConstName}({ from: r.${constName}.id, to: ${to} }),`,
               )
             }
           }
@@ -675,39 +663,25 @@ export const generateRelations = (
     }
 
     // Add "many" relations for self-references (children)
-    if (selfReferenceAttrs.length > 0) {
-      const relationName = "children"
-      if (!manyRelations.has(relationName)) {
-        manyRelations.add(relationName)
-        const firstAttr = selfReferenceAttrs[0]
-        const name = firstAttr ? edgeName(type, firstAttr) : undefined
-        relations.push(
-          `  ${relationName}: many(${constName}${name ? `, { relationName: "${name}" }` : ""}),`,
-        )
-      }
+    const selfReference = selfReferenceAttrs[0]
+    if (selfReference && !manyRelations.has("children")) {
+      relations.push(
+        `    children: r.many.${constName}({ from: r.${constName}.id, to: r.${constName}.${toCamelCase(selfReference.name)}Id }),`,
+      )
     }
 
     if (relations.length > 0) {
-      const hasOne = relations.some((r) => r.includes("one("))
-      const hasMany = relations.some((r) => r.includes("many("))
-
-      let helperParams = "({ "
-      if (hasOne && hasMany) {
-        helperParams += "one, many "
-      } else if (hasOne) {
-        helperParams += "one "
-      } else {
-        helperParams += "many "
-      }
-      helperParams += "})"
-
-      relationDefs.push(
-        `\nexport const ${constName}Relations = relations(${constName}, ${helperParams} => ({`,
-        ...relations,
-        "}))",
-      )
+      relationDefs.push(`  ${constName}: {`, ...relations, "  },")
     }
   }
 
-  return relationDefs
+  if (relationDefs.length === 0) return []
+
+  return [
+    "export const schemaRelations = defineRelations({",
+    ...program.types.map((type) => `  ${toCamelCase(type.name)},`),
+    "}, (r) => ({",
+    ...relationDefs,
+    "}))",
+  ]
 }

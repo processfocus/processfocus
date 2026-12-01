@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs"
+import { EmailSender, NotificationDeliveryConfig } from "@processfocus/runtime"
 import type { Context } from "effect"
 import {
   DateTime,
@@ -46,6 +47,7 @@ import {
   OrgUnit,
   Organisation,
   OrganisationProvider,
+  OrganisationProviderTest,
   Process,
   Role,
   normalizePath,
@@ -748,6 +750,64 @@ const makeLayers = (
       schemaPath: "/tmp/org.graphql",
     }),
   )
+
+it.each([
+  { source: "export", identified: true, loggingOnly: false, available: true },
+  { source: "none", identified: true, loggingOnly: false, available: false },
+  { source: "export", identified: true, loggingOnly: true, available: false },
+  { source: "export", identified: false, loggingOnly: false, available: false },
+  {
+    source: "deprecated property",
+    identified: true,
+    loggingOnly: false,
+    available: true,
+  },
+] as const)(
+  "reports task assignment email availability with $source (identity: $identified, logging only: $loggingOnly)",
+  async ({ source, identified, loggingOnly, available }) => {
+    const emailLayer = Layer.merge(
+      Layer.succeed(EmailSender, {
+        ...(loggingOnly ? { loggingOnly: true } : {}),
+        send: () => Effect.die("Availability checks must not send email"),
+      }),
+      Layer.succeed(NotificationDeliveryConfig, {
+        getFrontendBaseUrl: () => "https://app.example.test",
+        getSenderIdentity: () =>
+          identified ? { email: "sender@example.test" } : undefined,
+        getEnvironment: () => undefined,
+      }),
+    )
+    const org = new Organisation({
+      name: "Email availability",
+      ...(source === "deprecated property"
+        ? { notificationEmailLayer: () => emailLayer }
+        : {}),
+    })
+    const provider = OrganisationProviderTest(
+      org,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      [],
+      source === "export" ? emailLayer : undefined,
+    )
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const schema = yield* systemSchema
+        // The fixture email services need no HTTP or document store.
+        const resolveAvailability = schema.resolvers?.SettingsUserDetail
+          ?.taskAssignmentEmailAvailable as () => Effect.Effect<
+          boolean,
+          never,
+          OrganisationProvider
+        >
+        return yield* resolveAvailability()
+      }).pipe(Effect.provide(Layer.merge(makeLayers(org), provider))),
+    )
+    expect(result).toBe(available)
+  },
+)
 
 it("pages MCP starts only after removing entries without a callable start mutation", async () => {
   const org = new Organisation({ name: "Process catalog" })

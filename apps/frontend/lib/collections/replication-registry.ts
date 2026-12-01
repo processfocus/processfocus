@@ -19,6 +19,7 @@ const replicationRegistry = new Map<
   {
     recreateFn: RecreateReplicationFn
     refreshCredentials: (expiresAt: number, cacheScope: string) => Promise<void>
+    resync: (() => void) | undefined
   }
 >()
 
@@ -91,8 +92,14 @@ export function registerReplication(
   name: string,
   recreateFn: RecreateReplicationFn,
   refreshCredentials: (expiresAt: number, cacheScope: string) => Promise<void>,
+  resync?: () => void,
 ): void {
-  replicationRegistry.set(name, { recreateFn, refreshCredentials })
+  replicationRegistry.set(name, { recreateFn, refreshCredentials, resync })
+}
+
+/** Request an ordered pull without resetting the collection or its checkpoint. */
+export function resyncReplication(name: string): void {
+  replicationRegistry.get(name)?.resync?.()
 }
 
 /**
@@ -160,12 +167,15 @@ export async function refreshReplicationCredentials(
  */
 export async function recreateAllReplications(
   runtimeConfig: ReplicationRuntimeConfig,
+  except?: string,
 ): Promise<{
   success: boolean
   errors: Array<{ name: string; error: unknown }>
 }> {
   const errors: Array<{ name: string; error: unknown }> = []
-  const count = replicationRegistry.size
+  const count =
+    replicationRegistry.size -
+    (except !== undefined && replicationRegistry.has(except) ? 1 : 0)
 
   if (count === 0) {
     console.log("No active replications to recreate")
@@ -176,6 +186,7 @@ export async function recreateAllReplications(
 
   // Run all recreations sequentially to avoid concurrent request bursts
   for (const [name, { recreateFn }] of replicationRegistry.entries()) {
+    if (name === except) continue
     try {
       await recreateFn(runtimeConfig)
     } catch (error) {

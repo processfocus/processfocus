@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process"
-import { readFileSync, readdirSync } from "node:fs"
+import { readFileSync, readdirSync, rmSync } from "node:fs"
 
 const command = process.env["FRONTEND_E2E_RUNTIME_COMMAND"]
 if (!command) throw new Error("Expected frontend E2E runtime command")
@@ -75,4 +75,6 @@ try {
   })
 } finally {
   await stop()
+  const liveOrgFile = process.env["FRONTEND_E2E_LIVE_ORG_FILE"]
+  if (liveOrgFile) rmSync(liveOrgFile, { force: true })
 }

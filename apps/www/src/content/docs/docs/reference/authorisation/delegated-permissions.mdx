@@ -1,12 +1,14 @@
 ---
 title: Delegated permissions
 description: Default Cedar permissions for delegated identities and token administration.
+reviewed: true
 ---
 
 A [delegation](/docs/reference/authentication/delegated-identities/)
 acts for an existing provider user while preserving the delegation's
 separate Cedar identity. It uses the user's current assigned roles for
 ordinary work, but it doesn't automatically get every permission the user has.
+View-only delegations can read permitted work but cannot submit changes.
 
 ## What a delegation can do by default
 
@@ -24,22 +26,14 @@ ordinary work, but it doesn't automatically get every permission the user has.
 
 ## What isn't enabled by default
 
-- A delegation can't list, rename, replace, or revoke delegation tokens, or
-  issue delegation secrets, without explicit Cedar grants. Listing and
-  issuance are separate permissions. Replacing a secret requires both
-  replacement and issuance permission.
-- A delegation with the Administrator role doesn't get the default
-  human-only permission to list other users' delegation tokens or revoke
-  them. A policy that matches only the human user's identity doesn't match
-  the delegation; review custom role-based policies separately.
-- Some actions aren't granted by default to humans or delegations, including
-  creating List items, restarting executions, and skipping scheduled waits.
+Custom Cedar policies granted to human identities do not transfer to
+delegations. They must be explicitly granted.
 
-Even with an explicit grant, a human can issue or replace secrets only for
-themselves, and a delegation can do so only for the user it represents.
-The shared policies don't grant users permission to list their own tokens
-or issue their own secrets either; your organisation must grant those
-permissions separately.
+## What isn't possible
+
+A delegation cannot list, rename or revoke tokens. It can also not
+issue new delegations. An explicit Cedar `forbid` policy make sure
+this permission can not be granted.
 
 ## Default Cedar permissions
 
@@ -89,3 +83,43 @@ unless {
 The `in` check matches both the assignee and delegations that represent the
 assignee. Both policies are built in; you don't need to add them to your
 organisation's Cedar policies.
+
+## MCP delegation
+
+When you [connect an MCP client](/docs/reference/mcp/), the consent screen
+defaults to **View work**. If the client requests permission to act, you can
+choose **View and act** instead.
+
+- **View work** is read-only. For example, ask “Which purchase requests are
+  waiting for my approval?” The client can show the To-Dos it has permission
+  to see, but it cannot approve a request.
+- **View and act** also lets the client make changes on your behalf. For
+  example, ask “Approve the purchase request for the office chair.” The
+  client can complete the approval To-Do if the delegation has the required
+  role and, if the To-Do is assigned to someone, represents that assignee.
+
+In Cedar, **View work** sets `principal.viewOnly` to `true`, and
+**View and act** sets it to `false`. The built-in policy below blocks
+GraphQL mutations, including [custom mutations](/docs/reference/graphql/),
+for view-only delegations even when another policy would permit them:
+
+```cedar
+forbid (principal is PF::Delegation, action, resource)
+when { principal.viewOnly }
+unless {
+    action in PF::Action::"viewOnlyAllowed" ||
+    (action in [PF::Action::"complete", PF::Action::"publicCompletionCorrection"] &&
+     context has inspectingStep && context.inspectingStep)
+};
+```
+
+The Cedar schema puts the GraphQL `query` action in the `viewOnlyAllowed`
+action group. This rule therefore leaves queries, including custom queries,
+eligible for a `permit`. The `mutation` action is outside that group and
+does not match the `inspectingStep` exception, so this rule blocks it for
+view-only delegations.
+
+The `inspectingStep` exception lets Process Focus check what the delegation
+could complete when previewing a step or form. It does not allow submission.
+When `viewOnly` is `false`, this rule does not apply; a separate `permit`
+must still allow the action.

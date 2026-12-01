@@ -31,6 +31,7 @@ import {
   type FileResource,
   type FormFieldResource,
   type GraphQLFieldResource,
+  InspectingStep,
   type ListResource,
   PolicyParseError,
   PolicyRevisionPublisher,
@@ -135,7 +136,11 @@ const principalToEntity = (principal: UserPrincipal): EntityJson => ({
   uid: principal.uid,
   attrs: {
     ...("owner" in principal
-      ? { owner: { __entity: principal.owner }, name: principal.name }
+      ? {
+          owner: { __entity: principal.owner },
+          name: principal.name,
+          viewOnly: principal.viewOnly,
+        }
       : {}),
     // Cedar expects Set of entity references in CedarValueJson format
     roles: principal.roles.map((role) => ({ __entity: role })),
@@ -585,6 +590,8 @@ export const LocalCedarAuthorizationLive = Layer.effectContext(
           requestContextCacheRef,
         )
         const todo = trusted && "todoId" in trusted ? trusted : undefined
+        const inspecting =
+          action !== "viewEmbeddedForm" && (yield* InspectingStep)
         const principalEntity =
           "todoId" in principal
             ? publicLinkPrincipalToEntity(principal)
@@ -598,6 +605,7 @@ export const LocalCedarAuthorizationLive = Layer.effectContext(
             resource: resource.uid,
             context: {
               ...context,
+              ...(inspecting ? { inspectingStep: true } : {}),
               ...(trusted && "cronStart" in trusted
                 ? { cronStart: trusted.cronStart }
                 : {}),

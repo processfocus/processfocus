@@ -1,26 +1,15 @@
 ---
 title: Prerequisites
-description: System requirements and CLI installation for Process Focus.
+description: Prepare Bun, Node.js and a local workspace for the public Process Focus release.
 ---
 
-Before you begin, ensure you have either:
-
-- Node 24 or later
-- Bun 1.3.9 or later
-
-## Installing the CLI
-
-Process Focus provides a CLI tool (`pfcli`) to help you initialize and manage your projects.
-
-Install it globally:
+Install both [Bun](https://bun.sh/) and [Node.js](https://nodejs.org/). Bun installs the packages and runs the CLI; Node.js builds and serves the Dashboard. This walkthrough was tested with Bun `1.4.5` and Node.js `26.8.2`.
 
 ```bash
-bun install -g @pf/cli
+bun --version
+node --version
 ```
 
-Once installed, you're ready to initialize your project and create your organisation.
+Start in a directory outside any existing JavaScript project. The examples use `bunx` to run `pfcli` from `@processfocus/cli@0.1.0-next.4`, so you don't need a global CLI install.
 
-When you run `pfcli init`, pass both:
-
-- `--email <admin-email>`
-- at least one `--identity-provider <name>`
+If Bun reports `blocked by minimum-release-age`, the release is newer than your installation policy allows. Wait until the release meets that policy before continuing.

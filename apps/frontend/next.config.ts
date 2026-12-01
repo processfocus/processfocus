@@ -102,6 +102,8 @@ const nextConfig = (phase: string): NextConfig => ({
     panicThreshold: reactCompilerPanicThreshold,
   },
   experimental: {
+    // Validate instant navigation only for routes that explicitly opt in.
+    instantInsights: { validationLevel: "manual-warning" },
     // Only disposable E2E builds expose the Navigation Inspector testing API.
     exposeTestingApiInProductionBuild: process.env["PF_INSTANT_E2E"] === "1",
     turbopackFileSystemCacheForDev: true,

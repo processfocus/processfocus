@@ -17,6 +17,7 @@ export type OAuthErrorCode =
   | "server_error"
   | "temporarily_unavailable"
   | "invalid_scope"
+  | "invalid_target"
   | "invalid_redirect_uri"
   | "invalid_token"
 

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process"
-import { appendFileSync, realpathSync } from "node:fs"
+import { appendFileSync, realpathSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
 
@@ -8,7 +8,7 @@ if (!orgPath)
   throw new Error("The MCP List fixture needs a disposable demo copy")
 const org = realpathSync(orgPath)
 if (
-  dirname(org) !== realpathSync(tmpdir()) ||
+  dirname(org) !== realpathSync(process.env["PF_TEMP_ORG_ROOT"] ?? tmpdir()) ||
   !basename(org).startsWith("pf-temp-org-demo-")
 ) {
   throw new Error("The MCP List fixture needs a disposable demo copy")
@@ -56,14 +56,45 @@ new List(org, "purchase-orders-restricted-detail", {
 appendFileSync(
   join(org, "cedar/ci.cedar"),
   `
-forbid (
+permit (
     principal is PF::ProviderUser,
+    action == PF::Action::"issueDelegationSecret",
+    resource is PF::ProviderUser
+) when { principal == resource && context has humanSession && context.humanSession };
+permit (
+    principal is PF::ProviderUser,
+    action == PF::Action::"listDelegationTokens",
+    resource is PF::ProviderUser
+) when { principal == resource };
+// This named viewer would otherwise have write and settings access. The shared
+// ceiling must still hold when the app uses its token directly at GraphQL.
+permit (principal is PF::Delegation, action, resource)
+when {
+    principal.owner == PF::ProviderUser::"employee-finance-manager@example.com" &&
+    principal.name like "MCP Test View work *"
+};
+// Exercise fresh verification during consent for this Passkey persona.
+forbid (
+    principal == PF::ProviderUser::"employee-finance-manager@example.com",
+    action == PF::Action::"issueDelegationSecret",
+    resource
+) unless { context has humanAuthentication && context.humanAuthentication.ageMillis <= 10000 };
+// Exercise permanently blocked consent independently of the general test permit.
+forbid (
+    principal == PF::ProviderUser::"settings-providers@example.com",
+    action == PF::Action::"issueDelegationSecret",
+    resource is PF::ProviderUser
+);
+forbid (
+    principal,
     action == PF::Action::"query",
     resource == PF::GraphQLField::"Query.listItemPurchaseOrdersRestrictedDetail"
 );
 `,
 )
 
+const liveOrgFile = process.env["FRONTEND_E2E_LIVE_ORG_FILE"]
+if (liveOrgFile) writeFileSync(liveOrgFile, org, { mode: 0o600 })
 const result = spawnSync(command, rest, { stdio: "inherit" })
 if (result.error) throw result.error
 process.exitCode = result.status ?? 1

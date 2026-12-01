@@ -4,6 +4,7 @@ import { ClientError } from "graphql-request"
 import { JSDOM } from "jsdom"
 import { type ReactNode, act } from "react"
 import { createRoot } from "react-dom/client"
+import { DevFormRevision } from "../lib/dev/form-revision"
 import { expect, mock, test } from "bun:test"
 
 const params = new URLSearchParams()
@@ -65,6 +66,7 @@ const loadForm = async () => {
   return Schema.Struct({ id: Schema.String })
 }
 mock.module("@/lib/organisation-form-loaders", () => ({
+  organisationFormRevision: undefined,
   organisationFormLoaders: { "/full/edit": loadForm, "/modal/edit": loadForm },
 }))
 mock.module("@/lib/graphql/client-provider", () => ({
@@ -88,7 +90,7 @@ test.each([FullPage, Modal])(
   "detail view reports and recovers from each loading boundary",
   async (View) => {
     list.path = View === FullPage ? "/full" : "/modal"
-    for (const stage of ["schema", "lists", "metadata", "item"]) {
+    for (const stage of ["revision", "schema", "lists", "metadata", "item"]) {
       const dom = new JSDOM("<div id='root'></div>", {
         url: "http://localhost/lists/item/one",
       })
@@ -124,10 +126,21 @@ test.each([FullPage, Modal])(
         await act(async () => {
           root.render(
             <QueryClientProvider client={client}>
-              <View listPath={list.path} itemId="one" />
+              <DevFormRevision.Provider
+                value={stage === "revision" ? "current-revision" : undefined}
+              >
+                <View listPath={list.path} itemId="one" />
+              </DevFormRevision.Provider>
             </QueryClientProvider>,
           )
         })
+        if (stage === "revision") {
+          await settle("This form has changed.")
+          expect(container.querySelector('[role="alert"]')).not.toBeNull()
+          expect(container.textContent).toContain("Reload page")
+          expect(container.textContent).not.toContain("Try Again")
+          continue
+        }
         await settle("Unable to load this item.")
         expect(container.querySelector('[role="alert"]')).not.toBeNull()
         expect(container.textContent).toContain("Detail service unavailable")

@@ -32,17 +32,6 @@ export interface DocumentStoreMetadata {
   readonly expirationDays: number | undefined
 }
 
-export interface AwsRolePolicyStatementMetadata {
-  readonly actions: string[]
-  readonly resources: string[]
-  readonly effect?: "allow" | "deny"
-}
-
-export interface AwsRuntimeMetadata {
-  readonly graphqlLambdaRolePolicyStatements?: AwsRolePolicyStatementMetadata[]
-  readonly jobWorkerLambdaRolePolicyStatements?: AwsRolePolicyStatementMetadata[]
-}
-
 export interface CronEntryMetadata {
   readonly processPath: string
   readonly startMutationName: string
@@ -68,7 +57,6 @@ export interface OrganisationDeployManifest {
 
 export interface AwsRuntimeExtension {
   readonly awsFunctionNames: readonly string[]
-  readonly awsRuntime?: AwsRuntimeMetadata | undefined
 }
 
 export type ExecutorDescriptorsExtension = Readonly<
@@ -85,9 +73,6 @@ export const awsRuntimeExtension = (
 
   return {
     awsFunctionNames: value?.awsFunctionNames ?? [],
-    ...(value?.awsRuntime !== undefined
-      ? { awsRuntime: value.awsRuntime }
-      : {}),
   }
 }
 
@@ -422,89 +407,6 @@ const ensureStringArray = (value: unknown, path: string): string[] => {
   return value
 }
 
-const readAwsRolePolicyStatements = (
-  value: unknown,
-  path: string,
-): AwsRolePolicyStatementMetadata[] | undefined => {
-  if (value === undefined) {
-    return undefined
-  }
-
-  if (!Array.isArray(value)) {
-    throw new Error(`${path} must be an array`)
-  }
-
-  return value.map((statement, index) => {
-    const statementPath = `${path}[${index}]`
-    const record = ensureRecord(statement, statementPath)
-    const actions = ensureStringArray(
-      record["actions"],
-      `${statementPath}.actions`,
-    )
-    const resources = ensureStringArray(
-      record["resources"],
-      `${statementPath}.resources`,
-    )
-    const effect = record["effect"]
-
-    if (actions.length === 0) {
-      throw new Error(`${statementPath}.actions must not be empty`)
-    }
-
-    if (resources.length === 0) {
-      throw new Error(`${statementPath}.resources must not be empty`)
-    }
-
-    if (effect !== undefined && effect !== "allow" && effect !== "deny") {
-      throw new Error(`${statementPath}.effect must be 'allow' or 'deny'`)
-    }
-
-    return {
-      actions,
-      resources,
-      ...(effect !== undefined ? { effect } : {}),
-    }
-  })
-}
-
-const readAwsRuntimeMetadata = (
-  value: unknown,
-  path = "awsRuntime",
-): AwsRuntimeMetadata | undefined => {
-  if (value === undefined || value === null) {
-    return undefined
-  }
-
-  // Build-time validation points at the source export name (`CustomAwsRuntimeConfig`)
-  // while manifest parsing points at the artifact field name (`awsRuntime`).
-  const record = ensureRecord(value, path)
-  const parsedGraphqlLambdaRolePolicyStatements = readAwsRolePolicyStatements(
-    record["graphqlLambdaRolePolicyStatements"],
-    `${path}.graphqlLambdaRolePolicyStatements`,
-  )
-  const parsedJobWorkerLambdaRolePolicyStatements = readAwsRolePolicyStatements(
-    record["jobWorkerLambdaRolePolicyStatements"],
-    `${path}.jobWorkerLambdaRolePolicyStatements`,
-  )
-
-  const parsedAwsRuntime = {
-    ...(parsedGraphqlLambdaRolePolicyStatements
-      ? {
-          graphqlLambdaRolePolicyStatements:
-            parsedGraphqlLambdaRolePolicyStatements,
-        }
-      : {}),
-    ...(parsedJobWorkerLambdaRolePolicyStatements
-      ? {
-          jobWorkerLambdaRolePolicyStatements:
-            parsedJobWorkerLambdaRolePolicyStatements,
-        }
-      : {}),
-  }
-
-  return Object.keys(parsedAwsRuntime).length > 0 ? parsedAwsRuntime : undefined
-}
-
 const readCustomDomains = (
   value: unknown,
   path = "customDomains",
@@ -597,12 +499,6 @@ export const parseOrganisationDeployManifest = (
       )
     : legacyAwsFunctionNames
 
-  const parsedLegacyAwsRuntime = readAwsRuntimeMetadata(record["awsRuntime"])
-  const parsedExtensionAwsRuntime = readAwsRuntimeMetadata(
-    awsExtension["awsRuntime"],
-  )
-  const awsRuntime = parsedExtensionAwsRuntime ?? parsedLegacyAwsRuntime
-
   const dockerSteps = dockerStepsValue.map((step, index) => {
     const record = ensureRecord(step, `dockerSteps[${index}]`)
     const command = record["command"]
@@ -641,11 +537,14 @@ export const parseOrganisationDeployManifest = (
     throw new Error('platformSource must be "private" or "public"')
 
   const normalizedExtensions: Record<string, unknown> = { ...extensions }
-  if (awsFunctionNames.length > 0 || awsRuntime !== undefined) {
-    normalizedExtensions[AWS_RUNTIME_EXTENSION] = {
-      awsFunctionNames,
-      ...(awsRuntime !== undefined ? { awsRuntime } : {}),
-    }
+  // The portable result omits obsolete top-level fields. Strip the obsolete
+  // grants from the namespaced extension too, without interpreting them.
+  if (awsFunctionNames.length > 0) {
+    normalizedExtensions[AWS_RUNTIME_EXTENSION] = { awsFunctionNames }
+  } else if (Object.hasOwn(awsExtension, "awsRuntime")) {
+    const retained = { ...awsExtension }
+    delete retained["awsRuntime"]
+    normalizedExtensions[AWS_RUNTIME_EXTENSION] = retained
   }
   if (Object.keys(normalizedExecutorDescriptors).length > 0) {
     normalizedExtensions[EXECUTOR_DESCRIPTORS_EXTENSION] =
@@ -705,7 +604,6 @@ export const buildOrganisationDeployManifest = (options: {
   readonly org: Organisation
   readonly orgBundleSha256: string
   readonly producer?: ArtifactProducer | undefined
-  readonly customAwsRuntimeConfig?: unknown
   readonly processfocusVersion?: string | undefined
 }): OrganisationDeployManifest => {
   const allConstructs = options.org.node.findAll()
@@ -775,17 +673,9 @@ export const buildOrganisationDeployManifest = (options: {
     [],
   )
 
-  const awsRuntime = readAwsRuntimeMetadata(
-    options.customAwsRuntimeConfig,
-    "CustomAwsRuntimeConfig",
-  )
-
   const extensions: Record<string, unknown> = {}
-  if (awsFunctionNames.length > 0 || awsRuntime !== undefined) {
-    extensions[AWS_RUNTIME_EXTENSION] = {
-      awsFunctionNames,
-      ...(awsRuntime !== undefined ? { awsRuntime } : {}),
-    }
+  if (awsFunctionNames.length > 0) {
+    extensions[AWS_RUNTIME_EXTENSION] = { awsFunctionNames }
   }
   if (Object.keys(executorDescriptors).length > 0) {
     extensions[EXECUTOR_DESCRIPTORS_EXTENSION] = executorDescriptors

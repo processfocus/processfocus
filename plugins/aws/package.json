@@ -1,6 +1,6 @@
 {
   "name": "@processfocus/plugin-aws-lambda",
-  "version": "0.1.0-next.4",
+  "version": "0.1.0-next.5",
   "private": true,
   "type": "module",
   "license": "SEE LICENSE IN LICENSE.md",
@@ -28,7 +28,7 @@
     "!**/*.tsbuildinfo"
   ],
   "dependencies": {
-    "@aws-sdk/client-lambda": "^3.1169.0",
+    "@aws-sdk/client-lambda": "^3.1179.0",
     "@pf/process": "workspace:*",
     "effect": "4.1.4"
   },

@@ -1,5 +1,6 @@
 export type ImportCompletedPayload = {
   readonly processPaths: readonly string[]
+  readonly formRevision?: string | undefined
 }
 
 type Subscriber = {

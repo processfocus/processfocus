@@ -2,14 +2,15 @@
 
 import { useQuery } from "@tanstack/react-query"
 import { useSearchParams } from "next/navigation"
-import { useEffect, useMemo, useState } from "react"
+import { useContext, useEffect, useMemo, useState } from "react"
 import {
   collectMetricControlUrlState,
   keepPreviousMetricDetail,
 } from "./metric-control-url-state"
 import { useSession } from "@/components/auth-provider"
+import { useBrowserFormDefinition } from "@/hooks/use-browser-form-definition"
 import { getActiveRoleCacheKey } from "@/lib/auth/session-role"
-import { loadBrowserFormDefinition } from "@/lib/frontend-form-loaders"
+import { DevFormRevision } from "@/lib/dev/form-revision"
 import { useGraphqlClient } from "@/lib/graphql/client-provider"
 import {
   fetchAvailableLists,
@@ -25,6 +26,7 @@ export function useListItemDetail(listPath: string, itemId: string) {
   const searchParams = useSearchParams()
   const client = useGraphqlClient()
   const session = useSession()
+  const formRevision = useContext(DevFormRevision)
   const currentRole = getActiveRoleCacheKey(session)
   const searchParamsKey = searchParams.toString()
   const [controlSearch, setControlSearch] = useState(searchParamsKey)
@@ -76,7 +78,13 @@ export function useListItemDetail(listPath: string, itemId: string) {
     error: formMetadataError,
     refetch: refetchMetadata,
   } = useQuery({
-    queryKey: ["listFormMetadata", listPath, session.userId, currentRole],
+    queryKey: [
+      "listFormMetadata",
+      listPath,
+      session.userId,
+      currentRole,
+      formRevision,
+    ],
     queryFn: () => fetchListFormMetadata(client, listPath),
     enabled: !!currentList?.itemQueryName,
     staleTime:
@@ -88,18 +96,16 @@ export function useListItemDetail(listPath: string, itemId: string) {
   const formComponents = null
 
   const {
-    data: fieldsSelection = "",
+    data: schema,
     isLoading: schemaLoading,
     isFetching: schemaFetching,
     error: schemaError,
     refetch: refetchSchema,
-  } = useQuery({
-    queryKey: ["listDetailSelection", listPath],
-    queryFn: async () =>
-      listDetailSelection(await loadBrowserFormDefinition(`${listPath}/edit`)),
-    enabled: !!currentList?.itemQueryName,
-    staleTime: Number.POSITIVE_INFINITY,
-  })
+  } = useBrowserFormDefinition(`${listPath}/edit`, !!currentList?.itemQueryName)
+  const fieldsSelection = useMemo(
+    () => (schema ? listDetailSelection(schema) : ""),
+    [schema],
+  )
   const metricControlUrlState = useMemo(
     () =>
       collectMetricControlUrlState(
@@ -208,11 +214,11 @@ export function useListItemDetail(listPath: string, itemId: string) {
     itemDetail,
     isLoading,
     error: listsError ?? formMetadataError ?? schemaError ?? error,
-    refetch: () => {
-      if (listsError) return refetchLists()
-      if (formMetadataError) return refetchMetadata()
-      if (schemaError) return refetchSchema()
-      return refetch()
+    refetch: async () => {
+      if (listsError) await refetchLists()
+      else if (formMetadataError) await refetchMetadata()
+      else if (schemaError) await refetchSchema()
+      else await refetch()
     },
   }
 }

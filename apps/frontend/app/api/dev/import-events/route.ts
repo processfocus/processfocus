@@ -10,27 +10,33 @@ const decodeReady = Schema.decodeUnknownSync(
     Schema.Struct({
       revision: Schema.String,
       processPaths: Schema.Array(Schema.String),
+      formRevision: Schema.optional(Schema.String),
     }),
   ),
+)
+const decodeFailure = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.String),
 )
 
 // Register before reading: a save between subscribing and the initial read
 // cannot be missed. EventSource supplies the last delivered revision on reconnect.
-function subscribeToGraphqlReady(
+function subscribeToLocalImport(
   directory: string,
   lastRevision: string | null,
   controller: ReadableStreamDefaultController<Uint8Array>,
 ) {
   let revision = lastRevision
+  let lastFailure: string | null | undefined
   mkdirSync(directory, { recursive: true })
   const watcher = watch(directory, (_, name) => {
-    if (!name || name === "ready.json") publish()
+    if (!name || name === "ready.json") publishReady()
+    if (!name || name === "import-failure.json") publishFailure()
   })
   function fail(error: unknown) {
     watcher.close()
     controller.error(error)
   }
-  function publish() {
+  function publishReady() {
     try {
       const ready = decodeReady(
         readFileSync(join(directory, "ready.json"), "utf8"),
@@ -39,6 +45,7 @@ function subscribeToGraphqlReady(
       // The initial read refreshes list discovery without restarting replication.
       const payload = {
         processPaths: revision === null ? [] : ready.processPaths,
+        formRevision: ready.formRevision,
       }
       revision = ready.revision
       controller.enqueue(
@@ -51,8 +58,31 @@ function subscribeToGraphqlReady(
       fail(error)
     }
   }
+  function publishFailure() {
+    let message: string | null = null
+    try {
+      message = decodeFailure(
+        readFileSync(join(directory, "import-failure.json"), "utf8"),
+      )
+    } catch (error) {
+      if (
+        !(error instanceof Error && "code" in error && error.code === "ENOENT")
+      ) {
+        fail(error)
+        return
+      }
+    }
+    if (message === lastFailure) return
+    lastFailure = message
+    controller.enqueue(
+      encoder.encode(
+        `event: import-failure\ndata: ${JSON.stringify(message)}\n\n`,
+      ),
+    )
+  }
   watcher.on("error", fail)
-  publish()
+  publishReady()
+  publishFailure()
   return () => watcher.close()
 }
 
@@ -75,7 +105,7 @@ export async function GET(request: Request) {
           org,
           ".processfocus/local-graphql",
         )
-        unsubscribe = subscribeToGraphqlReady(
+        unsubscribe = subscribeToLocalImport(
           directory,
           request.headers.get("last-event-id"),
           controller,

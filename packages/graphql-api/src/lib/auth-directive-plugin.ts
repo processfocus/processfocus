@@ -10,6 +10,7 @@ import {
   AuthorizationService,
   type FeatureAction,
   GraphQLField,
+  InspectingStep,
   ProviderUserPrincipal,
   ServiceAccountPrincipal,
   Step,
@@ -419,7 +420,20 @@ export const transformSchemaWithAuthDirective = <R>(
           // Auth needs AuthorizationService; the executor's closed-over R must
           // provide it (ResolverRuntime does). GraphQL's erase of field Effect
           // requirements means we assert coverage here rather than free-quantify R.
-          const composed = authCheck.pipe(Effect.andThen(resolverEffect))
+          const inspectStep =
+            typeName === "Query" &&
+            ["processes", "processStartForm", "todos", "todoChatForm"].includes(
+              fieldName,
+            )
+          const composed = authCheck.pipe(
+            Effect.andThen(
+              inspectStep
+                ? resolverEffect.pipe(
+                    Effect.provideService(InspectingStep, true),
+                  )
+                : resolverEffect,
+            ),
+          )
 
           return executor.runWithFieldContext(
             composed as Effect.Effect<

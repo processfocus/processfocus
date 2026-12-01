@@ -176,7 +176,14 @@ export const makeClientRegistryService = (
             const dynamic = yield* resolveClient(clientId)
             if (!dynamic) return undefined
 
-            // Dynamic clients must be confidential
+            // Public app registrations can exchange bound codes with PKCE.
+            // Human sign-in still accepts static clients only.
+            if (dynamic.tokenEndpointAuthMethod === "none") {
+              const registry = yield* buildClientRegistry([dynamic]).pipe(
+                Effect.orElseSucceed(() => undefined),
+              )
+              return registry?.get(clientId)
+            }
             if (!dynamic.secretHash) {
               yield* Effect.logWarning(
                 `Dynamic client ${clientId} rejected: no secretHash`,

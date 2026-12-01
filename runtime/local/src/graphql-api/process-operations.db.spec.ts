@@ -31,8 +31,10 @@ import {
   LocalCedarConfigDefault,
 } from "@pf/auth-local-cedar"
 import {
+  type TransactionMode,
   concurrentTransactionCommitError,
   concurrentTransactionRequested,
+  immediateTransactionRequested,
   transactionMode,
 } from "@pf/db-info"
 import * as sqliteSchema from "@pf/drizzle-sqlite"
@@ -162,7 +164,10 @@ class SimulatedCommitConflict extends Data.TaggedError(
 
 const makeConcurrentTestClient = (
   client: SqlClient.SqlClient,
-  shouldConflict: (transactionAttempt: number) => boolean = () => false,
+  shouldConflict: (
+    transactionAttempt: number,
+    mode: TransactionMode,
+  ) => boolean = () => false,
 ) => {
   let transactionAttempts = 0
   const withTransaction: SqlClient.SqlClient["withTransaction"] = (effect) =>
@@ -170,7 +175,11 @@ const makeConcurrentTestClient = (
       transactionAttempts += 1
       const transactionAttempt = transactionAttempts
       const concurrentRequested = yield* concurrentTransactionRequested
-      const conflict = concurrentRequested && shouldConflict(transactionAttempt)
+      const immediateRequested = yield* immediateTransactionRequested
+      const mode =
+        concurrentRequested && !immediateRequested ? "concurrent" : "immediate"
+      const conflict =
+        concurrentRequested && shouldConflict(transactionAttempt, mode)
       const bodyResult = yield* Ref.make(
         Option.none<Effect.Success<typeof effect>>(),
       )
@@ -183,10 +192,8 @@ const makeConcurrentTestClient = (
 
       return yield* client
         .withTransaction(
-          Effect.flatMap(transactionMode, (mode) =>
-            mode
-              ? Ref.set(mode, concurrentRequested ? "concurrent" : "immediate")
-              : Effect.void,
+          Effect.flatMap(transactionMode, (modeRef) =>
+            modeRef ? Ref.set(modeRef, mode) : Effect.void,
           ).pipe(
             Effect.andThen(effect),
             Effect.tap((result) => Ref.set(bodyResult, Option.some(result))),
@@ -4689,7 +4696,7 @@ const runSuite = <R>(db: GraphqlDbCase<R>) => {
       expect(result.transactionAttempts).toBeGreaterThanOrEqual(3)
       expect(completionLogs).toContainEqual(
         expect.objectContaining({
-          txMode: "concurrent",
+          txMode: "immediate",
           completeStepAttempt: 2,
           completeStepRetryCount: 1,
         }),
@@ -5122,7 +5129,16 @@ const runSuite = <R>(db: GraphqlDbCase<R>) => {
       ).toHaveLength(1)
     })
 
-    it("returns a client conflict after five concurrent commit conflicts", async () => {
+    it.each([
+      {
+        outcome: "completes once after concurrent commits conflict",
+        immediateConflicts: false,
+      },
+      {
+        outcome: "returns a client conflict when both modes keep failing",
+        immediateConflicts: true,
+      },
+    ])("$outcome", async ({ immediateConflicts }) => {
       const enqueuedJobs: EnqueuedJob[] = []
       const seed = makeSupportingRoleTodoOrganisation(
         `${db.name}-complete-conflict-${uniqueSuffix()}`,
@@ -5146,9 +5162,12 @@ const runSuite = <R>(db: GraphqlDbCase<R>) => {
             todoStepPath: seed.todoStepPath,
           })
           const sqlClient = yield* SqlClient.SqlClient
-          const concurrent = makeConcurrentTestClient(sqlClient, () => true)
+          const concurrent = makeConcurrentTestClient(
+            sqlClient,
+            (_, mode) => immediateConflicts || mode === "concurrent",
+          )
 
-          const error = yield* completeStep(
+          const completion = yield* completeStep(
             todo.todoId,
             { title: "Request" },
             seed.form,
@@ -5156,7 +5175,7 @@ const runSuite = <R>(db: GraphqlDbCase<R>) => {
             executionIdentity(context),
           ).pipe(
             Effect.provideService(SqlClient.SqlClient, concurrent.client),
-            Effect.flip,
+            Effect.result,
           )
           const processState = yield* db.getProcessStateByExecutionId(
             todo.executionId,
@@ -5166,7 +5185,8 @@ const runSuite = <R>(db: GraphqlDbCase<R>) => {
             todo.executionId,
           )
           return {
-            error,
+            completion,
+            executionId: todo.executionId,
             processState,
             scheduledFlowIds,
             transactionAttempts: concurrent.transactionAttempts(),
@@ -5177,12 +5197,32 @@ const runSuite = <R>(db: GraphqlDbCase<R>) => {
         makeAuthorizationLayer(),
       )
 
-      expect(result.error).toBeInstanceOf(StepCompletionConflictError)
-      expect(result.transactionAttempts).toBe(5)
-      expect(result.processState?.state).toEqual({})
-      expect(result.storedTodo?.deleted).toBe(false)
-      expect(result.scheduledFlowIds).toEqual([])
-      expect(enqueuedJobs).toEqual([])
+      if (immediateConflicts) {
+        expect(result.completion).toEqual(
+          Result.fail(expect.any(StepCompletionConflictError)),
+        )
+        expect(result.transactionAttempts).toBe(5)
+        expect(result.processState?.state).toEqual({})
+        expect(result.storedTodo?.deleted).toBe(false)
+        expect(result.scheduledFlowIds).toEqual([])
+        expect(enqueuedJobs).toEqual([])
+      } else {
+        expect(result.completion).toEqual(
+          Result.succeed(
+            expect.objectContaining({ executionId: result.executionId }),
+          ),
+        )
+        expect(result.transactionAttempts).toBe(2)
+        expect(result.processState?.state).toEqual({
+          title: "Request",
+          _completionIdentity: expect.any(Object),
+        })
+        expect(result.storedTodo?.deleted).toBe(true)
+        expect(result.scheduledFlowIds).toHaveLength(1)
+        expect(
+          enqueuedJobs.filter((job) => job.queue === FLOW_EXECUTION_QUEUE),
+        ).toHaveLength(1)
+      }
     })
 
     it("appends forEach completion output once after an in-transaction retry", async () => {

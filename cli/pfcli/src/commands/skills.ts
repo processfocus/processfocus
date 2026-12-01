@@ -39,6 +39,7 @@ pfcli build <org-path> [--output dist]
 
 - Produces \`dist/org.js\`, \`dist/graphql/org.graphql\`, and \`dist/cedar/\`.
 - Use this before inspecting deployable org output.
+- To configure notification email, export a plain \`NotificationEmailLayer\` from the org entry module so GraphQL and workers use the same transport and sender identity. Move the deprecated \`OrganisationProps.notificationEmailLayer\` to this export and remove the duplicate email layer from \`CustomJobLayer\`. Declare nothing for default logging behaviour.
 
 ### Import an organisation locally
 

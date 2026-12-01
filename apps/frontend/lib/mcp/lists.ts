@@ -66,13 +66,13 @@ const describeList = defineReadTool({
     "Find permitted related Process starts separately from direct List record creation. If both are plausible, ask which the user wants before any write. For a chosen related start, pass its path and the List context to get_process_start_form. No writes are performed.",
   args: ListArgs,
   failure,
-  read: ({ client, canAct }, { listPath }) =>
+  read: ({ client }, { listPath }) =>
     Effect.gen(function* () {
       const list = yield* listCapabilities(client, listPath)
       const action = (op: { configured: boolean; authorized: boolean }) => ({
         configured: op.configured,
         runtimeAuthorized: op.authorized,
-        permitted: canAct && op.authorized,
+        permitted: op.authorized,
       })
       return {
         path: list.path,
@@ -92,7 +92,7 @@ const describeList = defineReadTool({
           relatedProcessStarts: {
             configuredCount: list.configuredProcessStartCount,
             runtimeAuthorized: list.authorizedProcessStarts,
-            permitted: canAct ? list.authorizedProcessStarts : [],
+            permitted: list.authorizedProcessStarts,
           },
         },
       }

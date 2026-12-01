@@ -86,6 +86,7 @@ const providerUser = Schema.Struct({
     Schema.Struct({
       id: Schema.String,
       generationId: Schema.String,
+      viewOnly: Schema.optional(Schema.Boolean),
       name: Schema.String,
       expiresAt: Schema.Number.pipe(
         Schema.check(Schema.isInt()),

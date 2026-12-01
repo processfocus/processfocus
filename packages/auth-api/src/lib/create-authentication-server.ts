@@ -46,6 +46,11 @@ import {
   makeTokenTtlConfig,
   resolveIssuerClients,
 } from "@pf/openauth"
+import {
+  isDelegationClientId,
+  lookupDelegationClient,
+  makeDelegationClientHandler,
+} from "./delegation-client.js"
 import { makeDelegationExchangeHandler } from "./delegation-exchange.js"
 import { InvariantViolationError } from "./invariant-violation-error.js"
 import { makeLogoutHandler } from "./logout.js"
@@ -850,6 +855,18 @@ export const createAuthenticationServer = (
      */
     const resolveClient = (clientId: string) =>
       Effect.gen(function* () {
+        if (isDelegationClientId(clientId)) {
+          const entry = yield* lookupDelegationClient(clientId).pipe(
+            Effect.provideService(StorageServiceTag, storage),
+          )
+          if (entry)
+            return {
+              id: clientId,
+              redirectUris: [...entry.redirect_uris],
+              tokenEndpointAuthMethod: "none" as const,
+              audience: getAudience(),
+            }
+        }
         const maybeClient = yield* authDb.findOAuthClientById(clientId)
         if (Option.isNone(maybeClient)) return undefined
         const client = maybeClient.value
@@ -933,11 +950,18 @@ export const createAuthenticationServer = (
       Effect.provide(keyMgmtLayer),
     )
     const callbacksLayer = makeIssuerCallbacks<ProviderResult>({
+      ...(Option.isSome(delegationSessions)
+        ? { registrationEndpoint: "/oauth/register" }
+        : {}),
       exchange,
       resolveSubject: defaultResolveSubject,
       start: undefined,
       onRefresh: ({ type, properties, scope, clientId }) =>
         Effect.gen(function* () {
+          if (isDelegationClientId(clientId) && !("delegation" in properties))
+            return yield* new OnRefreshScopeError({
+              message: "A Delegation is required for this client",
+            })
           if (scope?.split(/\s+/).some((part) => part.startsWith("email:")))
             return yield* new OnRefreshScopeError({
               message: "Email scope is no longer supported",
@@ -1000,8 +1024,13 @@ export const createAuthenticationServer = (
           return { properties: session }
         }).pipe(
           Effect.mapError(
-            () =>
-              new OnRefreshScopeError({ message: "Invalid delegated session" }),
+            (error) =>
+              new OnRefreshScopeError({
+                message: "Invalid delegated session",
+                unavailable:
+                  error._tag === "InvalidDelegationSession" &&
+                  error.unavailable === true,
+              }),
           ),
         ),
       onRefreshScope: ({ userId, clientId, scope, currentProperties }) =>
@@ -1365,10 +1394,20 @@ export const createAuthenticationServer = (
       const projectSubscription = yield* makeProjectSubscriptionHandler
       const passkeyManagementApp = yield* makePasskeyManagementHandler
       const delegationExchange = yield* makeDelegationExchangeHandler
+      const delegationClient = yield* makeDelegationClientHandler
       const app: Issuer = Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
-        const pathname = new URL(request.url, "http://localhost").pathname
+        const url = new URL(request.url, "http://localhost")
+        const pathname = url.pathname
         if (pathname === "/oauth/logout") return yield* logoutApp
+        if (
+          pathname === "/oauth/delegation/client" ||
+          pathname === "/oauth/delegation/code" ||
+          pathname === "/oauth/register" ||
+          (pathname === "/oauth/authorize" &&
+            isDelegationClientId(url.searchParams.get("client_id")))
+        )
+          return yield* delegationClient
         if (
           pathname === "/oauth/delegation" ||
           pathname === "/oauth/delegation/availability" ||

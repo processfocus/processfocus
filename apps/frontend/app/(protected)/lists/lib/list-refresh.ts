@@ -72,6 +72,64 @@ export class ListRefreshState {
     ])
   }
 
+  isRefreshing(path: string, variables: ListQueryVariables): boolean {
+    const entry = this.results.get(this.key(path, variables))
+    return (
+      entry?.result.kind === "loading" &&
+      entry.version === this.versions.get(path)
+    )
+  }
+
+  /** Keep the current table mounted until an automatic refresh can be applied. */
+  async refreshWatched(
+    path: string,
+    variables: ListQueryVariables,
+    initial: ListDataResult,
+    fetch: (variables: ListQueryVariables) => Promise<ListDataResult>,
+    canApply: () => boolean,
+  ): Promise<void> {
+    const version = this.versions.get(path) ?? 0
+    const key = this.key(path, variables)
+    const previous = this.results.get(key)
+    let data: ListDataResult
+    try {
+      data = await fetch(variables)
+    } catch {
+      // A missed hint or offline query must not disrupt the browsing view.
+      return
+    }
+    if (
+      !canApply() ||
+      (this.versions.get(path) ?? 0) !== version ||
+      this.results.get(key) !== previous
+    )
+      return
+
+    const sources = new Set(previous?.sources)
+    sources.add(initial)
+    this.versions.set(path, version + 1)
+    this.storeReady(path, variables, version + 1, sources, data)
+    this.emit()
+  }
+
+  private storeReady(
+    path: string,
+    variables: ListQueryVariables,
+    version: number,
+    sources: ReadonlySet<ListDataResult>,
+    data: ListDataResult,
+  ) {
+    const entry: RefreshEntry = {
+      version,
+      sources,
+      result: { kind: "ready", data },
+    }
+    this.results.set(this.key(path, variables), entry)
+    if (data.page !== variables.page) {
+      this.results.set(this.key(path, { ...variables, page: data.page }), entry)
+    }
+  }
+
   read(
     path: string,
     variables: ListQueryVariables,
@@ -125,18 +183,7 @@ export class ListRefreshState {
         this.results.get(key) !== pending
       )
         return
-      this.results.set(key, {
-        version,
-        sources,
-        result: { kind: "ready", data },
-      })
-      if (data.page !== variables.page) {
-        this.results.set(this.key(path, { ...variables, page: data.page }), {
-          version,
-          sources,
-          result: { kind: "ready", data },
-        })
-      }
+      this.storeReady(path, variables, version, sources, data)
     } catch {
       if (
         this.versions.get(path) !== version ||
@@ -146,6 +193,14 @@ export class ListRefreshState {
       this.results.set(key, { version, sources, result: { kind: "error" } })
     }
     this.emit()
+  }
+}
+
+export function isCurrentList(pathname: string, listPath: string): boolean {
+  try {
+    return decodeURIComponent(pathname) === `/lists${listPath}`
+  } catch {
+    return false
   }
 }
 

@@ -24,12 +24,12 @@ Feature: File Download Permissions
     Then I should receive a file authorization error
 
   Scenario: Cannot download non-existent file
-    Given I am authenticated as provider user "employee@example.com"
+    Given I read as provider user "employee@example.com"
     When I attempt to download a non-existent file
     Then I should receive a file not found error
 
   Scenario Outline: Cannot download with invalid file IDs
-    Given I am authenticated as provider user "employee@example.com"
+    Given I read as provider user "employee@example.com"
     When I attempt to download with an invalid file ID "<invalidFileId>"
     Then I should receive an invalid file ID error
 

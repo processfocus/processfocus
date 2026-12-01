@@ -24,6 +24,7 @@ import type { Connection as SqlConnection } from "effect/sql/SqlConnection"
 import { SqlError, UnknownError } from "effect/sql/SqlError"
 import * as Statement from "effect/sql/Statement"
 import {
+  CommittedTables,
   DatabaseConnectionInfo,
   DatabasePathConfig,
   SqlReadBatch,
@@ -41,6 +42,7 @@ import {
   normalizeDatabasePath,
   readSnapshotRequested,
   transactionMode,
+  withTransactionCommitCallbacks,
 } from "@pf/db-info"
 
 const ATTR_DB_SYSTEM_NAME = "db.system.name"
@@ -1213,6 +1215,9 @@ const makeClient = (
       }),
     )
 
+    const tracksCommittedTables = Option.isSome(
+      yield* Effect.serviceOption(CommittedTables),
+    )
     const client = Object.assign(
       yield* Client.make({
         driver: "turso-cloud",
@@ -1220,7 +1225,18 @@ const makeClient = (
         compiler,
         spanAttributes,
       }),
-      { withTransaction },
+      tracksCommittedTables
+        ? {
+            transactionService: Context.Service<
+              Client.TransactionConnection,
+              Client.TransactionConnection.Service
+            >(TursoCloudTransaction.key),
+            withTransaction: withTransactionCommitCallbacks(
+              TursoCloudTransaction.key,
+              withTransaction,
+            ),
+          }
+        : { withTransaction },
     )
 
     return {

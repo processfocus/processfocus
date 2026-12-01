@@ -1,0 +1,1 @@
+DROP TABLE "pf_mcp_oauth_record";

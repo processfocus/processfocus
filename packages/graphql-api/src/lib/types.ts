@@ -11,7 +11,7 @@ export interface JWTPayload {
   mode: "access"
   type: "user" | "providerUser"
   properties: Session
-  aud: string
+  aud: string | string[]
   iss: string
   sub: string
   exp: number

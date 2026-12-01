@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import {
   type FSWatcher,
@@ -10,8 +10,17 @@ import {
 } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { inspect } from "node:util"
-import { Console, Data, Effect, FileSystem, Schema } from "effect"
+import { inspect, stripVTControlCharacters } from "node:util"
+import {
+  Cause,
+  Console,
+  Data,
+  Effect,
+  Exit,
+  FileSystem,
+  Option,
+  Schema,
+} from "effect"
 import type { SqlError } from "effect/sql/SqlError"
 import {
   createClientJwt,
@@ -33,7 +42,13 @@ import {
   ORGANISATION_DEPLOY_MANIFEST_FILE,
   parseOrganisationDeployManifest,
 } from "@pf/process"
-import { type MigrationError, OrgLoadError } from "../errors"
+import {
+  BuildError,
+  GraphqlSchemaError,
+  type MigrationError,
+  OrgLoadError,
+  PolicyFileError,
+} from "../errors"
 import type { BundledDbImportResult } from "../utils/bundled-db-import"
 import { makeFrontendJwtStorageLayer } from "../utils/frontend-jwt-storage-layer"
 import {
@@ -167,8 +182,55 @@ const notifyFrontendDevImportCompleted = (processPaths: readonly string[]) =>
     ),
   )
 
-// Bun watches the published module, not the source tree or in-progress build.
-// Switch slots only after the DB import and both copies have succeeded.
+const prepareLocalDashboardForms = (
+  orgPath: string,
+  artifactRoot: string,
+  slotDirectory: string,
+) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const frontend = resolve(
+      process.env["NX_WORKSPACE_ROOT"] ??
+        resolve(import.meta.dir, "../../../.."),
+      "apps/frontend",
+    )
+    const generated = join(frontend, "lib/generated")
+    const name = "organisation-form-loaders.ts"
+    const staged = join(slotDirectory, name)
+    yield* fs.makeDirectory(generated, { recursive: true })
+    const revision = yield* Effect.try({
+      try: () => {
+        const result = spawnSync(
+          process.execPath,
+          [
+            join(frontend, "scripts/generate-organisation-form-loaders.ts"),
+            artifactRoot,
+            staged,
+            generated,
+          ],
+          { encoding: "utf8" },
+        )
+        if (result.error) throw result.error
+        if (result.status !== 0)
+          throw new Error(
+            result.stderr.trim() || "Form loader generation failed",
+          )
+        return result.stdout
+      },
+      catch: (cause) => new OrgLoadError({ path: orgPath, cause }),
+    })
+    yield* fs.writeFileString(join(slotDirectory, "form-revision"), revision)
+    const output = join(generated, name)
+    // Bootstrap seeds the alias before Next starts. The running GraphQL server
+    // activates later imports from the committed slot after it is listening.
+    return fs
+      .copyFile(staged, `${output}.bootstrap`)
+      .pipe(Effect.andThen(fs.rename(`${output}.bootstrap`, output)))
+  })
+
+// Bun watches the published pointer, not the source tree or in-progress build.
+// Prepare the matching browser inputs, bundle and schema before DB import,
+// then switch slots only once the DB import succeeds.
 const prepareLocalGraphqlImport = (orgPath: string, bundlePath: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -185,9 +247,22 @@ const prepareLocalGraphqlImport = (orgPath: string, bundlePath: string) =>
       join(dirname(bundlePath), "graphql/org.graphql"),
       join(destination, "graphql/org.graphql"),
     )
+    const seedForms = isDeployArtifactImport()
+      ? undefined
+      : yield* prepareLocalDashboardForms(
+          orgPath,
+          dirname(bundlePath),
+          destination,
+        )
+    if (!seedForms) {
+      yield* fs.remove(join(destination, "form-revision"), { force: true })
+    }
     yield* fs.writeFileString(`${entry}.tmp`, JSON.stringify(slot))
-    // The caller runs this final rename only after the database import succeeds.
-    return fs.rename(`${entry}.tmp`, entry)
+    const seed =
+      process.env["PF_LOCAL_GRAPHQL_BOOTSTRAP"] === "1" ? seedForms : undefined
+    return (seed ?? Effect.void).pipe(
+      Effect.andThen(fs.rename(`${entry}.tmp`, entry)),
+    )
   })
 
 interface BuiltOrgImportModule {
@@ -234,6 +309,39 @@ const isDeployArtifactImport = (): boolean =>
 const formatUnknownError = (error: unknown): string =>
   error instanceof Error ? error.message : String(error)
 
+const localImportFailureMessage = (error: unknown): string => {
+  if (
+    error instanceof BuildError ||
+    error instanceof GraphqlSchemaError ||
+    error instanceof PolicyFileError
+  ) {
+    return stripVTControlCharacters(error.message)
+  }
+  if (error instanceof OrgLoadError) {
+    return stripVTControlCharacters(formatUnknownError(error.cause))
+  }
+  // Database diagnostics can contain SQL parameters; keep them in the CLI.
+  return "The organisation could not be imported."
+}
+
+const publishLocalImportFailure = (orgPath: string, message: string | null) =>
+  Effect.gen(function* () {
+    const directory = resolve(orgPath, ".processfocus/local-graphql")
+    const file = join(directory, "import-failure.json")
+    const fs = yield* FileSystem.FileSystem
+    if (message === null) {
+      yield* fs.remove(file, { force: true })
+      return
+    }
+    yield* fs.makeDirectory(directory, { recursive: true })
+    yield* fs.writeFileString(`${file}.tmp`, JSON.stringify(message))
+    yield* fs.rename(`${file}.tmp`, file)
+  }).pipe(
+    Effect.catch((error) =>
+      Console.warn(`Could not update Dashboard import error: ${error.message}`),
+    ),
+  )
+
 const formatUnexpectedDefect = (defect: unknown): string =>
   defect instanceof Error
     ? (defect.stack ?? defect.message)
@@ -253,6 +361,7 @@ const runImportInChildProcess = (
     : fileURLToPath(new URL("./main.mjs", import.meta.url))
   const env = {
     ...process.env,
+    PF_IMPORT_WATCH_CYCLE: "1",
     ...(options.runMigrations ? {} : { PF_IMPORT_SKIP_MIGRATIONS: "1" }),
     ...(options.ensureFrontendJwt ? {} : { PF_IMPORT_SKIP_FRONTEND_JWT: "1" }),
   }
@@ -935,7 +1044,22 @@ export const runImport = (orgPath: string, options: RunImportOptions = {}) =>
         ),
       ),
     )
-  })
+  }).pipe(
+    Effect.onExit((exit) => {
+      if (process.env["PF_LOCAL_GRAPHQL_IMPORT"] !== "1") return Effect.void
+      const watched = process.env["PF_IMPORT_WATCH_CYCLE"] === "1"
+      if (Exit.isSuccess(exit)) {
+        return publishLocalImportFailure(orgPath, null)
+      }
+      if (!watched) return Effect.void
+      return publishLocalImportFailure(
+        orgPath,
+        localImportFailureMessage(
+          Option.getOrUndefined(Cause.findErrorOption(exit.cause)),
+        ),
+      )
+    }),
+  )
 
 export const runImportWatch = (
   orgPath: string,

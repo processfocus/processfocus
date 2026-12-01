@@ -21,7 +21,6 @@ import { admitsNewSession } from "@/lib/auth/session-admission"
 import { environmentUnavailableMessage } from "@/lib/auth/session-admission-message"
 import { runEffect } from "@/lib/effect/run-effect"
 import { CedarAuthorizationLayer } from "@/lib/effect/services"
-import { finishMcpLogin } from "@/lib/mcp/oauth"
 
 /**
  * Constant-time string comparison to prevent timing attacks
@@ -257,22 +256,17 @@ export const GET = async (request: NextRequest) => {
       })
     }
 
-    const mcp =
-      reauthentication === null && !googleAttempt
-        ? await finishMcpLogin(request, redirect, exchanged.tokens)
-        : undefined
-    if (!mcp) await setSessionCookies(exchanged.tokens, session)
+    await setSessionCookies(exchanged.tokens, session)
 
     // Clear the OAuth state cookie after successful validation
     const response =
-      mcp ??
-      (reauthentication !== null &&
+      reauthentication !== null &&
       request.headers.get("accept") === "application/json"
         ? NextResponse.json(
             { success: true },
             { headers: { "cache-control": "no-store" } },
           )
-        : NextResponse.redirect(new URL(redirect, request.url)))
+        : NextResponse.redirect(new URL(redirect, request.url))
     response.cookies.delete({
       name: OS,
       path: "/api/auth/callback",

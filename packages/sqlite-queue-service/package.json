@@ -21,7 +21,7 @@
     "@pf/service-drizzle-sqlite": "workspace:*",
     "@pf/sqlite-operations": "workspace:*",
     "@processfocus/runtime": "workspace:*",
-    "drizzle-orm": "^1.0.0-rc.4-5d5b77c",
+    "drizzle-orm": "^1.0.0-rc.6",
     "effect": "4.1.4"
   },
   "devDependencies": {

@@ -58,7 +58,6 @@ import {
 import { UserDetails } from "@pf/graphql-db-operations"
 import {
   OrganisationProvider,
-  OrganisationProviderFromPath,
   OrganisationProviderFromPathDev,
   normalizePath,
 } from "@pf/process"
@@ -71,16 +70,20 @@ import {
   SqliteFileOperationsLive,
   SqliteFlowExecutionOperationsLive,
   SqliteGraphqlDbOperationsLive,
-  SqliteMcpOAuthRecordsLive,
   SqliteScheduledFlowOperationsLive,
 } from "@pf/sqlite-operations"
 import { TodoSummaryComputationLive } from "@pf/todo-summary"
 import { warnIgnoredCronDeclarations } from "../cron-warnings"
+import { loadPublishedOrganisation } from "../published-organisation"
 import { writePortFile } from "../server-utils"
 import { LocalRuntimeAuditLive } from "../services/audit"
 import { DraftProcessEventsLive } from "../services/draft-process-events"
 import { ExecutionEventsLive } from "../services/execution-events"
 import { HttpCedarReloadNotifierLive } from "../services/http-cedar-reload-notifier"
+import {
+  ListRefreshEventsLive,
+  localCommittedTables,
+} from "../services/list-refresh-events"
 import {
   LocalDocumentStoreConfig,
   LocalDocumentStoreServiceLive,
@@ -270,33 +273,12 @@ const main = Effect.gen(function* () {
   // in rapid succession before the module is fully loaded.
   // A published slot must load successfully before signalling readiness.
   // Only direct source watching falls back to an empty organisation on failure.
-  const importDir =
+  const published =
     process.env["PF_LOCAL_GRAPHQL_IMPORT"] === "1"
-      ? resolve(cliConfig.org, ".processfocus/local-graphql")
+      ? yield* loadPublishedOrganisation(cliConfig.org)
       : undefined
   const OrgProviderLayer = (
-    importDir
-      ? Layer.effect(
-          OrganisationProvider,
-          Effect.gen(function* () {
-            // Import (rather than read) the pointer so bun --watch restarts on publication.
-            const slot: unknown = (yield* Effect.promise(
-              () => import(join(importDir, "active.json")),
-            )).default
-            if (slot !== "a" && slot !== "b")
-              return yield* Effect.fail(
-                new Error("Invalid local GraphQL import slot"),
-              )
-            const loaded = yield* OrganisationProvider.pipe(
-              Effect.provide(
-                OrganisationProviderFromPath(join(importDir, slot)),
-              ),
-            )
-            // Policies, documents and other project-relative resources still belong to the source org.
-            return { ...loaded, orgPath: resolve(cliConfig.org) }
-          }),
-        )
-      : OrganisationProviderFromPathDev(cliConfig.org)
+    published?.provider ?? OrganisationProviderFromPathDev(cliConfig.org)
   ).pipe(Layer.provide(NodeFileSystem.layer))
 
   const CedarPoliciesLayer = OrgCedarPoliciesProvider.pipe(
@@ -306,7 +288,6 @@ const main = Effect.gen(function* () {
   const orgProvider = yield* OrganisationProvider.pipe(
     Effect.provide(OrgProviderLayer),
   )
-
   yield* warnIgnoredCronDeclarations(
     orgProvider.organisation,
     "local GraphQL runtime",
@@ -421,7 +402,6 @@ const main = Effect.gen(function* () {
       Layer.provide(AuthorizationLive),
     ),
     SqliteGraphqlDbOperationsLive,
-    SqliteMcpOAuthRecordsLive,
     SqliteFileOperationsLive,
     SqliteFlowExecutionOperationsLive,
     SqliteCompletedJobOperationsLive,
@@ -462,6 +442,11 @@ const main = Effect.gen(function* () {
     Layer.provideMerge(TypedSqliteDrizzleLayer),
     Layer.provideMerge(LocalSqlClientLive),
     Layer.provideMerge(FetchHttpClient.layer),
+    Layer.provideMerge(
+      localCommittedTables(orgProvider.organisation).pipe(
+        Layer.provide(ListRefreshEventsLive),
+      ),
+    ),
   )
 
   const ServerLive = Layer.effectDiscard(
@@ -475,15 +460,40 @@ const main = Effect.gen(function* () {
       if (Option.isNone(cliConfig.port)) {
         yield* writePortFile(GRAPHQL_PORT_FILE, server.port)
       }
-      if (importDir) {
+      if (published) {
+        const { directory: importDir, slotPath: importSlot } = published
         const fs = yield* FileSystem.FileSystem.pipe(
           Effect.provide(NodeFileSystem.layer),
         )
+        const formRevisionPath = join(importSlot, "form-revision")
+        const formRevision = (yield* fs.exists(formRevisionPath))
+          ? yield* fs.readFileString(formRevisionPath)
+          : undefined
+        if (formRevision) {
+          const moduleName = "organisation-form-loaders.ts"
+          const output = resolve(
+            process.env["NX_WORKSPACE_ROOT"] ??
+              resolve(import.meta.dir, "../../../.."),
+            "apps/frontend/lib/generated",
+            moduleName,
+          )
+          const source = yield* fs.readFileString(join(importSlot, moduleName))
+          const previous = (yield* fs.exists(output))
+            ? yield* fs.readFileString(output)
+            : undefined
+          if (source !== previous) {
+            // Next can reload the browser when this module changes. Wait until
+            // the new GraphQL listener can handle the Dashboard's requests.
+            yield* fs.writeFileString(`${output}.ready`, source)
+            yield* fs.rename(`${output}.ready`, output)
+          }
+        }
         const ready = join(importDir, "ready.json")
         yield* fs.writeFileString(
           `${ready}.tmp`,
           JSON.stringify({
             revision: randomUUID(),
+            formRevision,
             processPaths: orgProvider.organisation
               .processes()
               .map((p) => normalizePath(p.node.path)),
@@ -502,6 +512,7 @@ const main = Effect.gen(function* () {
     Layer.provide(LocalDocumentStoreConfigLive),
   )
   const EventPublisherCapabilityLive = Layer.mergeAll(
+    ListRefreshEventsLive,
     DraftProcessEventsLive,
     TodoEventsLive,
     ProcessEventsLive,

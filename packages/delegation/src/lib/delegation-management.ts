@@ -25,7 +25,22 @@ class DelegationRequestError extends Data.TaggedError(
   readonly error: string
 }> {}
 
+type IssuanceDenialReason =
+  | "policy_denied"
+  | "owner_denied"
+  | "human_session_required"
+  | "delegation_unavailable"
+  | "verification_required"
+  | "unsupported_authentication"
+
+class IssuanceDenied extends Data.TaggedError("IssuanceDenied")<{
+  readonly reason: IssuanceDenialReason
+  readonly principalRef: string
+  readonly legacyError?: "issuance_denied"
+}> {}
+
 const CreateDelegation = Schema.Struct({
+  viewOnly: Schema.optional(Schema.Boolean),
   requestId: Schema.optional(Schema.String.check(Schema.isUUID())),
   name: Schema.String.pipe(
     Schema.check(Schema.isMinLength(1)),
@@ -55,6 +70,7 @@ const ChangeDelegation = Schema.Union([
 ])
 
 const metadata = (record: DelegationRecord, now: DateTime.Utc) => ({
+  viewOnly: record.viewOnly,
   id: record.id,
   name: record.name,
   generationId: record.generationId,
@@ -105,6 +121,7 @@ export const makeDelegationManagementHandler = (verification: {
           })
         : undefined
     const sql = yield* SqlClient.SqlClient
+    const environment = process.env["PF_ENV"] ?? "local"
 
     const handler: Issuer = Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest
@@ -115,6 +132,10 @@ export const makeDelegationManagementHandler = (verification: {
       ) {
         return json({ error: "method_not_allowed" }, 405)
       }
+      const query = new URL(request.url, "https://auth.invalid").searchParams
+      const preflight =
+        request.method === "GET" && query.get("eligibility") === "issuance"
+      const issuing = request.method === "POST" || preflight
       const token =
         request.headers["authorization"]?.match(/^Bearer ([^ ]+)$/)?.[1]
       if (!token) return json({ error: "invalid_token" }, 401)
@@ -134,25 +155,55 @@ export const makeDelegationManagementHandler = (verification: {
       const expiresAt = verified.payload.exp
       if (
         typeof expiresAt !== "number" ||
-        verified.payload["mode"] !== "access" ||
-        verified.payload["type"] !== "providerUser"
-      ) {
+        verified.payload["mode"] !== "access"
+      )
         return json({ error: "invalid_token" }, 401)
+      const properties = verified.payload["properties"]
+      if (issuing && verified.payload["type"] === "user") {
+        const machine = yield* Effect.promise(async () =>
+          subjects.user["~standard"].validate(properties),
+        )
+        if (!machine.issues && machine.value.workload !== undefined)
+          return yield* new IssuanceDenied({
+            reason: "human_session_required",
+            principalRef: `ServiceAccount:${machine.value.userId}`,
+          })
       }
+      if (verified.payload["type"] !== "providerUser")
+        return json({ error: "invalid_token" }, 401)
       const validated = yield* Effect.promise(async () =>
-        subjects.providerUser["~standard"].validate(
-          verified.payload["properties"],
-        ),
+        subjects.providerUser["~standard"].validate(properties),
       )
       if (validated.issues) return json({ error: "invalid_token" }, 401)
       const session = validated.value
-      if (session.workload !== undefined)
-        return json({ error: "forbidden" }, 403)
+      const principalRef = session.delegation
+        ? `Delegation:${session.delegation.id}`
+        : `ProviderUser:${session.userId}`
+      const denyIssuance = (
+        reason: IssuanceDenialReason,
+        legacyError?: "issuance_denied",
+      ) =>
+        new IssuanceDenied({
+          reason,
+          principalRef,
+          ...(legacyError ? { legacyError } : {}),
+        })
       if (session.delegation !== undefined && checkSession === undefined)
         return json({ error: "invalid_token" }, 401)
       if (Option.isNone(storage))
-        return json({ error: "delegation_unavailable" }, 403)
+        return issuing
+          ? yield* denyIssuance("delegation_unavailable")
+          : json({ error: "delegation_unavailable" }, 403)
       const db = storage.value
+      const targets = query.getAll("ownerUserId")
+      if (targets.length > 1 || targets[0] === "")
+        return json({ error: "invalid_request" }, 400)
+      const ownerUserId = targets[0] ?? session.userId
+      if (issuing && ownerUserId !== session.userId)
+        return yield* denyIssuance("owner_denied", "issuance_denied")
+      if (issuing && Option.isNone(authorization))
+        return yield* denyIssuance("delegation_unavailable", "issuance_denied")
+
       const patchInput =
         request.method === "PATCH"
           ? yield* request.json.pipe(
@@ -170,13 +221,6 @@ export const makeDelegationManagementHandler = (verification: {
               ),
             )
           : undefined
-      const targets = new URL(
-        request.url,
-        "https://auth.invalid",
-      ).searchParams.getAll("ownerUserId")
-      if (targets.length > 1 || targets[0] === "")
-        return json({ error: "invalid_request" }, 400)
-      const ownerUserId = targets[0] ?? session.userId
       const verifiedSession = session
       const loadFacts = Effect.gen(function* () {
         // A verified bearer can expire while waiting for the transaction's write lock.
@@ -239,7 +283,9 @@ export const makeDelegationManagementHandler = (verification: {
           })
         const ownerId = yield* db.findOwnerId(ownerUserId)
         const owner = yield* authDb.findProviderUserByUserId(ownerUserId)
-        if (Option.isNone(ownerId) || Option.isNone(owner))
+        if (Option.isNone(ownerId) || Option.isNone(owner)) {
+          if (issuing)
+            return yield* denyIssuance("owner_denied", "issuance_denied")
           return yield* new DelegationRequestError({
             status: 403,
             error:
@@ -247,7 +293,8 @@ export const makeDelegationManagementHandler = (verification: {
                 ? "operation_denied"
                 : "issuance_denied",
           })
-        if (Option.isNone(authorization))
+        }
+        if (Option.isNone(authorization)) {
           return yield* new DelegationRequestError({
             status: 403,
             error:
@@ -255,6 +302,7 @@ export const makeDelegationManagementHandler = (verification: {
                 ? "operation_denied"
                 : "issuance_denied",
           })
+        }
         const auth = authorization.value
         const actorRoles =
           session.delegation === undefined
@@ -269,6 +317,7 @@ export const makeDelegationManagementHandler = (verification: {
             : new DelegationPrincipal(session.delegation.id, {
                 owner: actor.value.email,
                 name: session.delegation.name,
+                viewOnly: session.delegation.viewOnly,
                 roles: actorRoles,
                 orgUnitId: actor.value.orgUnitPath,
               })
@@ -281,6 +330,7 @@ export const makeDelegationManagementHandler = (verification: {
           new DelegationPrincipal(record.id, {
             owner: owner.value.email,
             name: record.name,
+            viewOnly: record.viewOnly,
             roles,
             orgUnitId: owner.value.orgUnitPath,
           })
@@ -319,6 +369,23 @@ export const makeDelegationManagementHandler = (verification: {
             return actor.value.provider === "passkey" && passkey
               ? ("verification_required" as const)
               : ("unsupported_authentication" as const)
+          })
+        const requireIssuance = (time: DateTime.Utc) =>
+          Effect.gen(function* () {
+            const decision = yield* issuanceDecision(time)
+            if (decision === "allowed") return
+            if (
+              session.delegation === undefined &&
+              !session.humanSession &&
+              session.humanAuthentication?.providerUserId !== session.userId
+            )
+              return yield* denyIssuance(
+                "human_session_required",
+                "issuance_denied",
+              )
+            if (decision === "issuance_denied")
+              return yield* denyIssuance("policy_denied", decision)
+            return yield* denyIssuance(decision)
           })
         const withActions = (record: DelegationRecord, time: DateTime.Utc) =>
           Effect.gen(function* () {
@@ -365,9 +432,16 @@ export const makeDelegationManagementHandler = (verification: {
           resource,
           withActions,
           issuanceDecision,
+          requireIssuance,
           auth,
         }
       })
+
+      if (preflight) {
+        const { requireIssuance } = yield* loadFacts
+        yield* requireIssuance(now)
+        return json({ eligible: true })
+      }
 
       if (request.method === "GET") {
         const {
@@ -406,15 +480,7 @@ export const makeDelegationManagementHandler = (verification: {
       if (Option.isNone(lockOwnerId)) {
         if (ownerUserId === session.userId)
           return json({ error: "invalid_token" }, 401)
-        return json(
-          {
-            error:
-              request.method === "PATCH"
-                ? "operation_denied"
-                : "issuance_denied",
-          },
-          403,
-        )
+        return json({ error: "operation_denied" }, 403)
       }
 
       if (patchInput !== undefined) {
@@ -644,15 +710,10 @@ export const makeDelegationManagementHandler = (verification: {
             actorId,
             ownerId,
             withActions,
-            issuanceDecision,
+            requireIssuance,
           } = yield* loadFacts
           const time = yield* DateTime.now
-          const decision = yield* issuanceDecision(time)
-          if (decision !== "allowed")
-            return yield* new DelegationRequestError({
-              status: 403,
-              error: decision,
-            })
+          yield* requireIssuance(time)
           if (yield* db.hasGeneration(generationId))
             return yield* new DelegationRequestError({
               status: 409,
@@ -664,7 +725,8 @@ export const makeDelegationManagementHandler = (verification: {
           )
           const expiresAt = issuanceExpiry(issuedAt, input.lifetimeDays)
           yield* db.releaseExpiredNames(ownerId, time)
-          if (!(yield* db.claimName({ id, ownerId, name })))
+          const viewOnly = input.viewOnly ?? false
+          if (!(yield* db.claimName({ id, ownerId, name, viewOnly })))
             return yield* new DelegationRequestError({
               status: 409,
               error: "name_conflict",
@@ -691,6 +753,7 @@ export const makeDelegationManagementHandler = (verification: {
                 name,
                 generationId,
                 createdAt: issuedAt,
+                viewOnly,
                 expiresAt,
                 revokedAt: null,
                 lastUsedAt: null,
@@ -703,6 +766,28 @@ export const makeDelegationManagementHandler = (verification: {
       )
       return json(result, 201)
     }).pipe(
+      Effect.catchTag(
+        "IssuanceDenied",
+        ({ reason, principalRef, legacyError }) =>
+          Effect.gen(function* () {
+            const request = yield* HttpServerRequest.HttpServerRequest
+            const response = json({ error: legacyError ?? reason, reason }, 403)
+            if (request.method !== "POST") return response
+            const requestId = randomUUID()
+            yield* Effect.logWarning("Delegation issuance denied", {
+              reason,
+              action: "issueDelegationSecret",
+              environment,
+              requestId,
+              principalRef,
+            })
+            return HttpServerResponse.setHeader(
+              response,
+              "x-request-id",
+              requestId,
+            )
+          }),
+      ),
       Effect.catchTag("DelegationRequestError", ({ status, error }) =>
         Effect.succeed(json({ error }, status)),
       ),

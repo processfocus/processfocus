@@ -66,6 +66,18 @@ of mailbox delivery. This mode needs no webhook secret. Organisations can
 provide a different default through `makeResendServerPlugin`; explicit
 configuration takes precedence.
 
+## Task-assignment email
+
+To use Resend for platform notifications, export a plain
+`NotificationEmailLayer` from the organisation entry module. Combine
+`ResendNotificationEmailSenderLive` (with the Resend client provided) and a
+`NotificationDeliveryConfig` that supplies the project's sender identity.
+GraphQL uses that layer to check whether the preference is available, and the
+worker uses it to send notifications.
+
+If migrating from `OrganisationProps.notificationEmailLayer`, remove that
+property and any duplicate notification layer in `CustomJobLayer`.
+
 ## Development
 
 `@processfocus/plugin-resend/test-support` provides `makeMockResendPlugin` for

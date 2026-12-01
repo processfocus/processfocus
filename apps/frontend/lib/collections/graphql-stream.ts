@@ -51,8 +51,52 @@ export function createGraphQLStream<TDoc>({
   const events = new Subject<
     RxReplicationPullStreamItem<TDoc, PullCheckpoint>
   >()
+  const subscription = createGraphQLSubscription<
+    Record<string, RxReplicationPullStreamItem<TDoc, PullCheckpoint>>
+  >({
+    cacheScope,
+    url,
+    queryBuilder,
+    onError,
+    retryWait,
+    onConnected: () => events.next("RESYNC"),
+    onData(data) {
+      const value = Object.values(data)[0]
+      if (value) events.next(value)
+    },
+  })
+  return {
+    stream$: events.asObservable(),
+    start: subscription.start,
+    close() {
+      subscription.close()
+      events.complete()
+    },
+  }
+}
+
+export function createGraphQLSubscription<
+  TData extends Record<string, unknown>,
+>({
+  cacheScope,
+  url,
+  queryBuilder,
+  onData,
+  onError,
+  onConnected,
+  retryWait,
+}: {
+  cacheScope: string
+  url: string
+  queryBuilder: StreamQueryBuilder
+  onData: (data: TData) => void
+  onError: (error: unknown) => void
+  onConnected?: (reconnected: boolean) => void
+  retryWait?: ((retries: number) => Promise<void>) | undefined
+}) {
   let dispose: (() => void) | undefined
   let closed = false
+  let started = false
   const stream = {
     cacheScope,
     url,
@@ -73,12 +117,12 @@ export function createGraphQLStream<TDoc>({
         ...(retryWait === undefined ? {} : { retryWait }),
       })
       let active = true
-      const removeConnected = client.on("connected", () => {
-        if (active) events.next("RESYNC")
+      const restarting = started
+      started = true
+      const removeConnected = client.on("connected", (_socket, _ack, retry) => {
+        if (active) onConnected?.(restarting || retry)
       })
-      const unsubscribe = client.subscribe<
-        Record<string, RxReplicationPullStreamItem<TDoc, PullCheckpoint>>
-      >(query, {
+      const unsubscribe = client.subscribe<TData>(query, {
         next(response) {
           if (!active) return
           if (!response.data || response.errors?.length) {
@@ -86,8 +130,7 @@ export function createGraphQLStream<TDoc>({
             onError(response.errors ?? new Error("Missing GraphQL stream data"))
             return
           }
-          const value = Object.values(response.data)[0]
-          if (value) events.next(value)
+          onData(response.data)
         },
         error(error) {
           if (!active) return
@@ -127,7 +170,6 @@ export function createGraphQLStream<TDoc>({
     },
   }
   return {
-    stream$: events.asObservable(),
     start() {
       if (closed) return
       streams.add(stream)
@@ -137,7 +179,6 @@ export function createGraphQLStream<TDoc>({
       closed = true
       streams.delete(stream)
       stream.stop()
-      events.complete()
     },
   }
 }

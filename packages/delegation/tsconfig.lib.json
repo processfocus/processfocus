@@ -10,6 +10,9 @@
   "include": ["src/**/*.ts"],
   "references": [
     {
+      "path": "../db-info/tsconfig.lib.json"
+    },
+    {
       "path": "../request-time/tsconfig.lib.json"
     },
     {

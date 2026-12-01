@@ -1,6 +1,7 @@
 import { Schema } from "effect"
 
 export const DelegationMetadata = Schema.Struct({
+  viewOnly: Schema.optional(Schema.Boolean),
   id: Schema.String,
   name: Schema.String,
   generationId: Schema.String,
@@ -37,6 +38,7 @@ export const IssuedDelegation = Schema.Struct({
 })
 
 export const CreateDelegation = Schema.Struct({
+  viewOnly: Schema.optional(Schema.Boolean),
   requestId: Schema.optional(Schema.String.check(Schema.isUUID())),
   name: Schema.Trim.pipe(Schema.check(Schema.isMinLength(1))),
   lifetimeDays: Schema.Literals([1, 7, 14]),

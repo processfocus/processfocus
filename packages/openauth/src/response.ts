@@ -9,6 +9,7 @@
 
 import { Effect } from "effect"
 import { HttpServerResponse } from "effect/http"
+import type { OnRefreshScopeError } from "./services/callbacks"
 
 /**
  * Create a JSON response, handling serialization errors internally.
@@ -63,3 +64,10 @@ export const errorJson = (
   description: string,
   status: number,
 ) => json({ error, error_description: description }, { status })
+
+export const sessionValidationError = (error: OnRefreshScopeError) =>
+  error.unavailable
+    ? Effect.logError("Token session validation unavailable").pipe(
+        Effect.andThen(errorJson("temporarily_unavailable", "Session validation unavailable", 503)),
+      )
+    : errorJson("invalid_grant", "Session is no longer valid", 400)

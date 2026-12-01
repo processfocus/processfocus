@@ -22,12 +22,12 @@
     "@effect/sql-pg": "4.1.4",
     "@pf/db-info": "workspace:*",
     "@pf/drizzle-postgres": "*",
-    "drizzle-orm": "^1.0.0-rc.4-5d5b77c",
+    "drizzle-orm": "^1.0.0-rc.6",
     "effect": "4.1.4"
   },
   "devDependencies": {
     "@effect/vitest": "4.1.4",
-    "@testcontainers/postgresql": "^12.2.1"
+    "@testcontainers/postgresql": "^12.2.2"
   },
   "module": "./dist/index.js",
   "license": "SEE LICENSE IN LICENSE.md"

@@ -1,14 +1,5 @@
 import type { NextRequest } from "next/server"
-import {
-  authMetadata,
-  authorize,
-  challenge,
-  consent,
-  readMcpAccess,
-  register,
-  resourceMetadata,
-  token,
-} from "@/lib/mcp/oauth"
+import { challenge, readMcpAccess, resourceMetadata } from "@/lib/mcp/oauth"
 import { mcpOrigin } from "@/lib/mcp/origin"
 import { handleMcp } from "@/lib/mcp/server"
 
@@ -21,15 +12,8 @@ async function handle(
   const origin = mcpOrigin(request)
   if (!origin) return new Response(null, { status: 404 })
   const path = (await context.params).endpoint?.join("/") ?? ""
-  if (path === "consent" && request.method !== "DELETE") return consent(request)
   if (request.method === "GET") {
-    if (path === "authorize") return authorize(request, origin)
-    if (path === "metadata") return authMetadata(origin)
     if (path === "resource") return resourceMetadata(origin)
-  }
-  if (request.method === "POST") {
-    if (path === "register") return register(request, origin)
-    if (path === "token") return token(request, origin)
   }
   if (path !== "") return new Response(null, { status: 404 })
   const access = await readMcpAccess(request, origin)

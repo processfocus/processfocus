@@ -61,12 +61,6 @@
   ],
   "references": [
     {
-      "path": "../../packages/sqlite-operations"
-    },
-    {
-      "path": "../../packages/service-drizzle-sqlite"
-    },
-    {
       "path": "../../packages/graphql-api"
     },
     {

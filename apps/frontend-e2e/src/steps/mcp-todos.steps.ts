@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto"
+import { setTimeout as delay } from "node:timers/promises"
 import { type Page, expect } from "@playwright/test"
 import { Schema } from "effect"
 import { getEffectiveGraphqlEndpoint } from "@pf/frontend-endpoints/port-files"
@@ -28,15 +29,27 @@ const Result = Schema.Struct({
     }),
   }),
 })
+const isPurchaseStartDatabaseError = Schema.is(
+  Schema.Struct({
+    data: Schema.Null,
+    errors: Schema.Tuple([
+      Schema.Struct({
+        extensions: Schema.Struct({ code: Schema.Literal("DATABASE_ERROR") }),
+      }),
+    ]),
+  }),
+)
 
-async function connect({
+const policyDeniedMessage = "permission to connect apps"
+
+async function prepareConnection({
   page,
   baseURL,
   choice,
   signIn = "Passkey",
   googleAccount = "Continue as test user",
   clientLabel = "MCP Test",
-  clientName,
+  retryName,
 }: {
   page: Page
   baseURL: string
@@ -44,7 +57,7 @@ async function connect({
   signIn?: "Passkey" | "Google"
   googleAccount?: string
   clientLabel?: string
-  clientName?: string
+  retryName?: { collision: string; replacement: string }
 }) {
   const resource = new URL("/mcp", baseURL)
   const unauthenticated = await fetch(resource)
@@ -52,22 +65,22 @@ async function connect({
   expect(unauthenticated.headers.get("www-authenticate")).toContain(
     `${resource.origin}/.well-known/oauth-protected-resource/mcp`,
   )
-  const metadata = Schema.decodeUnknownSync(Metadata)(
-    await fetch(
-      new URL("/.well-known/oauth-authorization-server", resource),
-    ).then((response) => response.json()),
-  )
-  const manifest = Schema.decodeUnknownSync(
+  const {
+    authorization_servers: [issuer],
+  } = Schema.decodeUnknownSync(
     Schema.Struct({
-      name: Schema.String,
-      short_name: Schema.optional(Schema.String),
+      authorization_servers: Schema.NonEmptyArray(Schema.String),
     }),
   )(
-    await fetch(new URL("/manifest.webmanifest", resource)).then((response) =>
-      response.json(),
-    ),
+    await fetch(
+      new URL("/.well-known/oauth-protected-resource/mcp", resource),
+    ).then((response) => response.json()),
   )
-  const organisationName = manifest.short_name ?? manifest.name
+  const metadata = Schema.decodeUnknownSync(Metadata)(
+    await fetch(
+      new URL("/.well-known/oauth-authorization-server", issuer),
+    ).then((response) => response.json()),
+  )
   const callback = new URL("http://127.0.0.1:43877/mcp-test-callback")
   const register = async (name: string) => {
     const response = await fetch(metadata.registration_endpoint, {
@@ -83,8 +96,7 @@ async function connect({
     return Schema.decodeUnknownSync(Registration)(await response.json())
       .client_id
   }
-  const name =
-    clientName ?? `${clientLabel} ${choice} ${randomBytes(6).toString("hex")}`
+  const name = `${clientLabel} ${choice} ${randomBytes(6).toString("hex")}`
   const clientId = await register(name)
   const requestToken = (form: Record<string, string>) =>
     fetch(metadata.token_endpoint, {
@@ -97,13 +109,10 @@ async function connect({
       refresh_token: tokens.refresh_token,
       ...(scope ? { scope } : {}),
     })
-  const authorizeClient = async ({
-    reconnecting = false,
+  const visitConsent = async (
+    decide: (browserPage: Page) => Promise<void>,
     browserPage = page,
-  }: {
-    reconnecting?: boolean
-    browserPage?: Page
-  } = {}) => {
+  ) => {
     const verifier = random()
     const state = random()
     const authorize = new URL(metadata.authorization_endpoint)
@@ -123,87 +132,85 @@ async function connect({
     )
     try {
       await browserPage.goto(authorize.href)
-      const consent = browserPage.waitForResponse(
-        (response) =>
-          response.request().method() === "GET" &&
-          new URL(response.url()).pathname === "/mcp/consent",
-      )
-      if (signIn === "Passkey") {
+      if (
+        new URL(browserPage.url()).pathname === "/login" &&
+        signIn === "Passkey"
+      ) {
         await browserPage
           .getByRole("button", { name: "Sign in with Passkey", exact: true })
           .click()
-      } else {
+      } else if (new URL(browserPage.url()).pathname === "/login") {
         await browserPage.getByRole("button", { name: /Google/ }).click()
         await browserPage
           .getByRole("button", { name: googleAccount, exact: true })
           .click()
       }
-      expect((await consent).status()).toBe(200)
       await expect(
         browserPage.getByRole("heading", {
-          name: `${reconnecting ? "Reconnect" : "Connect"} ${name} to ${organisationName}?`,
+          name: `Connect ${name}?`,
           exact: true,
         }),
       ).toBeVisible()
       await expect(
-        browserPage.getByText(`Environment: ${resource.origin}`),
+        browserPage.getByText(`on ${resource.origin}.`, { exact: false }),
       ).toBeVisible()
-      await expect(
-        browserPage.getByRole("link", { name: "Manage MCP connections" }),
-      ).toHaveAttribute("href", "/connected-apps")
-      if (!reconnecting) {
-        await browserPage
-          .getByRole("radio", { name: choice, exact: true })
-          .check()
-      } else {
-        await expect(
-          browserPage.getByText(`Existing access: ${choice}.`, {
-            exact: false,
-          }),
-        ).toBeVisible()
-        await expect(browserPage.getByRole("radio")).toHaveCount(0)
-      }
-      const submitted = browserPage.waitForResponse(
-        (response) =>
-          response.request().method() === "POST" &&
-          new URL(response.url()).pathname === "/mcp/consent",
-      )
-      await browserPage
-        .getByRole("button", {
-          name: reconnecting ? "Reconnect" : "Allow access",
-        })
-        .click()
-      const response = await submitted
-      expect(response.status()).toBe(303)
-      const location = response.headers()["location"]
-      if (!location) throw new Error("Expected the client callback")
-      const returned = new URL(location)
-      expect(isCallback(returned)).toBe(true)
-      const code = returned.searchParams.get("code")
-      if (returned.searchParams.get("state") !== state || !code)
-        throw new Error("Expected a state-bound OAuth code")
-      return {
-        grant_type: "authorization_code",
-        code,
-        code_verifier: verifier,
-        redirect_uri: callback.href,
-        resource: resource.href,
-        client_id: clientId,
-      }
+      await decide(browserPage)
+      await browserPage.waitForURL(isCallback)
+      const returned = new URL(browserPage.url())
+      if (returned.searchParams.get("state") !== state)
+        throw new Error("Expected the original OAuth state")
+      return { returned, verifier }
     } finally {
       await browserPage.unroute(isCallback)
     }
   }
-  const exchange = await authorizeClient()
+  const authorizeClient = async ({
+    browserPage = page,
+  }: {
+    browserPage?: Page
+  } = {}) => {
+    const { returned, verifier } = await visitConsent(async (consent) => {
+      const access = consent.getByRole("radio", { name: choice, exact: true })
+      const allow = consent.getByRole("button", { name: "Allow access" })
+      const nameInput = consent.getByLabel("Delegation name (required)")
+      await access.check()
+      if (retryName) await nameInput.fill(retryName.collision)
+      await allow.click()
+      if (retryName) {
+        await expect(consent.locator("form").getByRole("alert")).toContainText(
+          "Choose another name.",
+        )
+        await expect(nameInput).toHaveValue(retryName.collision)
+        await expect(access).toBeChecked()
+        await nameInput.fill(retryName.replacement)
+        await allow.click()
+      }
+    }, browserPage)
+    const code = returned.searchParams.get("code")
+    if (!code) throw new Error("Expected a state-bound OAuth code")
+    return {
+      grant_type: "authorization_code",
+      code,
+      code_verifier: verifier,
+      redirect_uri: callback.href,
+      resource: resource.href,
+      client_id: clientId,
+    }
+  }
   return {
     resource,
     name,
     register,
+    visitConsent,
     authorizeClient,
-    exchange,
     requestToken,
     renew,
   }
+}
+
+async function connect(options: Parameters<typeof prepareConnection>[0]) {
+  const client = await prepareConnection(options)
+  return { ...client, exchange: await client.authorizeClient() }
 }
 
 const readTokens = async (response: Response) => {
@@ -331,8 +338,16 @@ Then(
     const { resource, exchange, register, requestToken, renew } = first
     const otherClient = await register("Other MCP client")
     expect(
-      (await requestToken({ ...exchange, client_id: otherClient })).status,
+      (
+        await requestToken({
+          ...exchange,
+          redirect_uri: `${exchange.redirect_uri}?retry=1`,
+        })
+      ).status,
     ).toBe(400)
+    expect(
+      (await requestToken({ ...exchange, client_id: otherClient })).status,
+    ).toBe(403)
     expect(
       (
         await requestToken({
@@ -346,9 +361,53 @@ Then(
     ).toBe(400)
     const tokens = await readTokens(await requestToken(exchange))
     expect((await requestToken(exchange)).status).toBe(400)
+    expect(
+      (
+        await requestToken({
+          grant_type: "refresh_token",
+          refresh_token: tokens.refresh_token,
+          client_id: otherClient,
+        })
+      ).status,
+    ).toBe(403)
     expect((await renew(tokens, "work:read work:act")).status).toBe(400)
     const renewed = await readTokens(await renew(tokens))
     expect(renewed.scope).toBe("work:read")
+    const graphql = async (query: string, variables?: object) => {
+      const response = await fetch(getEffectiveGraphqlEndpoint(), {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${renewed.access_token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ query, variables }),
+      })
+      return response.json()
+    }
+    expect(await graphql("{ delegatedSession }")).toMatchObject({
+      data: {
+        delegatedSession: { delegation: { name: first.name, viewOnly: true } },
+      },
+    })
+    expect(await graphql("{ settingsUserCount }")).toMatchObject({
+      errors: [
+        expect.objectContaining({
+          extensions: expect.objectContaining({ code: "NotAuthorized" }),
+        }),
+      ],
+    })
+    expect(
+      await graphql(
+        "mutation($id: ID!) { completeTodoFromChat(todoId: $id, answers: {check: true}) { executionId } }",
+        { id: todo },
+      ),
+    ).toMatchObject({
+      errors: [
+        expect.objectContaining({
+          extensions: expect.objectContaining({ code: "NotAuthorized" }),
+        }),
+      ],
+    })
     expect(await discover(first, renewed)).toContain(todo)
     const read = callTool(resource, renewed)
     expect(
@@ -380,7 +439,7 @@ Then(
     ).toMatchObject({
       result: {
         isError: true,
-        content: [{ text: expect.stringContaining("View work") }],
+        content: [{ text: "Unknown tool." }],
       },
     })
     expect(await discover(first, renewed)).toContain(todo)
@@ -427,62 +486,59 @@ Then(
     const second = await connect({
       page,
       baseURL,
-      choice: "View work",
-      clientName: first.name,
+      choice: "View and act",
+      retryName: {
+        collision: first.name,
+        replacement: `${first.name} (second)`,
+      },
     })
     const secondTokens = await readTokens(
       await second.requestToken(second.exchange),
     )
-    const retired = await page.request.get("/mcp/connections", {
+    const retired = await page.request.get("/connected-apps", {
       maxRedirects: 0,
     })
     expect(retired.status()).toBe(404)
     await page.goto("/")
     await page.getByTestId("header-profile-button").click()
-    await page.getByRole("menuitem", { name: "Connected apps" }).click()
+    await page.getByRole("menuitem", { name: "Act on behalf" }).click()
+    await expect(page).toHaveURL(new URL("/act-on-behalf", baseURL).href)
+    const row = (name: string) =>
+      page
+        .getByRole("article")
+        .filter({ has: page.getByRole("heading", { name, exact: true }) })
     await expect(
-      page.getByRole("heading", { name: "Connected apps", exact: true }),
-    ).toBeVisible({ timeout: 15_000 })
-    await expect(page).toHaveURL(new URL("/connected-apps", baseURL).href)
-    const rows = page.getByRole("listitem").filter({
-      has: page.getByText(first.name, { exact: true }),
-    })
-    await expect(rows.getByText("View work", { exact: true })).toHaveCount(2)
-    await expect(rows.getByText("Authorised on")).toHaveCount(2)
-    const dates = await rows.locator("time").evaluateAll((times) =>
-      times.map((time) => ({
-        displayed: time.textContent?.trim() ?? "",
-        instant: time.getAttribute("datetime") ?? "",
-      })),
-    )
-    dates.sort((first, second) => first.instant.localeCompare(second.instant))
-    const [firstDate, secondDate] = dates
-    expect(firstDate?.displayed).toBeTruthy()
-    expect(secondDate?.displayed).toBeTruthy()
-    expect(firstDate?.displayed).not.toBe(secondDate?.displayed)
-    const disconnectOn = (displayed: string) =>
-      rows
-        .filter({ has: page.getByText(displayed, { exact: true }) })
-        .getByRole("button", { name: `Disconnect ${first.name}`, exact: true })
-    const firstDisconnect = disconnectOn(firstDate?.displayed ?? "")
-    const secondDisconnect = disconnectOn(secondDate?.displayed ?? "")
-    await expect(firstDisconnect).toBeVisible()
-    await expect(secondDisconnect).toBeVisible()
+      row(first.name).getByText("View work", { exact: true }),
+    ).toBeVisible()
     await expect(
       page.getByText(otherActingClient.name, { exact: true }),
     ).toHaveCount(0)
-    await firstDisconnect.click()
-    await expect(firstDisconnect).toHaveCount(0)
-    await expect(secondDisconnect).toBeVisible()
+    await row(first.name)
+      .getByRole("button", { name: "Revoke", exact: true })
+      .click()
+    await row(first.name)
+      .getByRole("button", { name: "Confirm revocation" })
+      .click()
+    await expect(
+      row(first.name).getByText("Revoked", { exact: true }),
+    ).toBeVisible()
+    await expect(
+      row(`${first.name} (second)`).getByText("Active", { exact: true }),
+    ).toBeVisible()
     const list = { id: 1, method: "tools/list" }
     expect((await rpc(resource, tokens, list)).status).toBe(401)
     expect((await rpc(resource, renewed, list)).status).toBe(401)
-    expect(await (await renew(renewed)).json()).toEqual({
+    expect(await (await renew(renewed)).json()).toMatchObject({
       error: "invalid_grant",
     })
     const otherRenewed = await readTokens(await renew(otherTokens))
     expect((await rpc(resource, otherRenewed, list)).status).toBe(200)
     expect(await discover(second, secondTokens)).toContain(todo)
+    const reconnected = await readTokens(
+      await requestToken(await first.authorizeClient()),
+    )
+    expect(await discover(first, reconnected)).toContain(todo)
+    expect((await rpc(resource, renewed, list)).status).toBe(401)
     await page.goto("/processes")
     await expect(
       page.getByRole("heading", { name: "Processes", exact: true }),
@@ -554,7 +610,7 @@ Then(
 )
 
 Then(
-  "MCP renewal stops at the SSO deadline and fresh sign-in restores the same access",
+  "the SSO user can connect and renew a Delegation with its own lifetime",
   async ({ page, baseURL }) => {
     if (!baseURL) throw new Error("Dashboard URL required")
     const client = await connect({
@@ -564,28 +620,120 @@ Then(
       signIn: "Google",
     })
     const initial = await readTokens(await client.requestToken(client.exchange))
-    expect(initial.expires_in).toBeLessThanOrEqual(60)
-    const renewalAt = Date.now()
+    expect(initial.expires_in).toBeGreaterThan(60)
     const renewed = await readTokens(await client.renew(initial))
     const list = { id: 1, method: "tools/list" }
     expect((await rpc(client.resource, renewed, list)).status).toBe(200)
-    expect(renewed.expires_in).toBeLessThanOrEqual(initial.expires_in)
-    await expect
-      .poll(async () => (await rpc(client.resource, renewed, list)).status, {
-        timeout: Math.max(
-          1,
-          renewalAt + (initial.expires_in + 3) * 1000 - Date.now(),
-        ),
-        intervals: [1000],
-      })
-      .toBe(401)
-    expect(await (await client.renew(renewed)).json()).toEqual({
-      error: "invalid_grant",
+    expect(renewed.scope).toBe(initial.scope)
+  },
+)
+
+Then(
+  "I can deny a blocked MCP request with its original state",
+  async ({ page, baseURL }) => {
+    if (!baseURL) throw new Error("Dashboard URL required")
+    const client = await prepareConnection({
+      page,
+      baseURL,
+      choice: "View and act",
     })
-    const exchange = await client.authorizeClient({ reconnecting: true })
-    const reconnected = await readTokens(await client.requestToken(exchange))
-    expect(reconnected.scope).toBe(initial.scope)
-    expect((await rpc(client.resource, reconnected, list)).status).toBe(200)
+    const { returned } = await client.visitConsent(denyBlockedConsent)
+    expect(returned.searchParams.get("error")).toBe("access_denied")
+    expect(returned.searchParams.has("code")).toBe(false)
+  },
+)
+
+async function denyBlockedConsent(consent: Page) {
+  await expect(consent.locator("form").getByRole("alert")).toContainText(
+    policyDeniedMessage,
+  )
+  await expect(
+    consent.getByRole("button", { name: "Allow access" }),
+  ).toBeDisabled()
+  await consent.getByLabel("Delegation name (required)").fill("")
+  await consent.getByRole("button", { name: "Deny", exact: true }).click()
+}
+
+Then(
+  "the cloud Backend reports the policy and ownership denials",
+  async ({ page, baseURL }) => {
+    if (!baseURL) throw new Error("Dashboard URL required")
+    const client = await prepareConnection({
+      page,
+      baseURL,
+      choice: "View and act",
+      signIn: "Google",
+      googleAccount: "Continue as other user",
+    })
+    const { returned } = await client.visitConsent(denyBlockedConsent)
+    expect(returned.searchParams.get("error")).toBe("access_denied")
+    expect(returned.searchParams.has("code")).toBe(false)
+
+    const bearer = (await page.context().cookies(baseURL)).find(
+      ({ name }) => name === `access_token_${new URL(baseURL).port}`,
+    )?.value
+    if (!bearer) throw new Error("Controlled SSO session required")
+    for (const reason of ["policy_denied", "owner_denied"] as const) {
+      const endpoint = new URL("/delegations", getEffectiveGraphqlEndpoint())
+      if (reason === "owner_denied")
+        endpoint.searchParams.set("ownerUserId", "missing-owner")
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${bearer}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          name: "private-connection-name",
+          lifetimeDays: 7,
+        }),
+      })
+      expect(response.status).toBe(403)
+      expect(await response.json()).toEqual({
+        error: "issuance_denied",
+        reason,
+      })
+      expect(response.headers.get("x-request-id")).toMatch(/^[a-f0-9-]{36}$/)
+    }
+  },
+)
+
+Then(
+  "a cloud Backend customer can use and revoke an MCP connection",
+  async ({ page, baseURL }) => {
+    if (!baseURL) throw new Error("Dashboard URL required")
+    const first = await connect({
+      page,
+      baseURL,
+      choice: "View work",
+      signIn: "Google",
+    })
+    const actingName = `${first.name} (acting)`
+    const client = await connect({
+      page,
+      baseURL,
+      choice: "View and act",
+      retryName: { collision: first.name, replacement: actingName },
+    })
+    const tokens = await readTokens(await client.requestToken(client.exchange))
+    expect(tokens.scope).toBe("work:read work:act")
+    const call = await initializeMcp(client, tokens)
+    expect(await call("list_my_todos", { page: 1 })).toMatchObject({
+      result: { structuredContent: { nodes: [] } },
+    })
+
+    await page.goto("/act-on-behalf")
+    const row = page.getByRole("article").filter({
+      has: page.getByRole("heading", { name: actingName, exact: true }),
+    })
+    await expect(row.getByText("Active", { exact: true })).toBeVisible()
+    await row.getByRole("button", { name: "Revoke", exact: true }).click()
+    await row.getByRole("button", { name: "Confirm revocation" }).click()
+    await expect(row.getByText("Revoked", { exact: true })).toBeVisible()
+    expect(
+      (await rpc(client.resource, tokens, { id: 1, method: "tools/list" }))
+        .status,
+    ).toBe(401)
   },
 )
 
@@ -611,23 +759,30 @@ async function signInPersona(
 }
 
 async function startPurchase(user: PasskeyUser): Promise<string> {
-  const result = await user.graphql(
-    `
-    mutation($item: String!) {
-      startFinancePurchaseRequest(input: {item: $item, value: "750"}) { executionId }
-    }
-  `,
-    { item: `MCP progress ${randomUUID()}` },
-  )
-  return Schema.decodeUnknownSync(
-    Schema.Struct({
-      data: Schema.Struct({
-        startFinancePurchaseRequest: Schema.Struct({
-          executionId: Schema.String,
-        }),
-      }),
-    }),
-  )(result).data.startFinancePurchaseRequest.executionId
+  const executionId = `pex-${randomUUID()}`
+  const item = `MCP progress ${randomUUID()}`
+  const start = () =>
+    user.graphql(
+      `
+      mutation($item: String!, $executionId: ID!) {
+        startFinancePurchaseRequest(
+          input: {item: $item, value: "750"}, executionId: $executionId
+        ) { executionId }
+      }
+    `,
+      { item, executionId },
+    )
+  let result = await start()
+  // Retry database failures in fixture setup with the same execution ID.
+  for (const backoff of [100, 200, 400]) {
+    if (!isPurchaseStartDatabaseError(result)) break
+    await delay(backoff)
+    result = await start()
+  }
+  expect(result).toMatchObject({
+    data: { startFinancePurchaseRequest: { executionId } },
+  })
+  return executionId
 }
 
 Then(

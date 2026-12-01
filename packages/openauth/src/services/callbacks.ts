@@ -28,6 +28,7 @@ import type { KeyManagementService, NoSigningKeysError } from "./key-management"
 export class OnRefreshScopeError extends Data.TaggedError(
   "@pf/openauth/OnRefreshScopeError",
 )<{
+  readonly unavailable?: boolean
   readonly message: string
   readonly cause?: unknown
 }> {}
@@ -51,6 +52,7 @@ export type SuccessCallbackError =
  * The `provider` field acts as the discriminant.
  */
 export interface IssuerCallbacksInterface<Success = unknown> {
+  readonly registrationEndpoint?: string
   /** Admission policy for RFC 8693. Credentials must never be included in failures. */
   readonly exchange?: (input: {
     readonly assertion: string

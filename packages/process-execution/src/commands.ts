@@ -14,7 +14,6 @@ import {
 } from "./lib/authorization"
 import type { ExecutionIdentity } from "./lib/identity"
 import {
-  hasDelegation,
   isProviderUserSession,
   processStartTriggerForSession,
 } from "./lib/identity"
@@ -185,22 +184,19 @@ export const completeTodoFromChat = (command: {
 }): ReturnType<typeof completeTodo> =>
   Effect.gen(function* () {
     const { todoId, input, identity } = command
-    if (
-      !identity.subject ||
-      !isProviderUserSession(identity.session) ||
-      hasDelegation(identity.session)
-    )
+    if (!identity.subject || !isProviderUserSession(identity.session))
       return yield* new NotAuthorized({
         action: "complete",
         resource: todoId,
-        message: "A signed-in person is required to complete this To-Do.",
+        message:
+          "A Provider User or Delegation is required to complete this To-Do.",
       })
-    // The runtime records this alongside the winning transition, not in the
-    // MCP connection. The user ID survives sign-in; the JWT subject does not.
+    // A human can recover across sign-ins; an app can recover only its own generation.
+    const actor = identity.session.delegation
+      ? [identity.session.userId, identity.session.delegation.generationId]
+      : identity.session.userId
     const completionFingerprint = createHash("sha256")
-      .update(
-        JSON.stringify([identity.session.userId, todoId, orderJson(input)]),
-      )
+      .update(JSON.stringify([actor, todoId, orderJson(input)]))
       .digest("hex")
     return yield* completeTodo({
       todoId,

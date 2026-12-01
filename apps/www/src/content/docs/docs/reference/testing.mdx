@@ -55,6 +55,14 @@ Run your organisation model in the [local runtime](/docs/concepts/runtime/)
 to test processes during development. Check the resulting tasks, process data, and
 automated actions against the expected outcome.
 
+## Bypass
+
+Replace `user@example.com` with the email address of the user you want to test as.
+
+```
+PF_BYPASS_AUTH=user@example.com PF_ORG=examples/demo npx nx run @processfocus/runtime-local:serve
+```
+
 ### Submit without waiting
 
 When starting a process, an authorized user can select **Submit without

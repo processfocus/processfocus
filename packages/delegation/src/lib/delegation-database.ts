@@ -6,6 +6,7 @@ import type {
 } from "./delegation-errors.js"
 
 export interface DelegationRecord {
+  readonly viewOnly: boolean
   readonly id: string
   readonly name: string
   readonly generationId: string
@@ -59,6 +60,7 @@ export class DelegationDatabase extends Context.Service<
       now: DateTime.Utc,
     ) => Effect.Effect<void, DatabaseWriteError>
     readonly claimName: (input: {
+      readonly viewOnly?: boolean
       readonly id: string
       readonly ownerId: string
       readonly name: string

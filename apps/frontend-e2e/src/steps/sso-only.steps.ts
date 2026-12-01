@@ -90,7 +90,10 @@ Then(
           data: { name: "cross-owner-denied", lifetimeDays: 1 },
         })
         expect(issuance.status()).toBe(403)
-        expect(await issuance.json()).toEqual({ error: "issuance_denied" })
+        expect(await issuance.json()).toEqual({
+          error: "issuance_denied",
+          reason: "owner_denied",
+        })
       }
     } finally {
       await otherContext.close()

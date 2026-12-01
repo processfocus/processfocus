@@ -79,11 +79,10 @@ describe("generateDrizzleSchema (SQLite) - Live Integration", () => {
             julianday('now'), ${actor}, ${actor})`)
       }
 
-      // Generated relations use Drizzle's legacy relational-query API.
-      const delegations = yield* db._query.delegation.findMany({
+      const delegations = yield* db.query.delegation.findMany({
         with: { delegationHistories: true },
       })
-      const generations = yield* db._query.secretGeneration.findMany({
+      const generations = yield* db.query.secretGeneration.findMany({
         with: { delegationHistories: true },
       })
       for (const rows of [delegations, generations]) {
@@ -94,7 +93,7 @@ describe("generateDrizzleSchema (SQLite) - Live Integration", () => {
           ])
         }
       }
-      const histories = yield* db._query.delegationHistory.findMany({
+      const histories = yield* db.query.delegationHistory.findMany({
         with: {
           delegation: true,
           secretGeneration: true,
@@ -132,11 +131,10 @@ describe("generateDrizzleSchema (SQLite) - Live Integration", () => {
       const db = yield* TypedSqliteDrizzle
 
       // Query sqlite_master to check tables exist
-      const result = yield* db.all<string[]>(
+      const result = yield* db.values<string[]>(
         sql`SELECT name FROM sqlite_master WHERE type='table' ORDER BY name`,
       )
 
-      // db.all() returns array of arrays, not array of objects
       const tableNames = result.flat()
 
       expect(tableNames).toContain("pf_org_unit")
@@ -166,11 +164,10 @@ describe("generateDrizzleSchema (SQLite) - Live Integration", () => {
       const db = yield* TypedSqliteDrizzle
 
       // Query sqlite_master to check views exist
-      const result = yield* db.all<string[]>(
+      const result = yield* db.values<string[]>(
         sql`SELECT name FROM sqlite_master WHERE type='view' ORDER BY name`,
       )
 
-      // db.all() returns array of arrays, not array of objects
       const viewNames = result.flat()
 
       // From schema.ddl:

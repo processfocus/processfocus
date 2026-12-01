@@ -3,7 +3,6 @@ import { type ReactNode, act } from "react"
 import { type Root, createRoot, hydrateRoot } from "react-dom/client"
 import { renderToString } from "react-dom/server"
 import { DateTimeDisplay, DateTimeDisplayProvider } from "@pf/shadcn-components"
-import { DisconnectForm } from "../app/(protected)/connected-apps/disconnect-form"
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test"
 
 const instant = "2026-01-02T03:04:05.000Z"
@@ -147,18 +146,16 @@ describe("read-only date/time display", () => {
     expect(button(2).getAttribute("aria-label")).toContain("Show Relative time")
   })
 
-  test("same-name MCP grants authorised within one second show distinct dates", async () => {
+  test("timestamps within one second can display distinct milliseconds", async () => {
     const second = Date.parse(instant)
     await mount(
       [second + 123, second + 456].map((authorisedAt) => (
-        <DisconnectForm
+        <DateTimeDisplay
           key={authorisedAt}
-          action={async () => null}
-          name="opencode"
-          access="View work"
-          authorisedAt={authorisedAt}
-          clientId={`client-${authorisedAt}`}
-          grantId={`grant-${authorisedAt}`}
+          kind="timestamp"
+          value={new Date(authorisedAt).toISOString()}
+          initialMode="browser-local"
+          seconds="milliseconds"
         />
       )),
     )

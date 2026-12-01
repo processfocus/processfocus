@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 
 import { spawnSync } from "node:child_process"
-import { cpSync, mkdtempSync, rmSync } from "node:fs"
+import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { NodeServices } from "@effect/platform-node"
@@ -56,8 +56,10 @@ const parseArgs = (argv: string[]) => {
 const main = async () => {
   const { orgPath, mode, commandArgs } = parseArgs(Bun.argv.slice(2))
   const sourceOrgPath = resolve(workspaceRoot, orgPath)
+  const tempRoot = process.env["PF_TEMP_ORG_ROOT"] ?? tmpdir()
+  mkdirSync(tempRoot, { recursive: true })
   const tempOrgPath = mkdtempSync(
-    join(tmpdir(), `pf-temp-org-${basename(orgPath)}-`),
+    join(tempRoot, `pf-temp-org-${basename(orgPath)}-`),
   )
   const originalCwd = process.cwd()
   const originalPfOrg = process.env["PF_ORG"]
