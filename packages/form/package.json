@@ -34,7 +34,7 @@
     "@pf/frontend-plugin-host": "workspace:*",
     "@pf/shadcn-components": "workspace:*",
     "@standard-schema/spec": "^1.1.0",
-    "@tanstack/react-form": "^1.33.5",
+    "@tanstack/react-form": "^1.33.6",
     "effect": "4.1.4"
   },
   "devDependencies": {

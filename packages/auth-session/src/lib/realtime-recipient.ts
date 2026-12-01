@@ -60,6 +60,7 @@ export const getRealtimeRecipientId = async (
             properties.delegation?.generationId,
             properties.delegation?.name,
             properties.delegation?.expiresAt,
+            ...(properties.delegation.viewOnly ? ["viewOnly"] : []),
             properties.delegationRoleSelection === undefined
               ? null
               : [...new Set(properties.delegationRoleSelection)].sort(),

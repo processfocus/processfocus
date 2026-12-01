@@ -12,12 +12,9 @@
   "dependencies": {
     "@astrojs/mdx": "^8.1.6",
     "@astrojs/starlight": "0.43.1",
-    "@tailwindcss/vite": "4.3.5",
-    "astro": "^7.4.12",
-    "astro-mermaid": "^2.2.0",
-    "mermaid": "^12.3.0",
-    "tailwindcss": "4.3.5",
-    "vite": "^8.3.8"
+    "astro": "^7.4.13",
+    "astro-mermaid": "^2.2.1",
+    "mermaid": "^12.4.0"
   },
   "devDependencies": {
     "typescript": "^7.0.2"

@@ -39,6 +39,7 @@ const delegatedAuthority = (context: UserContext): string => {
     props.delegation.id,
     props.delegation.generationId,
     props.delegation.name,
+    props.delegation.viewOnly ?? false,
     props.delegation.expiresAt,
   ])
 }

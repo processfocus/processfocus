@@ -40,6 +40,7 @@ export const availableListsQuery = graphql(`
       name
       detailName
       canCreate
+      watchForRefresh
       startProcess {
         name
         startStepPath
@@ -95,6 +96,12 @@ export async function fetchAvailableLists(client: GraphQLClient) {
 export type AvailableList = Awaited<
   ReturnType<typeof fetchAvailableLists>
 >[number]
+
+export const listRefreshSubscription = graphql(`
+  subscription ListRefresh($listPath: String!) {
+    listRefresh(listPath: $listPath)
+  }
+`)
 
 export type ParsedListFormMetadata = NonNullable<
   ListFormMetadataQuery["listFormMetadata"]

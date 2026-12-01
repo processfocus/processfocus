@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query"
 import { ClientError } from "graphql-request"
+import { useContext } from "react"
 import type { FieldError, FormActionsContext } from "@pf/form"
 import { Button } from "@pf/shadcn-components"
 import { ListSchemaForm } from "./list-schema-form"
@@ -12,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { DevFormRevision } from "@/lib/dev/form-revision"
 import { useGraphqlClient } from "@/lib/graphql/client-provider"
 import {
   assertGraphqlName,
@@ -65,8 +67,9 @@ function ListCreateForm({
 }) {
   const client = useGraphqlClient()
   const refreshState = useListRefresh()
+  const formRevision = useContext(DevFormRevision)
   const metadata = useQuery({
-    queryKey: ["list-create-form", listPath],
+    queryKey: ["list-create-form", listPath, formRevision],
     queryFn: async () =>
       (await client.request(listCreateFormMetadataQuery, { listPath }))
         .listCreateFormMetadata,

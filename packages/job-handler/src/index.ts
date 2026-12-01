@@ -54,7 +54,10 @@ export {
   ExecutionFromJobPublisher,
   type FromJobPublishOutcome,
 } from "./services/execution-from-job-publisher"
-export { makeNotificationDeliveryConfig } from "./services/notification-delivery-config"
+export {
+  makeNotificationDeliveryConfig,
+  makeNotificationJobLayer,
+} from "./services/notification-delivery-config"
 export { LoggingEmailSenderLive } from "./services/notification-delivery-sender"
 export {
   ProcessFromJobPublishError,

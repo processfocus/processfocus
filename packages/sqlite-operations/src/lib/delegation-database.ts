@@ -42,6 +42,7 @@ export const SqliteDelegationDatabaseLive = Layer.effect(
         db
           .select({
             id: schema.delegation.id,
+            viewOnly: schema.delegation.viewOnly,
             name: schema.delegation.delegationName,
             generationId: schema.secretGeneration.id,
             parentGenerationId:
@@ -167,6 +168,7 @@ export const SqliteDelegationDatabaseLive = Layer.effect(
       list: (ownerId) =>
         db
           .select({
+            viewOnly: schema.delegation.viewOnly,
             id: schema.delegation.id,
             name: schema.delegation.delegationName,
             generationId: schema.secretGeneration.id,
@@ -244,13 +246,14 @@ export const SqliteDelegationDatabaseLive = Layer.effect(
             Effect.asVoid,
             mapWriteError("Failed to release expired Delegation names"),
           ),
-      claimName: ({ id, ownerId, name }) =>
+      claimName: ({ id, ownerId, name, viewOnly = false }) =>
         db
           .insert(schema.delegation)
           .values({
             id,
             ownerProviderUserId: ownerId,
             delegationName: name,
+            viewOnly,
             activeDelegationName: name,
           })
           .onConflictDoNothing()

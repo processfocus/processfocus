@@ -18,34 +18,9 @@ declare module "drizzle-orm" {
   interface QueryPromise<T> extends Effect.Effect<T, SqlError> {}
 }
 
-const relations = defineRelations(schema, (r) => ({
-  process: {
-    orgUnit: r.one.orgUnit({
-      from: r.process.orgUnitId,
-      to: r.orgUnit.id,
-      optional: false,
-    }),
-  },
-  providerUser: {
-    user: r.one.user({
-      from: r.providerUser.userId,
-      to: r.user.id,
-      optional: false,
-    }),
-    orgUnit: r.one.orgUnit({
-      from: r.providerUser.orgUnitId,
-      to: r.orgUnit.id,
-      optional: false,
-    }),
-  },
-  providerUserRole: {
-    role: r.one.role({
-      from: r.providerUserRole.roleId,
-      to: r.role.id,
-      optional: false,
-    }),
-  },
-}))
+// Generated table entries replace the empty entries; views still get queried
+// through the defaults since the generator only emits relations for tables.
+const relations = { ...defineRelations(schema), ...schema.schemaRelations }
 
 type TypedPostgresDatabase = Effect.Success<
   ReturnType<typeof makePostgresDrizzle<typeof relations>>

@@ -2,6 +2,8 @@
 
 import { ClientError } from "graphql-request"
 import { Button } from "@pf/shadcn-components"
+import { StaleBrowserFormRecovery } from "@/components/browser-form-definition"
+import { StaleBrowserFormError } from "@/lib/dev/form-revision"
 
 export function ListItemLoadError({
   error,
@@ -10,6 +12,9 @@ export function ListItemLoadError({
   error: unknown
   onRetry: () => unknown
 }) {
+  if (error instanceof StaleBrowserFormError)
+    return <StaleBrowserFormRecovery error={error} />
+
   const diagnostics =
     error instanceof ClientError
       ? [...new Set(error.response.errors?.map((entry) => entry.message))].join(

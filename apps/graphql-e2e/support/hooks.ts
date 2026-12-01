@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process"
 import { existsSync, rmSync, unlinkSync } from "node:fs"
 import {
+  cp,
   mkdir,
   mkdtemp,
   readFile,
@@ -652,19 +653,31 @@ BeforeAll({ timeout: 240000 }, async () => {
     process.env["PF_LOCAL_QUEUE_STATE_FILE"] = workerStateFile
     process.env["FRONTEND_BASE_URL"] = frontendOrigin
 
+    const compiledDashboard = process.env["GRAPHQL_E2E_DASHBOARD"]
+    if (!compiledDashboard)
+      throw new Error("Run the GraphQL E2E target to prepare the Dashboard")
+    // Next writes route and fetch caches at runtime. Keep each issuer's data
+    // private, even when several workers serve the same compiled routes.
+    const dashboard = await mkdtemp(join(dirname(compiledDashboard), "worker-"))
+    await cp(compiledDashboard, dashboard, {
+      recursive: true,
+      verbatimSymlinks: true,
+      filter: (path) => path !== join(compiledDashboard, ".next/cache"),
+    })
     const proc = spawn(
       "node",
       [
-        "node_modules/next/dist/bin/next",
+        join(WORKSPACE_ROOT, "apps/frontend/node_modules/next/dist/bin/next"),
         "start",
         "--port",
         String(frontendPort),
       ],
       {
-        cwd: join(WORKSPACE_ROOT, "apps/frontend"),
+        cwd: dashboard,
         env: {
           ...process.env,
           NODE_ENV: "production",
+          PF_DASHBOARD_PROJECT_BUILD: "1",
           PF_ORG: DEMO_ORG_PATH,
           OAUTH_ISSUER_URL: `http://localhost:${authPort}`,
           JWKS_URI: `http://localhost:${authPort}/.well-known/jwks.json`,
@@ -687,23 +700,6 @@ BeforeAll({ timeout: 240000 }, async () => {
       },
     }
     await waitForServer(`${frontendOrigin}/login`, 120_000)
-    // The generic Dashboard build was bootstrapped against a different issuer.
-    // Invalidate its build-time login metadata through the normal local seam.
-    const revalidated = await fetch(`${frontendOrigin}/api/revalidate`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Cookie: `access_token_${frontendPort}=${frontendJwtToken}`,
-      },
-      body: JSON.stringify({
-        path: "/login",
-        tag: "login-page",
-        secret: ciSecret,
-      }),
-    })
-    if (!revalidated.ok)
-      throw new Error("Could not refresh Dashboard login metadata")
-
     console.log("[e2e] Local runtime started successfully!")
   } catch (err) {
     console.error("[e2e] BeforeAll failed, cleaning up...")

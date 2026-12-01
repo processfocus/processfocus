@@ -25,8 +25,11 @@ log() {
 }
 
 remove_generated_files() {
+  if [[ "${PF_LOCAL_GRAPHQL_IMPORT:-}" != 1 ]]; then
+    rm -f "$OUTPUT_ORGANISATION_FORM_MODULE"
+    rm -rf "$OUTPUT_BROWSER_FORM_DIR"
+  fi
   rm -f \
-    "$OUTPUT_ORGANISATION_FORM_MODULE" \
     "$OUTPUT_PATH" \
     "$OUTPUT_ORGANISATION_PLUGIN_MODULE" \
     "$OUTPUT_ORGANISATION_PLUGIN_PREPARATION_MODULE" \
@@ -35,7 +38,6 @@ remove_generated_files() {
     "$LEGACY_PLUGIN_OUTPUT_PATH" \
     "$LEGACY_PLUGIN_GLUE_PATH"
   rm -rf \
-    "$OUTPUT_BROWSER_FORM_DIR" \
     "$OUTPUT_DOCS_DIR" \
     "$OUTPUT_APP_ICONS_DIR" \
     "$OUTPUT_PUBLIC_FORM_BRANDING_DIR" \
@@ -81,7 +83,11 @@ bun "${FRONTEND_ROOT}/scripts/generate-organisation-plugin-composition.ts" \
   "$OUTPUT_ORGANISATION_PLUGIN_MODULE" \
   "$OUTPUT_ORGANISATION_PLUGIN_PREPARATION_MODULE" \
   "$OUTPUT_ORGANISATION_PLUGIN_REPORT"
-bun "${FRONTEND_ROOT}/scripts/generate-organisation-form-loaders.ts" "$SOURCE_DIST_DIR" "$OUTPUT_ORGANISATION_FORM_MODULE"
+# Local serve already stages the forms in the bootstrap import. Do not replace
+# that map from dist while the import watcher may be building the next revision.
+if [[ "${PF_LOCAL_GRAPHQL_IMPORT:-}" != 1 ]]; then
+  bun "${FRONTEND_ROOT}/scripts/generate-organisation-form-loaders.ts" "$SOURCE_DIST_DIR" "$OUTPUT_ORGANISATION_FORM_MODULE" >/dev/null
+fi
 
 rm -rf "$OUTPUT_DOCS_DIR" "$OUTPUT_APP_ICONS_DIR" "$OUTPUT_PUBLIC_FORM_BRANDING_DIR" "$LEGACY_ASSET_DIR"
 if [[ -d "$SOURCE_DOCS_DIR" ]]; then

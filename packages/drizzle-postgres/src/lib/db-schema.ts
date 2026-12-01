@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm"
-import { relations } from "drizzle-orm/_relations"
+import { defineRelations } from "drizzle-orm"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import { boolean, check, customType, index, integer, jsonb, pgTable, pgView, text, uniqueIndex, varchar } from "drizzle-orm/pg-core"
 import { DateTime } from "effect"
@@ -424,6 +424,7 @@ export const delegation = pgTable("pf_delegation", {
   delegationName: varchar("delegation_name", { length: 128 }).notNull(),
   activeDelegationName: varchar("active_delegation_name", { length: 128 }),
   secretRevokedAt: effectDateTime("secret_revoked_at"),
+  viewOnly: boolean("view_only").notNull().default(false),
   createdAt: effectDateTime("created_at").notNull().default(sql`now()`),
   updatedAt: effectDateTime("updated_at").notNull().default(sql`now()`),
   createdBy: text("created_by").notNull().default("SYSTEM"),
@@ -615,24 +616,6 @@ export const oauthStorage = pgTable("pf_oauth_storage", {
 }, (table) => ({
   keyidxIdx: uniqueIndex("pf_oauth_storage_keyidx_idx").on(table.oauthKey),
   updatedAtIdIdx: index("pf_oauth_storage_updated_at_id_idx").on(table.updatedAt, table.id),
-}))
-
-export const mcpOauthRecord = pgTable("pf_mcp_oauth_record", {
-  id: varchar("id", { length: 41 }).primaryKey().$defaultFn(() => `mco-${ulid()}`),
-  mcpPartition: varchar("mcp_partition", { length: 2048 }).notNull(),
-  mcpRecordKey: varchar("mcp_record_key", { length: 64 }).notNull(),
-  mcpRevision: varchar("mcp_revision", { length: 36 }).notNull(),
-  keyValue: jsonb("key_value").$type<Record<string, unknown> | unknown[]>().notNull(),
-  keyExpiry: effectDateTime("key_expiry"),
-  createdAt: effectDateTime("created_at").notNull().default(sql`now()`),
-  updatedAt: effectDateTime("updated_at").notNull().default(sql`now()`),
-  createdBy: text("created_by").notNull().default("SYSTEM"),
-  updatedBy: text("updated_by").notNull().default("SYSTEM"),
-  _deleted: boolean("_deleted").notNull().default(false),
-}, (table) => ({
-  expiryidxIdx: index("pf_mcp_oauth_record_expiryidx_idx").on(table.keyExpiry).where(sql`_deleted = false`),
-  partitionkeyidxIdx: uniqueIndex("pf_mcp_oauth_record_partitionkeyidx_idx").on(table.mcpPartition, table.mcpRecordKey).where(sql`_deleted = false`),
-  updatedAtIdIdx: index("pf_mcp_oauth_record_updated_at_id_idx").on(table.updatedAt, table.id),
 }))
 
 export const oauthProvider = pgTable("pf_oauth_provider", {
@@ -977,8 +960,6 @@ export type InvitationRole = typeof invitationRole.$inferSelect
 export type NewInvitationRole = typeof invitationRole.$inferInsert
 export type OauthStorage = typeof oauthStorage.$inferSelect
 export type NewOauthStorage = typeof oauthStorage.$inferInsert
-export type McpOauthRecord = typeof mcpOauthRecord.$inferSelect
-export type NewMcpOauthRecord = typeof mcpOauthRecord.$inferInsert
 export type OauthProvider = typeof oauthProvider.$inferSelect
 export type NewOauthProvider = typeof oauthProvider.$inferInsert
 export type OauthClient = typeof oauthClient.$inferSelect
@@ -1007,439 +988,482 @@ export type StepDocumentStore = typeof stepDocumentStore.$inferSelect
 export type NewStepDocumentStore = typeof stepDocumentStore.$inferInsert
 
 // Relations
-
-export const orgUnitRelations = relations(orgUnit, ({ one, many }) => ({
-  parentOrgUnit: one(orgUnit, {
-    fields: [orgUnit.parentOrgUnitId],
-    references: [orgUnit.id],
-  }),
-  processes: many(process),
-  roles: many(role),
-  providerUsers: many(providerUser),
-  weeklySchedules: many(weeklySchedule),
-  calendarPeriods: many(calendarPeriod),
-  dateExceptions: many(dateException),
-  holidayInstances: many(holidayInstance),
-  documentStores: many(documentStore),
-  children: many(orgUnit),
-}))
-
-export const processRelations = relations(process, ({ one, many }) => ({
-  orgUnit: one(orgUnit, {
-    fields: [process.orgUnitId],
-    references: [orgUnit.id],
-  }),
-  processVisibilities: many(processVisibility),
-  phases: many(phase),
-  roleResponsibilities: many(roleResponsibility),
-  steps: many(step),
-  processStates: many(processState),
-}))
-
-export const processVisibilityRelations = relations(processVisibility, ({ one }) => ({
-  process: one(process, {
-    fields: [processVisibility.processId],
-    references: [process.id],
-  }),
-}))
-
-export const roleRelations = relations(role, ({ one, many }) => ({
-  orgUnit: one(orgUnit, {
-    fields: [role.orgUnitId],
-    references: [orgUnit.id],
-  }),
-  roleResponsibilities: many(roleResponsibility),
-  steps: many(step),
-  stepSupportingRoles: many(stepSupportingRole),
-  processStates: many(processState),
-  toDos: many(toDo),
-  scheduledFlows: many(scheduledFlow),
-  providerUserRoles: many(providerUserRole),
-  permittedRoles: many(permittedRole),
-  permittedClientRoles: many(permittedClientRole),
-  invitationRoles: many(invitationRole),
-}))
-
-export const phaseRelations = relations(phase, ({ one, many }) => ({
-  process: one(process, {
-    fields: [phase.processId],
-    references: [process.id],
-  }),
-  steps: many(step),
-}))
-
-export const roleResponsibilityRelations = relations(roleResponsibility, ({ one }) => ({
-  process: one(process, {
-    fields: [roleResponsibility.processId],
-    references: [process.id],
-  }),
-  role: one(role, {
-    fields: [roleResponsibility.roleId],
-    references: [role.id],
-  }),
-}))
-
-export const stepRelations = relations(step, ({ one, many }) => ({
-  process: one(process, {
-    fields: [step.processId],
-    references: [process.id],
-  }),
-  role: one(role, {
-    fields: [step.roleId],
-    references: [role.id],
-  }),
-  phase: one(phase, {
-    fields: [step.phaseId],
-    references: [phase.id],
-  }),
-  stepSupportingRoles: many(stepSupportingRole),
-  flows: many(flow, { relationName: "flow_sourceStep" }),
-  processStates: many(processState),
-  scheduledFlows: many(scheduledFlow, { relationName: "scheduledFlow_sourceStep" }),
-  stepDocumentStores: many(stepDocumentStore),
-}))
-
-export const stepSupportingRoleRelations = relations(stepSupportingRole, ({ one }) => ({
-  step: one(step, {
-    fields: [stepSupportingRole.stepId],
-    references: [step.id],
-  }),
-  role: one(role, {
-    fields: [stepSupportingRole.roleId],
-    references: [role.id],
-  }),
-}))
-
-export const flowRelations = relations(flow, ({ one, many }) => ({
-  sourceStep: one(step, {
-    relationName: "flow_sourceStep",
-    fields: [flow.sourceStepId],
-    references: [step.id],
-  }),
-  targetStep: one(step, {
-    relationName: "flow_targetStep",
-    fields: [flow.targetStepId],
-    references: [step.id],
-  }),
-  toDos: many(toDo),
-  taskDeadlines: many(taskDeadline),
-}))
-
-export const externalParticipantRelations = relations(externalParticipant, ({ many }) => ({
-  processStates: many(processState),
-  toDos: many(toDo),
-}))
-
-export const processStateRelations = relations(processState, ({ one, many }) => ({
-  process: one(process, {
-    fields: [processState.processId],
-    references: [process.id],
-  }),
-  startStep: one(step, {
-    fields: [processState.startStepId],
-    references: [step.id],
-  }),
-  startedByUser: one(user, {
-    fields: [processState.startedByUserId],
-    references: [user.id],
-  }),
-  startedByExternalParticipant: one(externalParticipant, {
-    fields: [processState.startedByExternalParticipantId],
-    references: [externalParticipant.id],
-  }),
-  startedByRole: one(role, {
-    fields: [processState.startedByRoleId],
-    references: [role.id],
-  }),
-  processExecutions: many(processExecution),
-}))
-
-export const processExecutionRelations = relations(processExecution, ({ one, many }) => ({
-  processState: one(processState, {
-    fields: [processExecution.processStateId],
-    references: [processState.id],
-  }),
-  toDos: many(toDo),
-  scheduledFlows: many(scheduledFlow),
-}))
-
-export const toDoRelations = relations(toDo, ({ one, many }) => ({
-  processExecution: one(processExecution, {
-    fields: [toDo.processExecutionId],
-    references: [processExecution.id],
-  }),
-  flow: one(flow, {
-    fields: [toDo.flowId],
-    references: [flow.id],
-  }),
-  completedByUser: one(user, {
-    fields: [toDo.completedByUserId],
-    references: [user.id],
-  }),
-  completedByExternalParticipant: one(externalParticipant, {
-    fields: [toDo.completedByExternalParticipantId],
-    references: [externalParticipant.id],
-  }),
-  assignedToProviderUser: one(providerUser, {
-    fields: [toDo.assignedToProviderUserId],
-    references: [providerUser.id],
-  }),
-  completedByRole: one(role, {
-    fields: [toDo.completedByRoleId],
-    references: [role.id],
-  }),
-  publicCompletionInvitationAttempts: many(publicCompletionInvitationAttempt),
-  taskDeadlines: many(taskDeadline),
-}))
-
-export const publicCompletionInvitationAttemptRelations = relations(publicCompletionInvitationAttempt, ({ one }) => ({
-  toDo: one(toDo, {
-    fields: [publicCompletionInvitationAttempt.toDoId],
-    references: [toDo.id],
-  }),
-}))
-
-export const scheduledFlowRelations = relations(scheduledFlow, ({ one }) => ({
-  processExecution: one(processExecution, {
-    fields: [scheduledFlow.processExecutionId],
-    references: [processExecution.id],
-  }),
-  sourceStep: one(step, {
-    relationName: "scheduledFlow_sourceStep",
-    fields: [scheduledFlow.sourceStepId],
-    references: [step.id],
-  }),
-  targetStep: one(step, {
-    relationName: "scheduledFlow_targetStep",
-    fields: [scheduledFlow.targetStepId],
-    references: [step.id],
-  }),
-  completedByRole: one(role, {
-    fields: [scheduledFlow.completedByRoleId],
-    references: [role.id],
-  }),
-}))
-
-export const taskDeadlineRelations = relations(taskDeadline, ({ one }) => ({
-  ownerToDo: one(toDo, {
-    fields: [taskDeadline.ownerToDoId],
-    references: [toDo.id],
-  }),
-  flow: one(flow, {
-    fields: [taskDeadline.flowId],
-    references: [flow.id],
-  }),
-}))
-
-export const userRelations = relations(user, ({ one, many }) => ({
-  processStates: many(processState),
-  toDos: many(toDo),
-  passkeyCredentials: many(passkeyCredential),
-  providerUser: one(providerUser, {
-    fields: [user.id],
-    references: [providerUser.userId],
-  }),
-  userSettings: one(userSettings, {
-    fields: [user.id],
-    references: [userSettings.userId],
-  }),
-}))
-
-export const passkeyCredentialRelations = relations(passkeyCredential, ({ one }) => ({
-  user: one(user, {
-    fields: [passkeyCredential.userId],
-    references: [user.id],
-  }),
-}))
-
-export const providerUserRelations = relations(providerUser, ({ one, many }) => ({
-  user: one(user, {
-    fields: [providerUser.userId],
-    references: [user.id],
-  }),
-  orgUnit: one(orgUnit, {
-    fields: [providerUser.orgUnitId],
-    references: [orgUnit.id],
-  }),
-  toDos: many(toDo),
-  delegations: many(delegation),
-  delegationHistories: many(delegationHistory),
-  providerUserRoles: many(providerUserRole),
-  permittedRoles: many(permittedRole),
-  invitations: many(invitation),
-}))
-
-export const delegationRelations = relations(delegation, ({ one, many }) => ({
-  ownerProviderUser: one(providerUser, {
-    fields: [delegation.ownerProviderUserId],
-    references: [providerUser.id],
-  }),
-  secretGenerations: many(secretGeneration),
-  delegationHistories: many(delegationHistory, { relationName: "delegationHistory_delegation" }),
-}))
-
-export const secretGenerationRelations = relations(secretGeneration, ({ one, many }) => ({
-  delegation: one(delegation, {
-    fields: [secretGeneration.delegationId],
-    references: [delegation.id],
-  }),
-  parentSecretGeneration: one(secretGeneration, {
-    fields: [secretGeneration.parentSecretGenerationId],
-    references: [secretGeneration.id],
-  }),
-  delegationHistories: many(delegationHistory, { relationName: "delegationHistory_secretGeneration" }),
-  children: many(secretGeneration),
-}))
-
-export const delegationHistoryRelations = relations(delegationHistory, ({ one }) => ({
-  delegation: one(delegation, {
-    relationName: "delegationHistory_delegation",
-    fields: [delegationHistory.delegationId],
-    references: [delegation.id],
-  }),
-  secretGeneration: one(secretGeneration, {
-    relationName: "delegationHistory_secretGeneration",
-    fields: [delegationHistory.secretGenerationId],
-    references: [secretGeneration.id],
-  }),
-  actorProviderUser: one(providerUser, {
-    fields: [delegationHistory.actorProviderUserId],
-    references: [providerUser.id],
-  }),
-  actorDelegation: one(delegation, {
-    relationName: "delegationHistory_actorDelegation",
-    fields: [delegationHistory.actorDelegationId],
-    references: [delegation.id],
-  }),
-  actorSecretGeneration: one(secretGeneration, {
-    relationName: "delegationHistory_actorSecretGeneration",
-    fields: [delegationHistory.actorSecretGenerationId],
-    references: [secretGeneration.id],
-  }),
-}))
-
-export const providerUserRoleRelations = relations(providerUserRole, ({ one }) => ({
-  providerUser: one(providerUser, {
-    fields: [providerUserRole.providerUserId],
-    references: [providerUser.id],
-  }),
-  role: one(role, {
-    fields: [providerUserRole.roleId],
-    references: [role.id],
-  }),
-}))
-
-export const userSettingsRelations = relations(userSettings, ({ one }) => ({
-  user: one(user, {
-    fields: [userSettings.userId],
-    references: [user.id],
-  }),
-}))
-
-export const permittedRoleRelations = relations(permittedRole, ({ one }) => ({
-  providerUser: one(providerUser, {
-    fields: [permittedRole.providerUserId],
-    references: [providerUser.id],
-  }),
-  role: one(role, {
-    fields: [permittedRole.roleId],
-    references: [role.id],
-  }),
-}))
-
-export const permittedClientRoleRelations = relations(permittedClientRole, ({ one }) => ({
-  oauthClient: one(oauthClient, {
-    fields: [permittedClientRole.oauthClientId],
-    references: [oauthClient.id],
-  }),
-  role: one(role, {
-    fields: [permittedClientRole.roleId],
-    references: [role.id],
-  }),
-}))
-
-export const invitationRelations = relations(invitation, ({ one, many }) => ({
-  acceptedByProviderUser: one(providerUser, {
-    fields: [invitation.acceptedByProviderUserId],
-    references: [providerUser.id],
-  }),
-  registrationSessions: many(registrationSession),
-  invitationRoles: many(invitationRole),
-}))
-
-export const registrationSessionRelations = relations(registrationSession, ({ one }) => ({
-  invitation: one(invitation, {
-    fields: [registrationSession.invitationId],
-    references: [invitation.id],
-  }),
-}))
-
-export const invitationRoleRelations = relations(invitationRole, ({ one }) => ({
-  invitation: one(invitation, {
-    fields: [invitationRole.invitationId],
-    references: [invitation.id],
-  }),
-  role: one(role, {
-    fields: [invitationRole.roleId],
-    references: [role.id],
-  }),
-}))
-
-export const oauthClientRelations = relations(oauthClient, ({ many }) => ({
-  permittedClientRoles: many(permittedClientRole),
-}))
-
-export const weeklyScheduleRelations = relations(weeklySchedule, ({ one }) => ({
-  orgUnit: one(orgUnit, {
-    fields: [weeklySchedule.orgUnitId],
-    references: [orgUnit.id],
-  }),
-}))
-
-export const calendarPeriodRelations = relations(calendarPeriod, ({ one }) => ({
-  orgUnit: one(orgUnit, {
-    fields: [calendarPeriod.orgUnitId],
-    references: [orgUnit.id],
-  }),
-}))
-
-export const dateExceptionRelations = relations(dateException, ({ one }) => ({
-  orgUnit: one(orgUnit, {
-    fields: [dateException.orgUnitId],
-    references: [orgUnit.id],
-  }),
-}))
-
-export const holidayInstanceRelations = relations(holidayInstance, ({ one }) => ({
-  orgUnit: one(orgUnit, {
-    fields: [holidayInstance.orgUnitId],
-    references: [orgUnit.id],
-  }),
-}))
-
-export const documentStoreRelations = relations(documentStore, ({ one, many }) => ({
-  orgUnit: one(orgUnit, {
-    fields: [documentStore.orgUnitId],
-    references: [orgUnit.id],
-  }),
-  files: many(file),
-  stepDocumentStores: many(stepDocumentStore),
-}))
-
-export const fileRelations = relations(file, ({ one }) => ({
-  documentStore: one(documentStore, {
-    fields: [file.documentStoreId],
-    references: [documentStore.id],
-  }),
-}))
-
-export const stepDocumentStoreRelations = relations(stepDocumentStore, ({ one }) => ({
-  step: one(step, {
-    fields: [stepDocumentStore.stepId],
-    references: [step.id],
-  }),
-  documentStore: one(documentStore, {
-    fields: [stepDocumentStore.documentStoreId],
-    references: [documentStore.id],
-  }),
+export const schemaRelations = defineRelations({
+  auditEvent,
+  orgUnit,
+  process,
+  processVisibility,
+  role,
+  phase,
+  roleResponsibility,
+  step,
+  stepSupportingRole,
+  flow,
+  externalParticipant,
+  processState,
+  processExecution,
+  toDo,
+  publicCompletionInvitationAttempt,
+  scheduledFlow,
+  taskDeadline,
+  user,
+  passkeyCredential,
+  providerUser,
+  delegation,
+  secretGeneration,
+  delegationHistory,
+  providerUserRole,
+  userSettings,
+  permittedRole,
+  permittedClientRole,
+  invitation,
+  registrationSession,
+  invitationRole,
+  oauthStorage,
+  oauthProvider,
+  oauthClient,
+  jobQueue,
+  completedJob,
+  notStartedJob,
+  queueJobLifecycle,
+  weeklySchedule,
+  calendarPeriod,
+  dateException,
+  holidayInstance,
+  documentStore,
+  file,
+  stepDocumentStore,
+}, (r) => ({
+  orgUnit: {
+    parentOrgUnit: r.one.orgUnit({
+      from: r.orgUnit.parentOrgUnitId,
+      to: r.orgUnit.id,
+    }),
+    processes: r.many.process({ from: r.orgUnit.id, to: r.process.orgUnitId }),
+    roles: r.many.role({ from: r.orgUnit.id, to: r.role.orgUnitId }),
+    providerUsers: r.many.providerUser({ from: r.orgUnit.id, to: r.providerUser.orgUnitId }),
+    weeklySchedules: r.many.weeklySchedule({ from: r.orgUnit.id, to: r.weeklySchedule.orgUnitId }),
+    calendarPeriods: r.many.calendarPeriod({ from: r.orgUnit.id, to: r.calendarPeriod.orgUnitId }),
+    dateExceptions: r.many.dateException({ from: r.orgUnit.id, to: r.dateException.orgUnitId }),
+    holidayInstances: r.many.holidayInstance({ from: r.orgUnit.id, to: r.holidayInstance.orgUnitId }),
+    documentStores: r.many.documentStore({ from: r.orgUnit.id, to: r.documentStore.orgUnitId }),
+    children: r.many.orgUnit({ from: r.orgUnit.id, to: r.orgUnit.parentOrgUnitId }),
+  },
+  process: {
+    orgUnit: r.one.orgUnit({
+      from: r.process.orgUnitId,
+      to: r.orgUnit.id,
+      optional: false,
+    }),
+    processVisibilities: r.many.processVisibility({ from: r.process.id, to: r.processVisibility.processId }),
+    phases: r.many.phase({ from: r.process.id, to: r.phase.processId }),
+    roleResponsibilities: r.many.roleResponsibility({ from: r.process.id, to: r.roleResponsibility.processId }),
+    steps: r.many.step({ from: r.process.id, to: r.step.processId }),
+    processStates: r.many.processState({ from: r.process.id, to: r.processState.processId }),
+  },
+  processVisibility: {
+    process: r.one.process({
+      from: r.processVisibility.processId,
+      to: r.process.id,
+      optional: false,
+    }),
+  },
+  role: {
+    orgUnit: r.one.orgUnit({
+      from: r.role.orgUnitId,
+      to: r.orgUnit.id,
+      optional: false,
+    }),
+    roleResponsibilities: r.many.roleResponsibility({ from: r.role.id, to: r.roleResponsibility.roleId }),
+    steps: r.many.step({ from: r.role.id, to: r.step.roleId }),
+    stepSupportingRoles: r.many.stepSupportingRole({ from: r.role.id, to: r.stepSupportingRole.roleId }),
+    processStates: r.many.processState({ from: r.role.id, to: r.processState.startedByRoleId }),
+    toDos: r.many.toDo({ from: r.role.id, to: r.toDo.completedByRoleId }),
+    scheduledFlows: r.many.scheduledFlow({ from: r.role.id, to: r.scheduledFlow.completedByRoleId }),
+    providerUserRoles: r.many.providerUserRole({ from: r.role.id, to: r.providerUserRole.roleId }),
+    permittedRoles: r.many.permittedRole({ from: r.role.id, to: r.permittedRole.roleId }),
+    permittedClientRoles: r.many.permittedClientRole({ from: r.role.id, to: r.permittedClientRole.roleId }),
+    invitationRoles: r.many.invitationRole({ from: r.role.id, to: r.invitationRole.roleId }),
+  },
+  phase: {
+    process: r.one.process({
+      from: r.phase.processId,
+      to: r.process.id,
+      optional: false,
+    }),
+    steps: r.many.step({ from: r.phase.id, to: r.step.phaseId }),
+  },
+  roleResponsibility: {
+    process: r.one.process({
+      from: r.roleResponsibility.processId,
+      to: r.process.id,
+      optional: false,
+    }),
+    role: r.one.role({
+      from: r.roleResponsibility.roleId,
+      to: r.role.id,
+      optional: false,
+    }),
+  },
+  step: {
+    process: r.one.process({
+      from: r.step.processId,
+      to: r.process.id,
+      optional: false,
+    }),
+    role: r.one.role({
+      from: r.step.roleId,
+      to: r.role.id,
+    }),
+    phase: r.one.phase({
+      from: r.step.phaseId,
+      to: r.phase.id,
+    }),
+    stepSupportingRoles: r.many.stepSupportingRole({ from: r.step.id, to: r.stepSupportingRole.stepId }),
+    flows: r.many.flow({ from: r.step.id, to: r.flow.sourceStepId }),
+    processStates: r.many.processState({ from: r.step.id, to: r.processState.startStepId }),
+    scheduledFlows: r.many.scheduledFlow({ from: r.step.id, to: r.scheduledFlow.sourceStepId }),
+    stepDocumentStores: r.many.stepDocumentStore({ from: r.step.id, to: r.stepDocumentStore.stepId }),
+  },
+  stepSupportingRole: {
+    step: r.one.step({
+      from: r.stepSupportingRole.stepId,
+      to: r.step.id,
+      optional: false,
+    }),
+    role: r.one.role({
+      from: r.stepSupportingRole.roleId,
+      to: r.role.id,
+      optional: false,
+    }),
+  },
+  flow: {
+    sourceStep: r.one.step({
+      from: r.flow.sourceStepId,
+      to: r.step.id,
+      optional: false,
+    }),
+    targetStep: r.one.step({
+      from: r.flow.targetStepId,
+      to: r.step.id,
+      optional: false,
+    }),
+    toDos: r.many.toDo({ from: r.flow.id, to: r.toDo.flowId }),
+    taskDeadlines: r.many.taskDeadline({ from: r.flow.id, to: r.taskDeadline.flowId }),
+  },
+  externalParticipant: {
+    processStates: r.many.processState({ from: r.externalParticipant.id, to: r.processState.startedByExternalParticipantId }),
+    toDos: r.many.toDo({ from: r.externalParticipant.id, to: r.toDo.completedByExternalParticipantId }),
+  },
+  processState: {
+    process: r.one.process({
+      from: r.processState.processId,
+      to: r.process.id,
+      optional: false,
+    }),
+    startStep: r.one.step({
+      from: r.processState.startStepId,
+      to: r.step.id,
+      optional: false,
+    }),
+    startedByUser: r.one.user({
+      from: r.processState.startedByUserId,
+      to: r.user.id,
+    }),
+    startedByExternalParticipant: r.one.externalParticipant({
+      from: r.processState.startedByExternalParticipantId,
+      to: r.externalParticipant.id,
+    }),
+    startedByRole: r.one.role({
+      from: r.processState.startedByRoleId,
+      to: r.role.id,
+    }),
+    processExecutions: r.many.processExecution({ from: r.processState.id, to: r.processExecution.processStateId }),
+  },
+  processExecution: {
+    processState: r.one.processState({
+      from: r.processExecution.processStateId,
+      to: r.processState.id,
+      optional: false,
+    }),
+    toDos: r.many.toDo({ from: r.processExecution.id, to: r.toDo.processExecutionId }),
+    scheduledFlows: r.many.scheduledFlow({ from: r.processExecution.id, to: r.scheduledFlow.processExecutionId }),
+  },
+  toDo: {
+    processExecution: r.one.processExecution({
+      from: r.toDo.processExecutionId,
+      to: r.processExecution.id,
+      optional: false,
+    }),
+    flow: r.one.flow({
+      from: r.toDo.flowId,
+      to: r.flow.id,
+      optional: false,
+    }),
+    completedByUser: r.one.user({
+      from: r.toDo.completedByUserId,
+      to: r.user.id,
+    }),
+    completedByExternalParticipant: r.one.externalParticipant({
+      from: r.toDo.completedByExternalParticipantId,
+      to: r.externalParticipant.id,
+    }),
+    assignedToProviderUser: r.one.providerUser({
+      from: r.toDo.assignedToProviderUserId,
+      to: r.providerUser.id,
+    }),
+    completedByRole: r.one.role({
+      from: r.toDo.completedByRoleId,
+      to: r.role.id,
+    }),
+    publicCompletionInvitationAttempts: r.many.publicCompletionInvitationAttempt({ from: r.toDo.id, to: r.publicCompletionInvitationAttempt.toDoId }),
+    taskDeadlines: r.many.taskDeadline({ from: r.toDo.id, to: r.taskDeadline.ownerToDoId }),
+  },
+  publicCompletionInvitationAttempt: {
+    toDo: r.one.toDo({
+      from: r.publicCompletionInvitationAttempt.toDoId,
+      to: r.toDo.id,
+      optional: false,
+    }),
+  },
+  scheduledFlow: {
+    processExecution: r.one.processExecution({
+      from: r.scheduledFlow.processExecutionId,
+      to: r.processExecution.id,
+      optional: false,
+    }),
+    sourceStep: r.one.step({
+      from: r.scheduledFlow.sourceStepId,
+      to: r.step.id,
+      optional: false,
+    }),
+    targetStep: r.one.step({
+      from: r.scheduledFlow.targetStepId,
+      to: r.step.id,
+    }),
+    completedByRole: r.one.role({
+      from: r.scheduledFlow.completedByRoleId,
+      to: r.role.id,
+    }),
+  },
+  taskDeadline: {
+    ownerToDo: r.one.toDo({
+      from: r.taskDeadline.ownerToDoId,
+      to: r.toDo.id,
+      optional: false,
+    }),
+    flow: r.one.flow({
+      from: r.taskDeadline.flowId,
+      to: r.flow.id,
+      optional: false,
+    }),
+  },
+  user: {
+    processStates: r.many.processState({ from: r.user.id, to: r.processState.startedByUserId }),
+    toDos: r.many.toDo({ from: r.user.id, to: r.toDo.completedByUserId }),
+    passkeyCredentials: r.many.passkeyCredential({ from: r.user.id, to: r.passkeyCredential.userId }),
+    providerUser: r.one.providerUser({ from: r.user.id, to: r.providerUser.userId }),
+    userSettings: r.one.userSettings({ from: r.user.id, to: r.userSettings.userId }),
+  },
+  passkeyCredential: {
+    user: r.one.user({
+      from: r.passkeyCredential.userId,
+      to: r.user.id,
+      optional: false,
+    }),
+  },
+  providerUser: {
+    user: r.one.user({
+      from: r.providerUser.userId,
+      to: r.user.id,
+      optional: false,
+    }),
+    orgUnit: r.one.orgUnit({
+      from: r.providerUser.orgUnitId,
+      to: r.orgUnit.id,
+      optional: false,
+    }),
+    toDos: r.many.toDo({ from: r.providerUser.id, to: r.toDo.assignedToProviderUserId }),
+    delegations: r.many.delegation({ from: r.providerUser.id, to: r.delegation.ownerProviderUserId }),
+    delegationHistories: r.many.delegationHistory({ from: r.providerUser.id, to: r.delegationHistory.actorProviderUserId }),
+    providerUserRoles: r.many.providerUserRole({ from: r.providerUser.id, to: r.providerUserRole.providerUserId }),
+    permittedRoles: r.many.permittedRole({ from: r.providerUser.id, to: r.permittedRole.providerUserId }),
+    invitations: r.many.invitation({ from: r.providerUser.id, to: r.invitation.acceptedByProviderUserId }),
+  },
+  delegation: {
+    ownerProviderUser: r.one.providerUser({
+      from: r.delegation.ownerProviderUserId,
+      to: r.providerUser.id,
+      optional: false,
+    }),
+    secretGenerations: r.many.secretGeneration({ from: r.delegation.id, to: r.secretGeneration.delegationId }),
+    delegationHistories: r.many.delegationHistory({ from: r.delegation.id, to: r.delegationHistory.delegationId }),
+  },
+  secretGeneration: {
+    delegation: r.one.delegation({
+      from: r.secretGeneration.delegationId,
+      to: r.delegation.id,
+      optional: false,
+    }),
+    parentSecretGeneration: r.one.secretGeneration({
+      from: r.secretGeneration.parentSecretGenerationId,
+      to: r.secretGeneration.id,
+    }),
+    delegationHistories: r.many.delegationHistory({ from: r.secretGeneration.id, to: r.delegationHistory.secretGenerationId }),
+    children: r.many.secretGeneration({ from: r.secretGeneration.id, to: r.secretGeneration.parentSecretGenerationId }),
+  },
+  delegationHistory: {
+    delegation: r.one.delegation({
+      from: r.delegationHistory.delegationId,
+      to: r.delegation.id,
+      optional: false,
+    }),
+    secretGeneration: r.one.secretGeneration({
+      from: r.delegationHistory.secretGenerationId,
+      to: r.secretGeneration.id,
+      optional: false,
+    }),
+    actorProviderUser: r.one.providerUser({
+      from: r.delegationHistory.actorProviderUserId,
+      to: r.providerUser.id,
+      optional: false,
+    }),
+    actorDelegation: r.one.delegation({
+      from: r.delegationHistory.actorDelegationId,
+      to: r.delegation.id,
+    }),
+    actorSecretGeneration: r.one.secretGeneration({
+      from: r.delegationHistory.actorSecretGenerationId,
+      to: r.secretGeneration.id,
+    }),
+  },
+  providerUserRole: {
+    providerUser: r.one.providerUser({
+      from: r.providerUserRole.providerUserId,
+      to: r.providerUser.id,
+      optional: false,
+    }),
+    role: r.one.role({
+      from: r.providerUserRole.roleId,
+      to: r.role.id,
+      optional: false,
+    }),
+  },
+  userSettings: {
+    user: r.one.user({
+      from: r.userSettings.userId,
+      to: r.user.id,
+      optional: false,
+    }),
+  },
+  permittedRole: {
+    providerUser: r.one.providerUser({
+      from: r.permittedRole.providerUserId,
+      to: r.providerUser.id,
+      optional: false,
+    }),
+    role: r.one.role({
+      from: r.permittedRole.roleId,
+      to: r.role.id,
+      optional: false,
+    }),
+  },
+  permittedClientRole: {
+    oauthClient: r.one.oauthClient({
+      from: r.permittedClientRole.oauthClientId,
+      to: r.oauthClient.id,
+      optional: false,
+    }),
+    role: r.one.role({
+      from: r.permittedClientRole.roleId,
+      to: r.role.id,
+      optional: false,
+    }),
+  },
+  invitation: {
+    acceptedByProviderUser: r.one.providerUser({
+      from: r.invitation.acceptedByProviderUserId,
+      to: r.providerUser.id,
+    }),
+    registrationSessions: r.many.registrationSession({ from: r.invitation.id, to: r.registrationSession.invitationId }),
+    invitationRoles: r.many.invitationRole({ from: r.invitation.id, to: r.invitationRole.invitationId }),
+  },
+  registrationSession: {
+    invitation: r.one.invitation({
+      from: r.registrationSession.invitationId,
+      to: r.invitation.id,
+      optional: false,
+    }),
+  },
+  invitationRole: {
+    invitation: r.one.invitation({
+      from: r.invitationRole.invitationId,
+      to: r.invitation.id,
+      optional: false,
+    }),
+    role: r.one.role({
+      from: r.invitationRole.roleId,
+      to: r.role.id,
+      optional: false,
+    }),
+  },
+  oauthClient: {
+    permittedClientRoles: r.many.permittedClientRole({ from: r.oauthClient.id, to: r.permittedClientRole.oauthClientId }),
+  },
+  weeklySchedule: {
+    orgUnit: r.one.orgUnit({
+      from: r.weeklySchedule.orgUnitId,
+      to: r.orgUnit.id,
+      optional: false,
+    }),
+  },
+  calendarPeriod: {
+    orgUnit: r.one.orgUnit({
+      from: r.calendarPeriod.orgUnitId,
+      to: r.orgUnit.id,
+      optional: false,
+    }),
+  },
+  dateException: {
+    orgUnit: r.one.orgUnit({
+      from: r.dateException.orgUnitId,
+      to: r.orgUnit.id,
+      optional: false,
+    }),
+  },
+  holidayInstance: {
+    orgUnit: r.one.orgUnit({
+      from: r.holidayInstance.orgUnitId,
+      to: r.orgUnit.id,
+      optional: false,
+    }),
+  },
+  documentStore: {
+    orgUnit: r.one.orgUnit({
+      from: r.documentStore.orgUnitId,
+      to: r.orgUnit.id,
+      optional: false,
+    }),
+    files: r.many.file({ from: r.documentStore.id, to: r.file.documentStoreId }),
+    stepDocumentStores: r.many.stepDocumentStore({ from: r.documentStore.id, to: r.stepDocumentStore.documentStoreId }),
+  },
+  file: {
+    documentStore: r.one.documentStore({
+      from: r.file.documentStoreId,
+      to: r.documentStore.id,
+      optional: false,
+    }),
+  },
+  stepDocumentStore: {
+    step: r.one.step({
+      from: r.stepDocumentStore.stepId,
+      to: r.step.id,
+      optional: false,
+    }),
+    documentStore: r.one.documentStore({
+      from: r.stepDocumentStore.documentStoreId,
+      to: r.documentStore.id,
+      optional: false,
+    }),
+  },
 }))

@@ -1,6 +1,6 @@
 {
   "name": "@processfocus/cli",
-  "version": "0.1.0-next.4",
+  "version": "0.1.0-next.5",
   "license": "SEE LICENSE IN LICENSE.md",
   "repository": {
     "type": "git",
@@ -22,14 +22,14 @@
     "LICENSE.md"
   ],
   "dependencies": {
-    "@cedar-policy/cedar-wasm": "^4.14.0",
-    "@processfocus/hosting-contract": "0.1.0-next.4",
-    "@processfocus/runtime": "0.1.0-next.4",
+    "@cedar-policy/cedar-wasm": "^4.15.0",
+    "@processfocus/hosting-contract": "0.1.0-next.5",
+    "@processfocus/runtime": "0.1.0-next.5",
     "@tursodatabase/database": "0.8.3",
     "@tursodatabase/serverless": "1.4.1",
     "@tursodatabase/sync": "0.8.3",
     "effect": "4.1.4",
-    "processfocus": "0.1.0-next.4"
+    "processfocus": "0.1.0-next.5"
   },
   "devDependencies": {
     "@effect/platform-node": "4.1.4",
@@ -55,7 +55,7 @@
     "@pf/request-time": "workspace:*",
     "@pf/service-drizzle-sqlite": "workspace:*",
     "@pf/sqlite-operations": "workspace:*",
-    "drizzle-orm": "^1.0.0-rc.4-5d5b77c",
+    "drizzle-orm": "^1.0.0-rc.6",
     "typescript": "^7.0.2",
     "usage-spec-effect": "1.0.0"
   },

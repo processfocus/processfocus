@@ -44,8 +44,14 @@ mock.module("@/lib/auth/verify-passkey", () => ({
   authenticateWithPasskey: verifyPasskey,
 }))
 
-const { createDelegation, listDelegations, updateDelegation } = await import(
-  "../app/(protected)/act-on-behalf/actions"
+const {
+  createDelegation,
+  getDelegationIssuanceEligibility,
+  listDelegations,
+  updateDelegation,
+} = await import("../app/(protected)/act-on-behalf/actions")
+const { ConsentForm } = await import(
+  "../app/(protected)/act-on-behalf/connect/consent-form"
 )
 const { DelegationsClient: ManagementPage } = await import(
   "../app/(protected)/act-on-behalf/delegations-client"
@@ -469,6 +475,68 @@ describe("delegation server actions", () => {
       expect(JSON.stringify(result)).not.toContain("sensitive-value")
     },
   )
+
+  test.each([
+    ["policy_denied", "permission to connect apps", true],
+    ["owner_denied", "your own account", true],
+    ["human_session_required", "Sign in with your own account", true],
+    ["delegation_unavailable", "temporarily unavailable", undefined],
+    ["unsupported_authentication", "sign-in method cannot verify", true],
+    ["unknown", "Token creation was not permitted", undefined],
+    [null, "Token creation was not permitted", undefined],
+  ] as const)(
+    "presents the %s issuance denial safely",
+    async (reason, message, blocked) => {
+      globalThis.fetch = mock(async () =>
+        reason === null
+          ? new Response("private response", { status: 403 })
+          : Response.json(
+              { error: "issuance_denied", reason, message: "private response" },
+              { status: 403 },
+            ),
+      )
+      for (const result of [
+        await getDelegationIssuanceEligibility(),
+        await createDelegation({ name: "agent", lifetimeDays: 7 }),
+      ]) {
+        expect(result.kind).toBe("error")
+        if (result.kind !== "error") continue
+        expect(result.message).toContain(message)
+        expect(result.message).not.toContain("private response")
+        expect(result.blocked).toBe(blocked)
+      }
+    },
+  )
+
+  test("checks self issuance without taking an owner or reading a token list", async () => {
+    const request = mock(async () => Response.json({ eligible: true }))
+    globalThis.fetch = request
+    expect(await getDelegationIssuanceEligibility()).toEqual({
+      kind: "eligible",
+    })
+    expect(request).toHaveBeenCalledWith(
+      new URL("https://graphql.example.test/delegations?eligibility=issuance"),
+      expect.objectContaining({
+        headers: { Authorization: "Bearer server-session-token" },
+        cache: "no-store",
+      }),
+    )
+  })
+
+  test("reports when preflight and approval require a passkey", async () => {
+    globalThis.fetch = mock(async () =>
+      Response.json(
+        { error: "verification_required", reason: "verification_required" },
+        { status: 403 },
+      ),
+    )
+    expect(await getDelegationIssuanceEligibility()).toEqual({
+      kind: "verification_required",
+    })
+    expect(await createDelegation({ name: "agent", lifetimeDays: 7 })).toEqual({
+      kind: "verification_required",
+    })
+  })
 })
 
 describe("delegation management interaction", () => {
@@ -531,6 +599,96 @@ describe("delegation management interaction", () => {
         .dispatchEvent(
           new dom.window.Event("submit", { bubbles: true, cancelable: true }),
         )
+    })
+  }
+
+  test("consent disables both choices while pending and keeps Deny after a late policy denial", async () => {
+    const pending =
+      Promise.withResolvers<
+        Awaited<ReturnType<ComponentProps<typeof ConsentForm>["confirm"]>>
+      >()
+    const confirm = mock(() => pending.promise)
+    await act(async () =>
+      root.render(
+        <ConsentForm
+          confirm={confirm}
+          defaultName="Test connector"
+          allowAct
+          initialBlocked={false}
+          initialMessage={undefined}
+        />,
+      ),
+    )
+    const name = container.querySelector<HTMLInputElement>('[name="name"]')!
+    const access = container.querySelector<HTMLInputElement>('[value="act"]')!
+    await act(async () => {
+      name.value = "My custom connector"
+      access.click()
+      const form = container.querySelector("form")!
+      form.requestSubmit(button("Allow access"))
+      form.requestSubmit(button("Allow access"))
+    })
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(button("Allow access").disabled).toBe(true)
+    expect(button("Deny").disabled).toBe(true)
+    await act(async () =>
+      pending.resolve({
+        kind: "error",
+        message:
+          "Your organisation has not granted your account permission to connect apps.",
+        blocked: true,
+      }),
+    )
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "permission to connect apps",
+    )
+    expect(button("Allow access").disabled).toBe(true)
+    expect(button("Deny").disabled).toBe(false)
+    expect(name.value).toBe("My custom connector")
+    expect(access.checked).toBe(true)
+  })
+
+  for (const afterPasskey of [false, true]) {
+    test(`consent keeps the form usable when confirmation rejects ${afterPasskey ? "after passkey verification" : "on approval"}`, async () => {
+      const confirm = mock(
+        async (): Promise<
+          Awaited<ReturnType<ComponentProps<typeof ConsentForm>["confirm"]>>
+        > => {
+          if (afterPasskey && confirm.mock.calls.length === 1)
+            return { kind: "verification_required" }
+          throw new Error("Private transport failure")
+        },
+      )
+      await act(async () =>
+        root.render(
+          <ConsentForm
+            confirm={confirm}
+            defaultName="Test connector"
+            allowAct
+            initialBlocked={false}
+            initialMessage={undefined}
+          />,
+        ),
+      )
+      await act(async () => {
+        const form = container.querySelector("form")!
+        form.querySelector<HTMLInputElement>('[name="name"]')!.value =
+          "My custom connector"
+        form.querySelector<HTMLInputElement>('[value="act"]')!.click()
+        form.requestSubmit(button("Allow access"))
+      })
+      expect(confirm).toHaveBeenCalledTimes(afterPasskey ? 2 : 1)
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+        "The app connection could not be confirmed. Check Act on behalf before trying again.",
+      )
+      expect(
+        container.querySelector<HTMLInputElement>('[name="name"]')?.value,
+      ).toBe("My custom connector")
+      expect(
+        container.querySelector<HTMLInputElement>('[value="act"]')?.checked,
+      ).toBe(true)
+      expect(button("Allow access").disabled).toBe(false)
+      expect(button("Deny").disabled).toBe(false)
     })
   }
 

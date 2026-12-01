@@ -95,14 +95,12 @@ Then(
             },
             updateRecord: {
               configured: true,
-              runtimeAuthorized: true,
+              runtimeAuthorized: false,
               permitted: false,
             },
             relatedProcessStarts: {
               configuredCount: 1,
-              runtimeAuthorized: [
-                { name: "Purchase Request", startStepPath: expect.any(String) },
-              ],
+              runtimeAuthorized: [],
               permitted: [],
             },
           },
@@ -120,7 +118,7 @@ Then(
     ).toMatchObject({
       result: {
         isError: true,
-        content: [{ type: "text", text: "A View and act grant is required." }],
+        content: [{ type: "text", text: "Unknown tool." }],
       },
     })
   },

@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from "react"
+import { DevFormRevision } from "./form-revision"
 import type { ImportCompletedPayload } from "./import-completed-events"
 import {
   invalidateImportCompletedQueries,
@@ -23,7 +24,10 @@ import { useRuntimeConfig } from "@/components/config-provider"
 const parseImportCompletedPayload = (
   data: string,
 ): ImportCompletedPayload | null => {
-  const payload = JSON.parse(data) as { processPaths?: unknown }
+  const payload = JSON.parse(data) as {
+    processPaths?: unknown
+    formRevision?: unknown
+  }
 
   if (!Array.isArray(payload.processPaths)) {
     return null
@@ -33,6 +37,10 @@ const parseImportCompletedPayload = (
     processPaths: payload.processPaths.filter(
       (path): path is string => typeof path === "string",
     ),
+    formRevision:
+      typeof payload.formRevision === "string"
+        ? payload.formRevision
+        : undefined,
   }
 }
 
@@ -52,6 +60,8 @@ export function DevImportCompletedProvider({
   const deferredProcessImport = useRef<ImportCompletedPayload | null>(null)
   const lastEventId = useRef<string | null>(null)
   const [revision, setRevision] = useState<string | null>(null)
+  const [formRevision, setFormRevision] = useState<string | undefined>()
+  const [importFailure, setImportFailure] = useState<string | null>(null)
   const refreshImport = useEffectEvent((payload: ImportCompletedPayload) => {
     void invalidateImportCompletedQueries(queryClient, payload)
     void refreshImportCompletedCollections(
@@ -87,6 +97,7 @@ export function DevImportCompletedProvider({
         // The first receipt establishes the baseline for this connection.
         if (lastEventId.current !== null) setRevision(event.lastEventId)
         lastEventId.current = event.lastEventId
+        setFormRevision(payload.formRevision)
       }
       const url = new URL(window.location.href)
       if (
@@ -107,13 +118,40 @@ export function DevImportCompletedProvider({
 
     const events = new EventSource("/api/dev/import-events")
     events.onmessage = handleMessage
+    events.addEventListener("import-failure", (event: MessageEvent<string>) => {
+      try {
+        const message: unknown = JSON.parse(event.data)
+        if (typeof message === "string" || message === null) {
+          setImportFailure(message)
+        }
+      } catch {
+        // Ignore an invalid development event.
+      }
+    })
 
     return () => events.close()
   }, [])
 
   return (
     <ImportRevision.Provider value={revision}>
-      {children}
+      <DevFormRevision.Provider value={formRevision}>
+        {process.env.NODE_ENV === "development" && (
+          <div aria-live="polite" aria-atomic="true">
+            {importFailure !== null && (
+              <div className="border-b border-destructive/30 px-4 py-3 text-sm">
+                <p className="font-semibold text-destructive">
+                  Organisation import failed
+                </p>
+                <p>The Dashboard is still using the last successful import.</p>
+                <pre className="mt-1 whitespace-pre-wrap wrap-anywhere">
+                  {importFailure}
+                </pre>
+              </div>
+            )}
+          </div>
+        )}
+        {children}
+      </DevFormRevision.Provider>
     </ImportRevision.Provider>
   )
 }

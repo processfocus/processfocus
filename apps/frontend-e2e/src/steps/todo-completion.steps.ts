@@ -232,6 +232,8 @@ When(
     )
     await page.getByRole("button", { name: "Done", exact: true }).click()
     journey.response = await completionResponse
+    // The response arrives before the form's return navigation finishes.
+    await expect(page).toHaveURL(/\/to-dos$/)
   },
 )
 
@@ -263,7 +265,6 @@ Then(
     await expect(
       page.getByRole("button", { name: "Done", exact: true }),
     ).toHaveCount(0)
-    await expect(page).toHaveURL(/\/to-dos$/)
     await page.goto("/to-dos", { waitUntil: "domcontentloaded" })
     await expect(
       page.getByRole("button", { name: "Comfortable", exact: true }),

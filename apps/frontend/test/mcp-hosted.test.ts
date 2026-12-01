@@ -7,12 +7,15 @@ const { proxy } = await import("../proxy")
 const { GET, POST } = await import("../app/mcp/[[...endpoint]]/route")
 const previousMode = process.env["PF_RUNTIME_MODE"]
 const previousDomain = process.env["PF_MCP_DOMAIN"]
+const previousToken = process.env["FRONTEND_JWT_TOKEN"]
 
 beforeAll(() => {
   process.env["PF_RUNTIME_MODE"] = "deployed"
 })
 
 afterAll(() => {
+  if (previousToken === undefined) delete process.env["FRONTEND_JWT_TOKEN"]
+  else process.env["FRONTEND_JWT_TOKEN"] = previousToken
   if (previousMode === undefined) delete process.env["PF_RUNTIME_MODE"]
   else process.env["PF_RUNTIME_MODE"] = previousMode
   if (previousDomain === undefined) delete process.env["PF_MCP_DOMAIN"]
@@ -28,6 +31,8 @@ test.each([
   async (host) => {
     process.env["PF_MCP_DOMAIN"] = host
     const origin = `https://${host}`
+    process.env["FRONTEND_JWT_TOKEN"] =
+      `header.${Buffer.from(JSON.stringify({ iss: origin })).toString("base64url")}.signature`
     const request = (path: string, method = "GET") =>
       new NextRequest(`${origin}${path}`, { method, headers: { host } })
     const route = async (path: string, method = "GET") => {
@@ -55,16 +60,7 @@ test.each([
     expect(resource.status).toBe(200)
     expect(await resource.json()).toMatchObject({
       resource: `${origin}/mcp`,
-      authorization_servers: [`${origin}/mcp`],
-    })
-    const metadata = await route("/.well-known/oauth-authorization-server/mcp")
-    expect(metadata.status).toBe(200)
-    expect(await metadata.json()).toMatchObject({
-      issuer: `${origin}/mcp`,
-      authorization_endpoint: `${origin}/mcp/authorize`,
-      registration_endpoint: `${origin}/mcp/register`,
-      token_endpoint: `${origin}/mcp/token`,
-      code_challenge_methods_supported: ["S256"],
+      authorization_servers: [origin],
     })
     // The unscoped well-known URL belongs to OpenAuth at CloudFront.
     const rootMetadata = await proxy(

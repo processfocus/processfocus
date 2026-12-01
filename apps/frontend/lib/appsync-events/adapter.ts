@@ -3,6 +3,7 @@ import { type Observable, Subject } from "rxjs"
 import { filter, map } from "rxjs/operators"
 import { AppSyncEventsClient } from "./client"
 import { getAppSyncEventsRealtimeUrl } from "./config"
+import { hostedListRefreshEvent, hostedListRefreshEvents } from "./list-refresh"
 import { registerAdapter, unregisterAdapter } from "./reconnect-registry"
 
 interface RxDbDocument {
@@ -45,6 +46,10 @@ export class AppSyncEventsAdapter<
       return
     }
 
+    // Todo replication is already active in the Dashboard shell.
+    const carriesListHints = this.config.channel.startsWith(
+      "/rxdb/collection/todo/user/",
+    )
     this.client = new AppSyncEventsClient({
       realtimeUrl: getAppSyncEventsRealtimeUrl(),
       httpHost: this.config.httpHost,
@@ -53,7 +58,13 @@ export class AppSyncEventsAdapter<
       ...(this.config.expiresAt !== undefined
         ? { expiresAt: this.config.expiresAt }
         : {}),
-      onSubscribed: () => this.pullStream$.next("RESYNC"),
+      onSubscribed: () => {
+        this.pullStream$.next("RESYNC")
+        if (carriesListHints)
+          hostedListRefreshEvents.dispatchEvent(
+            new CustomEvent(hostedListRefreshEvent, { detail: null }),
+          )
+      },
       onEvent: (eventData: string) => {
         try {
           // What we possibly should do here is validate input against schema?
@@ -62,7 +73,15 @@ export class AppSyncEventsAdapter<
           const bulk = JSON.parse(eventData) as DocumentsWithCheckpoint<
             RxDocType,
             CheckpointType
-          >
+          > & { readonly listRefresh?: unknown }
+          if (carriesListHints && typeof bulk.listRefresh === "string") {
+            hostedListRefreshEvents.dispatchEvent(
+              new CustomEvent(hostedListRefreshEvent, {
+                detail: bulk.listRefresh,
+              }),
+            )
+            return
+          }
           this.pullStream$.next(bulk)
         } catch (error) {
           console.error("Failed to parse event:", error)

@@ -303,6 +303,8 @@ ${fields.join("\n")}
  */
 const generateSubscriptionType = (fields: string[]): string => {
   return `type Subscription {
+  "A best-effort hint to refetch a watched List."
+  listRefresh(listPath: String!): Boolean!
 ${fields.join("\n")}
 }`
 }

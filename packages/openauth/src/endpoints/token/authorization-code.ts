@@ -3,11 +3,12 @@
  * @packageDocumentation
  */
 
-import { Effect } from "effect"
+import { Effect, Result } from "effect"
 import type { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { validatePKCE } from "../../pkce"
 import { tryNormalizeRedirectUri } from "../../redirect-uri"
-import { errorJson, noStoreJson } from "../../response"
+import { errorJson, noStoreJson, sessionValidationError } from "../../response"
+import { IssuerCallbacks } from "../../services/callbacks"
 import type { ClientRegistryService } from "../../services/client-registry"
 import type {
   KeyManagementService,
@@ -40,6 +41,7 @@ export const handleAuthorizationCodeGrant = (
   | OAuthEndpointError
   | NoSigningKeysError
   | InvariantViolationError,
+  | IssuerCallbacks
   | ClientRegistryService
   | KeyManagementService
   | HttpServerRequest.HttpServerRequest
@@ -81,11 +83,13 @@ export const handleAuthorizationCodeGrant = (
     const key = ["oauth:code", code]
     const payload = yield* Storage.get<{
       type: string
-      properties: unknown
+      properties: Record<string, unknown>
       clientID: string
       redirectURI: string
       subject: string
       audience?: string
+      resource?: string
+      scope?: string
       ttl: {
         access: number
         refresh: number
@@ -102,13 +106,18 @@ export const handleAuthorizationCodeGrant = (
       )
     }
 
-    if (payload.redirectURI !== normalizedRedirect) {
+    const expectedRedirect = payload.resource ? redirectParam : normalizedRedirect
+    if (payload.redirectURI !== expectedRedirect) {
       return yield* errorJson(
         "invalid_redirect_uri",
         "Redirect URI mismatch",
         400,
       )
     }
+
+    const requestedResource = form.get("resource")
+    if (payload.resource && requestedResource !== undefined && requestedResource !== payload.resource)
+      return yield* errorJson("invalid_target", "Resource mismatch", 400)
 
     const requestClientId = form.get("client_id")
     if (requestClientId && requestClientId !== client.id) {
@@ -153,19 +162,40 @@ export const handleAuthorizationCodeGrant = (
       }
     }
 
+    let properties = payload.properties
+    if (payload.resource) {
+      const callbacks = yield* IssuerCallbacks
+      if (!callbacks.onRefresh)
+        return yield* errorJson("invalid_grant", "Session validation unavailable", 400)
+      const current = yield* callbacks.onRefresh({
+        type: payload.type,
+        clientId: client.id,
+        properties,
+        scope: undefined,
+      }).pipe(Effect.result)
+      if (Result.isFailure(current)) return yield* sessionValidationError(current.failure)
+      properties = current.success.properties
+    }
+    if (!(yield* Storage.take(key))) {
+      return yield* errorJson(
+        "invalid_grant",
+        "Authorization code has been used or expired",
+        400,
+      )
+    }
     const tokens = yield* generateTokens({
       type: payload.type,
-      properties: payload.properties,
+      properties,
       subject: payload.subject,
       clientID: payload.clientID,
       audience: payload.audience,
+      resource: payload.resource,
+      scope: payload.scope,
       ttl: payload.ttl,
       expiresAt: payload.expiresAt,
       timeUsed: undefined,
       nextToken: undefined,
     })
-
-    yield* Storage.remove(key)
 
     const refreshToken = tokens.refresh
     const refreshExpiresIn = tokens.refreshExpiresIn
@@ -178,6 +208,7 @@ export const handleAuthorizationCodeGrant = (
 
     return yield* noStoreJson({
       access_token: tokens.access,
+      ...(payload.scope ? { scope: payload.scope, token_type: "Bearer" } : {}),
       expires_in: tokens.expiresIn,
       refresh_token: refreshToken,
       refresh_expires_in: refreshExpiresIn,

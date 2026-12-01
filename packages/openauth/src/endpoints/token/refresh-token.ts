@@ -3,9 +3,9 @@
  * @packageDocumentation
  */
 
-import { Clock, Effect, Option } from "effect"
+import { Clock, Effect, Result } from "effect"
 import type { HttpServerRequest, HttpServerResponse } from "effect/http"
-import { errorJson, noStoreJson } from "../../response"
+import { errorJson, noStoreJson, sessionValidationError } from "../../response"
 import { IssuerCallbacks } from "../../services/callbacks"
 import type { ClientRegistryService } from "../../services/client-registry"
 import { TokenTtlConfig } from "../../services/config"
@@ -80,6 +80,8 @@ export const handleRefreshTokenGrant = (
       properties: Record<string, unknown>
       clientID: string
       audience?: string
+      resource?: string
+      scope?: string
       subject: string
       ttl: {
         access: number
@@ -107,15 +109,27 @@ export const handleRefreshTokenGrant = (
     }
 
     const now = yield* Clock.currentTimeMillis
+    const requestedResource = form.get("resource")
+    if (payload.resource && requestedResource !== undefined && requestedResource !== payload.resource)
+      return yield* errorJson("invalid_target", "Resource mismatch", 400)
+    const requestedScope = form.get("scope")
+    if (payload.scope && requestedScope !== undefined && requestedScope !== payload.scope)
+      return yield* errorJson("invalid_scope", "Scope mismatch", 400)
+    // A resource-bound grant retains its original scope on every renewal.
+    const scope = payload.scope ? undefined : requestedScope
     if (payload.expiresAt !== undefined && (!Number.isFinite(payload.expiresAt) || now >= payload.expiresAt)) {
       yield* Storage.remove(key)
       return yield* errorJson("invalid_grant", "Credential expired", 400)
     }
     if (callbacks.onRefresh) {
-      const checked = yield* callbacks.onRefresh({ type: payload.type, properties: payload.properties,
-        clientId: client.id, scope: form.get("scope") }).pipe(Effect.option)
-      if (Option.isNone(checked)) return yield* errorJson("invalid_grant", "Session is no longer valid", 400)
-      payload = { ...payload, properties: checked.value.properties }
+      const checked = yield* callbacks.onRefresh({
+        type: payload.type,
+        properties: payload.properties,
+        clientId: client.id,
+        scope,
+      }).pipe(Effect.result)
+      if (Result.isFailure(checked)) return yield* sessionValidationError(checked.failure)
+      payload = { ...payload, properties: checked.success.properties }
     }
 
     const ttlRefreshReuse = ttlConfig.refreshReuse
@@ -146,7 +160,6 @@ export const handleRefreshTokenGrant = (
     }
 
     // Handle scope parameter for role switching
-    const scope = form.get("scope")
     let finalPayload = payload
     let accessTtlOverride: number | undefined
     if (scope && callbacks.onRefreshScope) {
@@ -194,6 +207,8 @@ export const handleRefreshTokenGrant = (
         subject: finalPayload.subject,
         clientID: finalPayload.clientID,
         audience: finalPayload.audience,
+        scope: finalPayload.scope,
+        resource: finalPayload.resource,
         ttl: finalPayload.ttl,
         expiresAt: finalPayload.expiresAt,
         accessTtlOverride,
@@ -217,6 +232,7 @@ export const handleRefreshTokenGrant = (
 
     return yield* noStoreJson({
       access_token: tokens.access,
+      ...(finalPayload.scope ? { scope: finalPayload.scope, token_type: "Bearer" } : {}),
       refresh_token: nextRefreshToken,
       expires_in: tokens.expiresIn,
       refresh_expires_in: refreshExpiresIn,

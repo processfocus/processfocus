@@ -676,7 +676,6 @@ export const runBuild = (orgPath: string, outputDir = "dist") =>
 
     const org = orgModule.org
     const customGraphqlSchema = orgModule.CustomGraphqlSchema
-    const customAwsRuntimeConfig = orgModule.CustomAwsRuntimeConfig
     const customGraphqlDir = path.join(absoluteOrgPath, "graphql")
 
     yield* validateFlows(org).pipe(
@@ -699,7 +698,6 @@ export const runBuild = (orgPath: string, outputDir = "dist") =>
           org,
           orgBundleSha256,
           producer: CLI_PRODUCER,
-          customAwsRuntimeConfig,
           processfocusVersion,
         })
       },

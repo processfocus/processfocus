@@ -30,6 +30,8 @@ export interface GenerateTokensInput {
   readonly clientID: string
   /** Audience claim for the access token. Defaults to clientID if not specified. */
   readonly audience: string | undefined
+  readonly resource?: string | undefined
+  readonly scope?: string | undefined
   readonly ttl: {
     readonly access: number
     readonly refresh: number
@@ -137,6 +139,8 @@ export const generateTokens = (
         subject: value.subject,
         clientID: value.clientID,
         audience: value.audience,
+        resource: value.resource,
+        scope: value.scope,
         ttl: value.ttl,
         expiresAt: value.expiresAt,
         nextToken: crypto.randomUUID(),
@@ -158,7 +162,9 @@ export const generateTokens = (
         mode: "access",
         type: value.type,
         properties: value.properties,
-        aud: value.audience ?? value.clientID,
+        aud: value.resource
+          ? [value.audience ?? value.clientID, value.resource]
+          : value.audience ?? value.clientID,
         iss: issuerUrl,
         sub: value.subject,
       })

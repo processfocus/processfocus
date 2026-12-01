@@ -324,6 +324,7 @@ export function DelegationsClient({
                       requestId: createRequestId.current,
                       name: data.get("name"),
                       lifetimeDays: Number(data.get("lifetimeDays")),
+                      viewOnly: data.has("viewOnly"),
                     }
                     result = await withVerification(
                       () => createDelegation(input, owner.userId),
@@ -388,6 +389,10 @@ export function DelegationsClient({
                 issuanceDeadline={issuanceDeadline}
                 now={now}
               />
+              <label className="block">
+                <input type="checkbox" name="viewOnly" disabled={pending} />{" "}
+                View work only
+              </label>
               <p className="text-sm text-muted-foreground">
                 Anyone with this token can act on your behalf. Keep it private.
               </p>
@@ -513,6 +518,7 @@ export function DelegationsClient({
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="break-all font-medium">{token.name}</h3>
+              <p>{token.viewOnly ? "View work" : "View and act"}</p>
               <span className="rounded-full bg-muted px-3 py-1 text-xs">
                 {
                   {

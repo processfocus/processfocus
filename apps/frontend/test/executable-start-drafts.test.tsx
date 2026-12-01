@@ -1,4 +1,5 @@
 import { createCollection, localOnlyCollectionOptions } from "@tanstack/db"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { Schema } from "effect"
 import { buildSchema, graphql } from "graphql"
 import { JSDOM } from "jsdom"
@@ -116,30 +117,37 @@ test("process start edits autosave to one draft, reopen, and discard", async () 
   const { createRoot } = await import("react-dom/client")
   const container = document.getElementById("root")!
   let root = createRoot(container)
+  const queryClient = new QueryClient()
   const draftKey = "process-start-draft-draft-test//purchase/Start"
   window.localStorage.setItem(
     draftKey,
     JSON.stringify({ item: "  Chair  ", value: "-2" }),
   )
   let closed = false
-  const render = () =>
-    act(async () =>
+  const render = async () => {
+    await act(async () =>
       root.render(
-        <StartProcessForm
-          processId="purchase"
-          processName="Purchase"
-          startStepPath="/purchase/Start"
-          mutationName="startPurchase"
-          inputTypeName="PurchaseInput"
-          defaultValues={{ item: "", value: "" }}
-          totalFields={2}
-          canSkipScheduleWaits={false}
-          onClose={() => {
-            closed = true
-          }}
-        />,
+        <QueryClientProvider client={queryClient}>
+          <StartProcessForm
+            processId="purchase"
+            processName="Purchase"
+            startStepPath="/purchase/Start"
+            mutationName="startPurchase"
+            inputTypeName="PurchaseInput"
+            defaultValues={{ item: "", value: "" }}
+            totalFields={2}
+            canSkipScheduleWaits={false}
+            onClose={() => {
+              closed = true
+            }}
+          />
+        </QueryClientProvider>,
       ),
     )
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+  }
   const input = (name: string) => {
     const field = container.querySelector(`input[name="${name}"]`)
     if (!(field instanceof HTMLInputElement)) throw new Error(`Missing ${name}`)
@@ -202,6 +210,7 @@ test("process start edits autosave to one draft, reopen, and discard", async () 
     expect(input("item").value).toBe("")
   } finally {
     await act(async () => root.unmount())
+    queryClient.clear()
     await collection.cleanup()
     cleanup()
   }
@@ -212,6 +221,7 @@ test("a fully hidden executable start still supplies its declared GraphQL input"
   const { createRoot } = await import("react-dom/client")
   const container = document.getElementById("root")!
   const root = createRoot(container)
+  const queryClient = new QueryClient()
   const hidden = withFormRules(
     Schema.Struct({
       item: Schema.optional(Schema.String),
@@ -245,19 +255,24 @@ test("a fully hidden executable start still supplies its declared GraphQL input"
   try {
     await act(async () =>
       root.render(
-        <StartProcessForm
-          processId="hidden"
-          processName="Hidden"
-          startStepPath="/hidden/Start"
-          mutationName="startHidden"
-          inputTypeName="HiddenInput"
-          defaultValues={{ item: "retained draft" }}
-          totalFields={1}
-          canSkipScheduleWaits={false}
-          onClose={() => {}}
-        />,
+        <QueryClientProvider client={queryClient}>
+          <StartProcessForm
+            processId="hidden"
+            processName="Hidden"
+            startStepPath="/hidden/Start"
+            mutationName="startHidden"
+            inputTypeName="HiddenInput"
+            defaultValues={{ item: "retained draft" }}
+            totalFields={1}
+            canSkipScheduleWaits={false}
+            onClose={() => {}}
+          />
+        </QueryClientProvider>,
       ),
     )
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
     await act(async () => {
       container
         .querySelector("form")
@@ -269,6 +284,7 @@ test("a fully hidden executable start still supplies its declared GraphQL input"
   } finally {
     schemaPromise = previous
     await act(async () => root.unmount())
+    queryClient.clear()
     cleanup()
   }
 })

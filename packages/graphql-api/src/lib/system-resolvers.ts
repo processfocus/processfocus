@@ -36,7 +36,11 @@ import {
   RoleRef,
   ServiceAccountPrincipal,
 } from "@pf/auth-policy"
-import { immediateTransactionRequested, isSqlLockError } from "@pf/db-info"
+import {
+  CommittedTables,
+  immediateTransactionRequested,
+  isSqlLockError,
+} from "@pf/db-info"
 import {
   type CalendarSlotFieldMetadata,
   Email,
@@ -161,6 +165,7 @@ import {
   rolePathsForList,
 } from "./list-field-authorization"
 import { listMetadata } from "./list-metadata"
+import { ListRefreshEvents } from "./list-refresh-events"
 import { validateProcessListStatus } from "./process-list-filters"
 import { projectProcessStartForm } from "./process-start-form"
 import { getSchemaAnnotationDeep, getSubmissionFields } from "./resolver-utils"
@@ -335,6 +340,7 @@ const buildProviderUserRoleSwitchPrincipal = (
       return new DelegationPrincipal(props.delegation.id, {
         owner: roleOwner.email,
         name: props.delegation.name,
+        viewOnly: props.delegation.viewOnly,
         roles: rolePaths,
         orgUnitId: orgUnitPath,
       })
@@ -1448,8 +1454,7 @@ export const systemSchema = Effect.gen(function* () {
     SettingsUserDetail: {
       taskAssignmentEmailAvailable: () =>
         Effect.gen(function* () {
-          const { organisation } = yield* OrganisationProvider
-          const layer = organisation.notificationEmailLayer?.()
+          const { notificationEmailLayer: layer } = yield* OrganisationProvider
           if (layer === undefined) return false
           return yield* Effect.scoped(
             Effect.gen(function* () {
@@ -2227,6 +2232,9 @@ export const systemSchema = Effect.gen(function* () {
         Effect.gen(function* () {
           const { organisation: org } = yield* OrganisationProvider
           const auth = yield* AuthorizationService
+          const supportsListRefresh =
+            Option.isSome(yield* Effect.serviceOption(ListRefreshEvents)) ||
+            Option.isSome(yield* Effect.serviceOption(CommittedTables))
 
           const principal = yield* buildPrincipal(context)
 
@@ -2277,6 +2285,8 @@ export const systemSchema = Effect.gen(function* () {
                 ),
                 anonymousPage: list.anonymousPage ?? null,
                 canCreate,
+                watchForRefresh:
+                  supportsListRefresh && !!list.watchTableNames?.length,
                 id: normalizePath(list.node.path),
                 path: normalizePath(list.node.path),
                 name: list.name,

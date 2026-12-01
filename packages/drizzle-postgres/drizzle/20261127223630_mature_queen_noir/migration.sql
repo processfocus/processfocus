@@ -1,0 +1,1 @@
+ALTER TABLE "pf_delegation" ADD COLUMN "view_only" boolean DEFAULT false NOT NULL;

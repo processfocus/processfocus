@@ -1,7 +1,7 @@
 "use client"
 
 import { ClientError } from "graphql-request"
-import { Suspense, use, useCallback, useMemo } from "react"
+import { useCallback, useMemo } from "react"
 import type { FieldError, FormActionsContext } from "@pf/form"
 import {
   type BrowserFormSchema,
@@ -10,7 +10,7 @@ import {
 import type { FormRequestData } from "@pf/form-schema"
 import { submissionSchemaSync } from "@pf/form-submission-schema"
 import { TodoFormActions } from "./todo-form-actions"
-import { loadBrowserFormDefinition } from "@/lib/frontend-form-loaders"
+import { BrowserFormDefinition } from "@/components/browser-form-definition"
 import { useGraphqlClient } from "@/lib/graphql/client-provider"
 
 interface CompleteTodoFormProps {
@@ -151,15 +151,10 @@ function CompleteTodoFormInner({
   )
 }
 
-function BrowserTodoForm(props: CompleteTodoFormProps) {
-  const schema = use(loadBrowserFormDefinition(props.stepPath))
-  return <CompleteTodoFormInner {...props} schema={schema} />
-}
-
 export function CompleteTodoForm(props: CompleteTodoFormProps) {
   return (
-    <Suspense fallback={<FormSkeleton />}>
-      <BrowserTodoForm {...props} />
-    </Suspense>
+    <BrowserFormDefinition stepPath={props.stepPath} loading={<FormSkeleton />}>
+      {(schema) => <CompleteTodoFormInner {...props} schema={schema} />}
+    </BrowserFormDefinition>
   )
 }

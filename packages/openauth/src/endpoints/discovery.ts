@@ -4,10 +4,11 @@
  * @packageDocumentation
  */
 
-import { Effect } from "effect"
+import { Effect, Option } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { getIssuerUrl } from "../request"
 import { json } from "../response"
+import { IssuerCallbacks } from "../services/callbacks"
 import { ProviderRegistryService } from "../services/provider-registry"
 import type { MissingHostError, OAuthEndpointError } from "./errors"
 
@@ -15,6 +16,7 @@ import type { MissingHostError, OAuthEndpointError } from "./errors"
  * OAuth Authorization Server Metadata response per RFC 8414.
  */
 export interface DiscoveryResponse {
+  readonly registration_endpoint?: string
   readonly issuer: string
   readonly authorization_endpoint: string
   readonly token_endpoint: string
@@ -58,6 +60,8 @@ export const handleDiscovery: Effect.Effect<
 
   // Construct the issuer URL from the request headers
   const iss = yield* getIssuerUrl(request.headers)
+  const callbacks = yield* Effect.serviceOption(IssuerCallbacks)
+  const registration = Option.getOrUndefined(callbacks)?.registrationEndpoint
 
   // Get all providers (static + dynamic)
   const allProviders = yield* providerRegistry.listProviders
@@ -70,6 +74,7 @@ export const handleDiscovery: Effect.Effect<
 
   const response: DiscoveryResponse = {
     issuer: iss,
+    ...(registration ? { registration_endpoint: `${iss}${registration}` } : {}),
     authorization_endpoint: `${iss}/oauth/authorize`,
     token_endpoint: `${iss}/oauth/token`,
     jwks_uri: `${iss}/.well-known/jwks.json`,

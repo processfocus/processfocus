@@ -43,6 +43,7 @@ export interface ProviderUserPrincipalType {
 }
 
 export interface DelegationPrincipalType extends ProviderUserPrincipalType {
+  readonly viewOnly: boolean
   readonly uid: { readonly type: "PF::Delegation"; readonly id: string }
   readonly owner: { readonly type: "PF::ProviderUser"; readonly id: string }
   readonly name: string
@@ -54,6 +55,7 @@ export type UserPrincipal = ProviderUserPrincipalType | DelegationPrincipalType
  * The immutable id identifies the Delegation, never its mutable display name.
  */
 export class DelegationPrincipal implements DelegationPrincipalType {
+  readonly viewOnly: boolean
   readonly uid: DelegationPrincipalType["uid"]
   readonly owner: DelegationPrincipalType["owner"]
   readonly name: string
@@ -63,6 +65,7 @@ export class DelegationPrincipal implements DelegationPrincipalType {
   constructor(
     id: string,
     attrs: {
+      viewOnly?: boolean | undefined
       owner: string
       name: string
       roles: readonly string[]
@@ -70,6 +73,7 @@ export class DelegationPrincipal implements DelegationPrincipalType {
     },
   ) {
     this.uid = { type: "PF::Delegation", id }
+    this.viewOnly = attrs.viewOnly ?? false
     this.owner = { type: "PF::ProviderUser", id: attrs.owner }
     this.name = attrs.name
     this.roles = attrs.roles.map((id) => ({ type: "PF::Role", id }))

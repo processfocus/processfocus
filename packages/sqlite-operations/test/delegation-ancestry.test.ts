@@ -221,6 +221,7 @@ describe("immutable generation ancestry with migrated SQLite and real Cedar/auth
               generationId: "dsg-2",
               name: "leaf",
               expiresAt: deadline,
+              viewOnly: false,
             })
             for (const tokens of [browser, cli])
               expect(

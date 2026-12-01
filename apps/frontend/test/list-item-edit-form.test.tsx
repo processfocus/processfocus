@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { JSDOM } from "jsdom"
 import { act } from "react"
 import type { Root } from "react-dom/client"
@@ -11,6 +12,7 @@ vi.mock("../lib/organisation-form-loaders", async () => {
     ).annotate({ title: "Name" }),
   })
   return {
+    organisationFormRevision: undefined,
     organisationFormLoaders: {
       "/employees/edit": async () => schema,
       "/records/edit": async () => Schema.Struct({}),
@@ -28,8 +30,10 @@ describe("ListItemEditForm", () => {
   let cleanupDom: (() => void) | undefined
   let container: HTMLDivElement
   let root: Root
+  let queryClient: QueryClient
 
   beforeEach(async () => {
+    queryClient = new QueryClient()
     cleanupDom = installDom()
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -39,6 +43,7 @@ describe("ListItemEditForm", () => {
 
   afterEach(async () => {
     await act(async () => root.unmount())
+    queryClient.clear()
     // Radix restores focus in a deferred callback; keep its DOM realm alive.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0))
@@ -59,19 +64,24 @@ describe("ListItemEditForm", () => {
 
     await act(async () => {
       root.render(
-        <ListItemEditForm
-          itemId="employee-1"
-          listName="Employees"
-          listPath="/employees"
-          updateMutationName="updateEmployees"
-          updateInputTypeName="UpdateEmployeesInput"
-          deleteMutationName={null}
-          defaultValues={{ name: "Grace Hopper" }}
-          outputFields={["id", "name"]}
-          onClose={onClose}
-          onSaved={onSaved}
-        />,
+        <QueryClientProvider client={queryClient}>
+          <ListItemEditForm
+            itemId="employee-1"
+            listName="Employees"
+            listPath="/employees"
+            updateMutationName="updateEmployees"
+            updateInputTypeName="UpdateEmployeesInput"
+            deleteMutationName={null}
+            defaultValues={{ name: "Grace Hopper" }}
+            outputFields={["id", "name"]}
+            onClose={onClose}
+            onSaved={onSaved}
+          />
+        </QueryClientProvider>,
       )
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
     })
 
     const input = container.querySelector('input[name="name"]')
@@ -115,18 +125,23 @@ describe("ListItemEditForm", () => {
     )
     await act(async () => {
       root.render(
-        <ListItemEditForm
-          itemId="record-1"
-          listName="Records"
-          listPath="/records"
-          updateMutationName={null}
-          updateInputTypeName={null}
-          deleteMutationName="deleteListItemRecords"
-          defaultValues={null}
-          outputFields={[]}
-          onClose={() => undefined}
-        />,
+        <QueryClientProvider client={queryClient}>
+          <ListItemEditForm
+            itemId="record-1"
+            listName="Records"
+            listPath="/records"
+            updateMutationName={null}
+            updateInputTypeName={null}
+            deleteMutationName="deleteListItemRecords"
+            defaultValues={null}
+            outputFields={[]}
+            onClose={() => undefined}
+          />
+        </QueryClientProvider>,
       )
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
     })
     await act(async () => {
       container.querySelector<HTMLButtonElement>("button")?.click()

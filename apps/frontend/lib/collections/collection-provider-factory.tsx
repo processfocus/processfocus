@@ -749,6 +749,11 @@ export function createCollectionProvider<TDoc extends RxDbDocumentBase>(
         config.name,
         registeredRecreateReplication,
         refreshCredentials,
+        () => {
+          if (persistentState.status === "ready") {
+            persistentState.replicationState.reSync()
+          }
+        },
       )
 
       // Capture generation to detect if cleanup was called during initialization

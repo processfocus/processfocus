@@ -109,7 +109,7 @@ describe("Cache-Control headers", () => {
   it("should include no-store headers on token endpoint success", async () => {
     const { challenge, code } = await issueAuthorizationCode()
 
-    const tokenResponse = await app.request("/oauth/token", {
+    const redeem = () => app.request("/oauth/token", {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
@@ -123,8 +123,9 @@ describe("Cache-Control headers", () => {
       }).toString(),
     })
 
-    expect(tokenResponse.status).toBe(200)
-    expectNoStoreHeaders(tokenResponse)
+    const responses = await Promise.all([redeem(), redeem()])
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 400])
+    expectNoStoreHeaders(responses.find((response) => response.ok)!)
   })
 
   it("should include no-store headers on refresh token success", async () => {

@@ -7,10 +7,6 @@ import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http"
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http"
 import { PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics"
 import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base"
-import type {
-  EmailSender,
-  NotificationDeliveryConfig,
-} from "@processfocus/runtime"
 import { makeServerPluginJobLayer } from "@processfocus/runtime"
 import {
   Context,
@@ -50,7 +46,6 @@ import {
 import {
   EXECUTION_EVENT_QUEUE,
   FLOW_EXECUTION_QUEUE,
-  LoggingEmailSenderLive,
   NOTIFICATION_DELIVERY_QUEUE,
   PROCESS_EVENT_QUEUE,
   SYSTEM_STEP_EXECUTION_QUEUE,
@@ -58,6 +53,7 @@ import {
   executionEventHandler,
   flowExecutionHandler,
   makeNotificationDeliveryConfig,
+  makeNotificationJobLayer,
   notificationDeliveryHandler,
   processEventHandler,
   systemStepExecutionHandler,
@@ -88,11 +84,13 @@ import {
 } from "@pf/sqlite-operations"
 import { TodoSummaryComputationLive } from "@pf/todo-summary"
 import { warnIgnoredCronDeclarations } from "../cron-warnings"
+import { loadPublishedOrganisation } from "../published-organisation"
 import { LocalFileResolutionHostLive } from "../services/docker-file-resolver"
 import { makeLocalExecutorHostLayer } from "../services/docker-step-runtime"
 import { HttpExecutionFromJobPublisherLive } from "../services/http-execution-from-job-publisher"
 import { HttpProcessFromJobPublisherLive } from "../services/http-process-from-job-publisher"
 import { HttpTodoFromJobPublisherLive } from "../services/http-todo-from-job-publisher"
+import { workerCommittedTables } from "../services/list-refresh-events"
 import {
   LocalDocumentStoreConfig,
   LocalDocumentStoreServiceLive,
@@ -445,15 +443,6 @@ const WorkerLive = Layer.effectDiscard(
   }),
 )
 
-/**
- * Build the full application layer with FileSystem provided.
- * Uses Dev variant which provides empty org on load failure (for bun --watch).
- */
-const buildOrgProviderLayer = (orgPath: string) =>
-  OrganisationProviderFromPathDev(orgPath).pipe(
-    Layer.provide(NodeFileSystem.layer),
-  )
-
 const main = Effect.gen(function* () {
   const cliConfig = yield* CliConfig
 
@@ -461,11 +450,16 @@ const main = Effect.gen(function* () {
     process.env["FRONTEND_BASE_URL"] = getEffectiveFrontendBaseUrl()
   }
 
-  const OrgProviderLayer = cliConfig.check
-    ? OrganisationProviderFromPath(cliConfig.org).pipe(
-        Layer.provide(NodeFileSystem.layer),
-      )
-    : buildOrgProviderLayer(cliConfig.org)
+  const published =
+    process.env["PF_LOCAL_GRAPHQL_IMPORT"] === "1"
+      ? yield* loadPublishedOrganisation(cliConfig.org)
+      : undefined
+  const OrgProviderLayer = (
+    published?.provider ??
+    (cliConfig.check
+      ? OrganisationProviderFromPath(cliConfig.org)
+      : OrganisationProviderFromPathDev(cliConfig.org))
+  ).pipe(Layer.provide(NodeFileSystem.layer))
 
   const CedarPoliciesLayer = OrgCedarPoliciesProvider.pipe(
     Layer.provide(OrgProviderLayer),
@@ -498,14 +492,7 @@ const main = Effect.gen(function* () {
     orgProvider.orgPath,
   )
 
-  type AppServices = Layer.Success<typeof AppLayer>
-  const customJobLayer = orgProvider.customJobLayer as
-    | Layer.Layer<
-        EmailSender | NotificationDeliveryConfig,
-        unknown,
-        AppServices
-      >
-    | undefined
+  const { customJobLayer, notificationEmailLayer } = orgProvider
   const serverPluginJobLayer = Layer.provide(
     makeServerPluginJobLayer(orgProvider.serverPlugins ?? []),
     AppLayer,
@@ -518,13 +505,12 @@ const main = Effect.gen(function* () {
     yield* Effect.log("✉️ Loaded custom job layer from organisation")
   }
 
-  const notificationServicesLayer: Layer.Layer<
-    EmailSender | NotificationDeliveryConfig,
-    unknown,
-    never
-  > = customJobLayer
-    ? Layer.provide(customJobLayer, Layer.merge(AppLayer, serverPluginJobLayer))
-    : Layer.merge(LoggingEmailSenderLive, DefaultNotificationDeliveryConfigLive)
+  const notificationServicesLayer = makeNotificationJobLayer({
+    dependencies: Layer.merge(AppLayer, serverPluginJobLayer),
+    defaultConfig: DefaultNotificationDeliveryConfigLive,
+    customJobLayer,
+    notificationEmailLayer,
+  })
 
   const AppLayerWithNotificationServices = Layer.mergeAll(
     AppLayer,
@@ -562,9 +548,17 @@ const main = Effect.gen(function* () {
         never
       >)
     : undefined
-  const AppLayerWithCustom = customDbLayerWithDeps
-    ? Layer.merge(AppLayerWithNotificationServices, customDbLayerWithDeps)
-    : AppLayerWithNotificationServices
+  const AppLayerWithCustom = (
+    customDbLayerWithDeps
+      ? Layer.merge(AppLayerWithNotificationServices, customDbLayerWithDeps)
+      : AppLayerWithNotificationServices
+  ).pipe(
+    Layer.provideMerge(
+      workerCommittedTables(orgProvider.organisation).pipe(
+        Layer.provide(FetchHttpClient.layer),
+      ),
+    ),
+  )
 
   if (cliConfig.check) {
     // Validate the actual job dependencies, but never start queue consumers.

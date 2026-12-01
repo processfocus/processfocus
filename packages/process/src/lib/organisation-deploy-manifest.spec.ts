@@ -6,6 +6,8 @@ import { NodeStep } from "./node_step"
 import { OrgUnit } from "./org-unit"
 import { Organisation } from "./organisation"
 import {
+  AWS_RUNTIME_EXTENSION,
+  EXECUTOR_DESCRIPTORS_EXTENSION,
   ORGANISATION_DEPLOY_MANIFEST_VERSION,
   buildOrganisationDeployManifest,
   executorDescriptorsExtension,
@@ -16,6 +18,37 @@ import { Role } from "./role"
 import { describe, expect, it } from "bun:test"
 
 describe("organisation deploy manifest cron entries", () => {
+  it.each([[], ["candidate-function"]])(
+    "strips obsolete IAM metadata and preserves executors and function names (%j)",
+    (...awsFunctionNames) => {
+      const executor = {
+        id: "organisation/task",
+        extensions: { "provider/task": { capability: "trusted-target" } },
+      }
+      const manifest = parseOrganisationDeployManifest({
+        version: ORGANISATION_DEPLOY_MANIFEST_VERSION,
+        orgBundleSha256: "a".repeat(64),
+        organisationTimeZone: "UTC",
+        hasLongDurationSteps: false,
+        dockerSteps: [],
+        documentStores: [],
+        awsRuntime: { jobWorkerLambdaRolePolicyStatements: [] },
+        extensions: {
+          [AWS_RUNTIME_EXTENSION]: { awsRuntime: "ignored", awsFunctionNames },
+          [EXECUTOR_DESCRIPTORS_EXTENSION]: { "/ops/Execute": executor },
+        },
+      })
+
+      expect(manifest).not.toHaveProperty("awsRuntime")
+      expect(manifest.extensions[AWS_RUNTIME_EXTENSION]).toEqual({
+        awsFunctionNames,
+      })
+      expect(executorDescriptorsExtension(manifest)).toEqual({
+        "/ops/Execute": executor,
+      })
+    },
+  )
+
   it("emits organisation-declared executor descriptors as an opaque extension", () => {
     const org = new Organisation({ name: "Test Org" })
     const unit = new OrgUnit(org, "ops", {

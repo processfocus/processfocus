@@ -19,7 +19,6 @@ import {
   getRefreshTokenCookieOptions,
 } from "@/lib/auth/session"
 import { acceptVerifiedSession } from "@/lib/auth/ssr-session"
-import { isMcpLogin } from "@/lib/mcp/origin"
 
 /** Paths that should not preserve redirect after login */
 const noRedirectPaths = ["/", "/login", "/logout"]
@@ -82,19 +81,11 @@ export const proxy = async (request: NextRequest) => {
     return NextResponse.next()
   }
   const runtimeMode = process.env["PF_RUNTIME_MODE"]
-  // RFC 8414 inserts the well-known path before the issuer path (/mcp).
-  const mcpDiscovery =
+  if (
     (runtimeMode === "local" || runtimeMode === "deployed") &&
     pathname === "/.well-known/oauth-protected-resource/mcp"
-      ? "/mcp/resource"
-      : (runtimeMode === "local" &&
-            pathname === "/.well-known/oauth-authorization-server") ||
-          (runtimeMode === "deployed" &&
-            pathname === "/.well-known/oauth-authorization-server/mcp")
-        ? "/mcp/metadata"
-        : undefined
-  if (mcpDiscovery)
-    return NextResponse.rewrite(new URL(mcpDiscovery, request.url))
+  )
+    return NextResponse.rewrite(new URL("/mcp/resource", request.url))
 
   // Resolve cookie names first. Public routes should not require auth-client
   // initialization unless we actually need to verify or refresh a session.
@@ -108,7 +99,7 @@ export const proxy = async (request: NextRequest) => {
   // Allow public paths
   if (isPublicPath(pathname)) {
     // Redirect already-authenticated users away from /login
-    if (pathname === "/login" && !isMcpLogin(request)) {
+    if (pathname === "/login") {
       const accessToken = request.cookies.get(AT)?.value
       const refreshToken = request.cookies.get(RT)?.value
 

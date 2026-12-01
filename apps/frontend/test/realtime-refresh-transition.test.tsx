@@ -194,6 +194,19 @@ test("refresh tears down old addressing before re-entering server auth, includin
   const root = createRoot(container)
   let response: unknown = { success: true }
   Reflect.set(globalThis, "fetch", async () => Response.json(response))
+  const expectTransitions = async (...expected: string[]) => {
+    // The refresh can await Web Crypto before renewing credentials or navigating.
+    for (
+      let attempt = 0;
+      transitions.length < expected.length && attempt < 100;
+      attempt++
+    ) {
+      await act(async () => {
+        await Bun.sleep(10)
+      })
+    }
+    expect(transitions).toEqual(expected)
+  }
   try {
     for (const success of [true, false]) {
       response = { success }
@@ -215,13 +228,12 @@ test("refresh tears down old addressing before re-entering server auth, includin
       })
       await act(async () => {
         document.dispatchEvent(new dom.window.Event("visibilitychange"))
-        await new Promise((resolve) => setTimeout(resolve, 10))
       })
-      expect(transitions).toEqual([
+      await expectTransitions(
         "disconnect",
         "invalid",
         success ? "reload" : "login",
-      ])
+      )
     }
     const expiresAt = Math.floor(Date.now() / 1000) + 3600
     registerReplication(
@@ -254,9 +266,8 @@ test("refresh tears down old addressing before re-entering server auth, includin
     input.value = "unsaved edits"
     await act(async () => {
       document.dispatchEvent(new dom.window.Event("visibilitychange"))
-      await new Promise((resolve) => setTimeout(resolve, 10))
     })
-    expect(transitions).toEqual([`refresh:${expiresAt}`])
+    await expectTransitions(`refresh:${expiresAt}`)
     expect(container.querySelector("input")).toBe(input)
     expect(input.value).toBe("unsaved edits")
     expect(container.querySelector("span")?.textContent).toBe(String(expiresAt))
@@ -267,9 +278,8 @@ test("refresh tears down old addressing before re-entering server auth, includin
           <Form />
         </AuthProvider>,
       )
-      await new Promise((resolve) => setTimeout(resolve, 10))
     })
-    expect(transitions).toEqual([`refresh:${expiresAt + 60}`])
+    await expectTransitions(`refresh:${expiresAt + 60}`)
     expect(container.querySelector("input")).toBe(input)
     expect(input.value).toBe("unsaved edits")
     await act(async () => {
@@ -328,9 +338,8 @@ test("refresh tears down old addressing before re-entering server auth, includin
     })
     await act(async () => {
       document.dispatchEvent(new dom.window.Event("visibilitychange"))
-      await new Promise((resolve) => setTimeout(resolve, 10))
     })
-    expect(transitions).toEqual(["disconnect", "reload"])
+    await expectTransitions("disconnect", "reload")
     expect(container.querySelector("input")).toBeNull()
     await act(async () => {
       root.render(

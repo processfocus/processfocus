@@ -1,3 +1,4 @@
+import { defineRelations } from "drizzle-orm"
 import type { SqliteRemoteDatabase } from "drizzle-orm/sqlite-proxy"
 import { Context, Layer } from "effect"
 import * as systemSchema from "@pf/drizzle-sqlite"
@@ -7,8 +8,10 @@ import * as customSchema from "./schema"
 /**
  * Combined schema merging system tables with demo-specific custom tables.
  */
-const combinedSchema = { ...systemSchema, ...customSchema }
-type CombinedSchema = typeof combinedSchema
+const relations = {
+  ...defineRelations({ ...systemSchema, ...customSchema }),
+  ...systemSchema.schemaRelations,
+}
 
 /**
  * Tag for typed Drizzle ORM database service with combined schema.
@@ -27,7 +30,7 @@ type CombinedSchema = typeof combinedSchema
  */
 export class TypedDemoDrizzle extends Context.Service<
   TypedDemoDrizzle,
-  SqliteRemoteDatabase<CombinedSchema>
+  SqliteRemoteDatabase<unknown, typeof relations>
 >()("@pf/demo/TypedDemoDrizzle") {}
 
 /**
@@ -38,5 +41,5 @@ export class TypedDemoDrizzle extends Context.Service<
  */
 export const TypedDemoDrizzleLayer = Layer.effect(
   TypedDemoDrizzle,
-  makeSqliteDrizzle<CombinedSchema>({ schema: combinedSchema }),
+  makeSqliteDrizzle({ relations }),
 )

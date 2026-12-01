@@ -1,5 +1,6 @@
 import * as path from "node:path"
 import {
+  type NotificationEmailLayer,
   RUNTIME_ARTIFACT_FORMAT,
   RUNTIME_ARTIFACT_VERSION,
   Runtime,
@@ -65,9 +66,11 @@ export interface OrganisationProviderService {
   readonly customGraphqlSchema?: CustomGraphqlSchemaDefinition
   /**
    * Optional custom job-worker layer exported by the organisation.
-   * Use this for org-specific runtime services such as email senders.
+   * Use this for org-specific job services.
    */
   readonly customJobLayer?: CustomJobLayer
+  /** Notification email services shared by GraphQL and the job worker. */
+  readonly notificationEmailLayer?: NotificationEmailLayer
   /** Versioned server plugin registrations exported by the organisation. */
   readonly serverPlugins?: readonly ServerPluginRegistration[]
 }
@@ -87,8 +90,7 @@ export class OrganisationProvider extends Context.Service<
  * 1. If `${orgPath}/org.js` exists → import bundled org
  * 2. Otherwise → import `${orgPath}/src/index.ts` (source)
  *
- * Also captures `CustomDbLayer`, `CustomGraphqlSchema`, and `CustomJobLayer`
- * if exported by the module.
+ * Also captures the optional runtime exports.
  */
 const loadOrganisationFromPathMechanics = (
   orgPath: string,
@@ -99,6 +101,7 @@ const loadOrganisationFromPathMechanics = (
     customDbLayer?: CustomDbLayer
     customGraphqlSchema?: CustomGraphqlSchemaDefinition
     customJobLayer?: CustomJobLayer
+    notificationEmailLayer?: NotificationEmailLayer
     serverPlugins: readonly ServerPluginRegistration[]
   },
   OrganisationLoadError | PlatformError,
@@ -156,6 +159,43 @@ const loadOrganisationFromPathMechanics = (
       ),
     )
 
+    const org = artifact.organisation as Organisation
+    const emailExport: unknown = module.NotificationEmailLayer
+    const hasEmailExport = "NotificationEmailLayer" in module
+    const legacyEmailLayer = org.notificationEmailLayer
+    if (hasEmailExport && legacyEmailLayer !== undefined) {
+      return yield* new OrganisationLoadError({
+        message:
+          "Both NotificationEmailLayer and the deprecated Organisation.notificationEmailLayer are set. Remove the Organisation property.",
+        orgPath,
+      })
+    }
+    if (hasEmailExport && !Layer.isLayer(emailExport)) {
+      return yield* new OrganisationLoadError({
+        message: "The NotificationEmailLayer export must be an Effect Layer.",
+        orgPath,
+      })
+    }
+    // The Layer brand can be checked across bundles; its service types are the export contract.
+    let notificationEmailLayer = emailExport as
+      | NotificationEmailLayer
+      | undefined
+    if (legacyEmailLayer !== undefined) {
+      notificationEmailLayer = yield* Effect.try({
+        try: () => legacyEmailLayer.call(org),
+        catch: (cause) =>
+          new OrganisationLoadError({
+            message:
+              "Failed to read the deprecated Organisation.notificationEmailLayer.",
+            orgPath,
+            cause,
+          }),
+      })
+      yield* Effect.logWarning(
+        "Organisation.notificationEmailLayer is deprecated. Export a plain NotificationEmailLayer from the project module instead.",
+      )
+    }
+
     // Capture optional runtime exports by name from the org module
     const customDbLayer = module.CustomDbLayer as CustomDbLayer | undefined
     const customGraphqlSchema = module.CustomGraphqlSchema as
@@ -176,11 +216,12 @@ const loadOrganisationFromPathMechanics = (
     )
 
     return {
-      org: artifact.organisation as Organisation,
+      org,
       resolvedPath: absoluteOrgPath,
       ...(customDbLayer ? { customDbLayer } : {}),
       ...(customGraphqlSchema ? { customGraphqlSchema } : {}),
       ...(customJobLayer ? { customJobLayer } : {}),
+      ...(notificationEmailLayer ? { notificationEmailLayer } : {}),
       serverPlugins,
     }
   })
@@ -197,6 +238,7 @@ interface MakeServiceOptions {
   readonly customDbLayer?: CustomDbLayer | undefined
   readonly customGraphqlSchema?: CustomGraphqlSchemaDefinition | undefined
   readonly customJobLayer?: CustomJobLayer | undefined
+  readonly notificationEmailLayer?: NotificationEmailLayer | undefined
   readonly serverPlugins?: readonly ServerPluginRegistration[] | undefined
 }
 
@@ -206,6 +248,7 @@ const makeService = ({
   customDbLayer,
   customGraphqlSchema,
   customJobLayer,
+  notificationEmailLayer,
   serverPlugins = [],
 }: MakeServiceOptions): Effect.Effect<
   OrganisationProviderService,
@@ -228,6 +271,7 @@ const makeService = ({
       ...(customDbLayer ? { customDbLayer } : {}),
       ...(customGraphqlSchema ? { customGraphqlSchema } : {}),
       ...(customJobLayer ? { customJobLayer } : {}),
+      ...(notificationEmailLayer ? { notificationEmailLayer } : {}),
       serverPlugins,
     }
   })
@@ -246,6 +290,7 @@ const makeServiceSync = ({
   schemaPath,
   customGraphqlSchema,
   customJobLayer,
+  notificationEmailLayer,
   serverPlugins = [],
 }: MakeServiceSyncOptions): OrganisationProviderService => {
   // For test usage, default to dist schema path or use provided path
@@ -258,6 +303,7 @@ const makeServiceSync = ({
     schemaPath: resolvedSchemaPath,
     ...(customGraphqlSchema ? { customGraphqlSchema } : {}),
     ...(customJobLayer ? { customJobLayer } : {}),
+    ...(notificationEmailLayer ? { notificationEmailLayer } : {}),
     serverPlugins,
   }
 }
@@ -290,6 +336,14 @@ const logLoadedOrganisation = ({
       )
     }
   })
+
+const makeLoadedService = ({
+  resolvedPath,
+  ...loaded
+}: Effect.Success<ReturnType<typeof loadOrganisationFromPath>>) =>
+  logLoadedOrganisation({ ...loaded, name: loaded.org.name }).pipe(
+    Effect.andThen(makeService({ ...loaded, orgPath: resolvedPath })),
+  )
 
 /**
  * Layer that loads organisation from `PF_ORG` environment variable.
@@ -339,30 +393,9 @@ export const OrganisationProviderFromEnv: Layer.Layer<
 
     yield* Effect.log(`Loading organisation from: ${orgPath}`)
 
-    const {
-      org,
-      resolvedPath,
-      customDbLayer,
-      customGraphqlSchema,
-      customJobLayer,
-      serverPlugins,
-    } = yield* loadOrganisationFromPath(orgPath)
-
-    yield* logLoadedOrganisation({
-      name: org.name,
-      customDbLayer,
-      customJobLayer,
-      serverPlugins,
-    })
-
-    return yield* makeService({
-      org,
-      orgPath: resolvedPath,
-      customDbLayer,
-      customGraphqlSchema,
-      customJobLayer,
-      serverPlugins,
-    })
+    return yield* loadOrganisationFromPath(orgPath).pipe(
+      Effect.flatMap(makeLoadedService),
+    )
   }),
 )
 
@@ -398,30 +431,9 @@ export const OrganisationProviderFromPath = (
     Effect.gen(function* () {
       yield* Effect.log(`Loading organisation from: ${orgPath}`)
 
-      const {
-        org,
-        resolvedPath,
-        customDbLayer,
-        customGraphqlSchema,
-        customJobLayer,
-        serverPlugins,
-      } = yield* loadOrganisationFromPath(orgPath)
-
-      yield* logLoadedOrganisation({
-        name: org.name,
-        customDbLayer,
-        customJobLayer,
-        serverPlugins,
-      })
-
-      return yield* makeService({
-        org,
-        orgPath: resolvedPath,
-        customDbLayer,
-        customGraphqlSchema,
-        customJobLayer,
-        serverPlugins,
-      })
+      return yield* loadOrganisationFromPath(orgPath).pipe(
+        Effect.flatMap(makeLoadedService),
+      )
     }),
   )
 
@@ -440,6 +452,7 @@ export const OrganisationProviderTest = (
   customGraphqlSchema?: CustomGraphqlSchemaDefinition,
   customJobLayer?: CustomJobLayer,
   serverPlugins: readonly ServerPluginRegistration[] = [],
+  notificationEmailLayer?: NotificationEmailLayer,
 ): Layer.Layer<OrganisationProvider> =>
   Layer.succeed(
     OrganisationProvider,
@@ -449,6 +462,8 @@ export const OrganisationProviderTest = (
       schemaPath,
       customGraphqlSchema,
       customJobLayer,
+      notificationEmailLayer:
+        notificationEmailLayer ?? org.notificationEmailLayer?.(),
       serverPlugins,
     }),
   )
@@ -526,30 +541,7 @@ export const OrganisationProviderFromPathDev = (
               orgPath: absoluteOrgPath,
             })
           }),
-        onSuccess: ({
-          org,
-          resolvedPath,
-          customDbLayer,
-          customGraphqlSchema,
-          customJobLayer,
-          serverPlugins,
-        }) =>
-          Effect.gen(function* () {
-            yield* logLoadedOrganisation({
-              name: org.name,
-              customDbLayer,
-              customJobLayer,
-              serverPlugins,
-            })
-            return yield* makeService({
-              org,
-              orgPath: resolvedPath,
-              customDbLayer,
-              customGraphqlSchema,
-              customJobLayer,
-              serverPlugins,
-            })
-          }),
+        onSuccess: makeLoadedService,
       })
     }),
   )

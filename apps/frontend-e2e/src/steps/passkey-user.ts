@@ -34,6 +34,8 @@ export interface PasskeyUserOptions {
   page?: Page
   /** Let the tested surface sign in itself after provisioning the device. */
   provisionOnly?: boolean
+  /** API journeys verify the signed-in identity at GraphQL instead of opening the profile menu. */
+  verifyAt?: "graphql" | "dashboard"
   /** Retain registered devices even if later readiness or login fails. */
   saveCredentials?: (credentials: readonly VirtualCredential[]) => void
 }
@@ -109,7 +111,39 @@ export async function createPasskeyUser(
       (await context.cookies(origin)).find(
         (cookie) => cookie.name === `access_token${suffix}`,
       )?.value
+    const request = async (
+      token: string,
+      query: string,
+      variables: Record<string, unknown>,
+    ): Promise<unknown> => {
+      // fetch avoids reporter call logs containing Authorization headers.
+      const response = await fetch(options.graphqlEndpoint, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ query, variables }),
+        signal: AbortSignal.timeout(30_000),
+      })
+      return response.json()
+    }
     const ready = async () => {
+      if (options.verifyAt === "graphql") {
+        await page.waitForURL(`${origin}/`, { waitUntil: "commit" })
+        // This is an API client. Stop Dashboard replication before releasing
+        // the fixture's pause on the local job worker; retain the session cookies.
+        await page.goto("about:blank")
+        const token = await accessToken()
+        if (!token) throw new Error("Passkey callback did not issue a session")
+        const identity = await request(
+          token,
+          "{ currentProviderUser { email } }",
+          {},
+        )
+        expect(identity).toEqual({ data: { currentProviderUser: { email } } })
+        return
+      }
       // This client-only control is the existing delegated journey's hydration
       // milestone; the profile button alone can still be inert server HTML.
       await expect(
@@ -129,6 +163,13 @@ export async function createPasskeyUser(
       await expect(identity).not.toBeVisible()
     }
     const logout = async () => {
+      if (options.verifyAt === "graphql") {
+        await page.goto("/api/auth/logout")
+        await expect(page).toHaveURL(/\/login(?:\?|$)/)
+        if (await accessToken())
+          throw new Error("Logout retained the access cookie")
+        return
+      }
       await page.getByTestId("header-profile-button").click()
       const [request] = await Promise.all([
         page.waitForRequest(
@@ -187,23 +228,6 @@ export async function createPasskeyUser(
         // Already on the real login page from the policy check above.
         await signIn()
       }
-    }
-    const request = async (
-      token: string,
-      query: string,
-      variables: Record<string, unknown>,
-    ): Promise<unknown> => {
-      // fetch avoids reporter call logs containing Authorization headers.
-      const response = await fetch(options.graphqlEndpoint, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ query, variables }),
-        signal: AbortSignal.timeout(30_000),
-      })
-      return response.json()
     }
     const authenticated = (body: unknown) =>
       typeof body === "object" &&

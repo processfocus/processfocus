@@ -27,6 +27,7 @@ import {
 } from "@pf/business-metrics"
 import {
   getTransactionMode,
+  immediateTransactionRequested,
   isSqlLockError,
   withConcurrentTransaction,
   withImmediateTransaction,
@@ -1749,11 +1750,14 @@ export const completeStep = <
       })
 
     let completeStepAttempt = 0
-    const completionTransaction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-      withConcurrentTransaction(
+    let retryInImmediateMode = false
+    const completionTransaction = <A, E, R>(effect: Effect.Effect<A, E, R>) => {
+      let startedConcurrent = false
+      const transaction = withConcurrentTransaction(
         sqlClient,
         Effect.gen(function* () {
           const txMode = yield* getTransactionMode
+          startedConcurrent = txMode === "concurrent"
           yield* Effect.logInfo("Completing step transaction").pipe(
             Effect.annotateLogs({
               todoId,
@@ -1765,6 +1769,22 @@ export const completeStep = <
           return yield* effect
         }),
       )
+      if (retryInImmediateMode) {
+        // Keep the concurrent wrapper's commit-error handling while reserving the writer at BEGIN.
+        return transaction.pipe(
+          Effect.provideService(immediateTransactionRequested, true),
+        )
+      }
+      return transaction.pipe(
+        Effect.tapError((error) =>
+          Effect.sync(() => {
+            if (startedConcurrent && isSqlLockError(error)) {
+              retryInImmediateMode = true
+            }
+          }),
+        ),
+      )
+    }
 
     const attempt = Effect.gen(function* () {
       completeStepAttempt += 1

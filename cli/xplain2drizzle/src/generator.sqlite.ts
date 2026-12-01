@@ -853,7 +853,7 @@ export const generateDrizzleSchema = (
       lines.push('import { sql } from "drizzle-orm"')
     }
     if (needsRelations) {
-      lines.push('import { relations } from "drizzle-orm/_relations"')
+      lines.push('import { defineRelations } from "drizzle-orm"')
     }
 
     // Separate type imports from value imports

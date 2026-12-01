@@ -1,4 +1,6 @@
-import { Context, Data, type Effect } from "effect"
+import { Context, Data, type Effect, type Layer } from "effect"
+import type { HttpClient } from "effect/http"
+import type { DocumentStoreService } from "./document-store.js"
 
 export interface StoredEmailAttachment {
   readonly filename: string
@@ -66,3 +68,10 @@ export class NotificationDeliveryConfig extends Context.Service<
     readonly getEnvironment: () => string | undefined
   }
 >()("@pf/job-handler/NotificationDeliveryConfig") {}
+
+/** Project runtime export shared by the job worker and GraphQL. */
+export type NotificationEmailLayer = Layer.Layer<
+  EmailSender | NotificationDeliveryConfig,
+  unknown,
+  DocumentStoreService | HttpClient.HttpClient
+>

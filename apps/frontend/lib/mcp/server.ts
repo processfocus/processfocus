@@ -36,24 +36,29 @@ export const handleMcp = async (
     { name: "process-focus", version: "1.0.0" },
     { capabilities: { tools: {} } },
   )
+  const available = access.canAct ? tools : readTools
+  const processes = access.canAct
+    ? processTools
+    : processTools.filter((tool) => tool.annotations?.readOnlyHint)
   server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: [
-      ...(access.canAct ? tools : readTools).map((tool) => tool.metadata),
-      ...processTools,
-    ],
+    tools: [...available.map((tool) => tool.metadata), ...processes],
   }))
   server.setRequestHandler(CallToolRequestSchema, ({ params }) => {
-    const tool = tools.find((tool) => tool.metadata.name === params.name)
+    const tool = available.find((tool) => tool.metadata.name === params.name)
     const input = params.arguments ?? {}
     const client = createServerGraphqlClient(access.accessToken)
-    if (!tool)
+    if (!tool && processes.some((tool) => tool.name === params.name))
       return Effect.runPromise(
         callProcessTool({ client, access, origin, name: params.name, input }),
       )
+    if (!tool)
+      return {
+        isError: true,
+        content: [{ type: "text", text: "Unknown tool." }],
+      }
     return tool.call(
       {
         client,
-        canAct: access.canAct,
         origin,
       },
       input,

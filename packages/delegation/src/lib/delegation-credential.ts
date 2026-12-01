@@ -1,13 +1,34 @@
 import { createHash } from "node:crypto"
 import { Context, Data, DateTime, Effect, Layer, Option } from "effect"
 import { SqlClient } from "effect/sql"
+import type { SqlError } from "effect/sql/SqlError"
 import type { ProviderUserSession } from "@pf/auth-session"
+import { withImmediateTransaction } from "@pf/db-info"
 import { DelegationDatabase } from "./delegation-database.js"
+import type {
+  DelegationQueryError,
+  DelegationWriteError,
+} from "./delegation-errors.js"
 import { DelegationIdentityFacts } from "./delegation-identity-facts.js"
 
 export class InvalidDelegationSession extends Data.TaggedError(
   "InvalidDelegationSession",
-)<Record<never, never>> {}
+)<{ readonly unavailable?: boolean }> {
+  constructor(options: { readonly unavailable?: boolean } = {}) {
+    super(options)
+  }
+}
+
+const credentialError = (
+  error:
+    | InvalidDelegationSession
+    | DelegationQueryError
+    | DelegationWriteError
+    | SqlError,
+) =>
+  error instanceof InvalidDelegationSession
+    ? error
+    : new InvalidDelegationSession({ unavailable: true })
 
 export type DelegatedSession = ProviderUserSession & {
   readonly delegation: NonNullable<ProviderUserSession["delegation"]>
@@ -27,6 +48,7 @@ export class DelegationCredentialService extends Context.Service<
 >()("@pf/delegation/DelegationCredentialService") {}
 
 export interface DelegationOwnerFacts {
+  readonly viewOnly: boolean
   readonly id: string
   readonly owner: string
   readonly name: string
@@ -86,6 +108,7 @@ export const makeDelegationCredentialChecker =
       yield* acceptOwner(
         {
           id: generation.id,
+          viewOnly: generation.viewOnly,
           owner: owner.value.email,
           name: generation.name,
           roles,
@@ -128,6 +151,7 @@ export const makeDelegationCredentialChecker =
         yield* acceptOwner(
           {
             id: ancestor.id,
+            viewOnly: ancestor.viewOnly,
             owner: ancestorOwner.value.email,
             name: ancestor.name,
             roles: ancestorRoles,
@@ -155,9 +179,10 @@ export const makeDelegationCredentialChecker =
           generationId: generation.generationId,
           name: generation.name,
           expiresAt,
+          viewOnly: generation.viewOnly,
         },
       }
-    }).pipe(Effect.mapError(() => new InvalidDelegationSession()))
+    }).pipe(Effect.mapError(credentialError))
 
 /** Shared exchange transaction and audit semantics, independent of policy. */
 export const makeDelegationExchange = (
@@ -170,46 +195,47 @@ export const makeDelegationExchange = (
     return DelegationCredentialService.of({
       check,
       exchange: (secret) =>
-        sql
-          .withTransaction(
-            Effect.gen(function* () {
-              if (!/^pfds_[A-Za-z0-9_-]{43}$/.test(secret))
-                return yield* new InvalidDelegationSession()
-              const verifier = createHash("sha256")
-                .update(secret)
-                .digest("base64url")
-              const found = yield* db.findGeneration({ verifier })
-              if (Option.isNone(found))
-                return yield* new InvalidDelegationSession()
-              const generation = found.value
-              const owner = yield* authDb.findProviderUserByUserId(
-                generation.userId,
-              )
-              if (Option.isNone(owner))
-                return yield* new InvalidDelegationSession()
-              const session = yield* check({
-                userId: generation.userId,
-                email: owner.value.email,
-                orgUnitId: owner.value.orgUnitId,
-                orgUnitPath: owner.value.orgUnitPath,
-                roles: [],
-                delegation: {
-                  id: generation.id,
-                  generationId: generation.generationId,
-                  name: generation.name,
-                  expiresAt: DateTime.toEpochMillis(generation.expiresAt),
-                },
-              })
-              yield* db.recordLogin({
-                delegationId: generation.id,
+        // Exchange always records use and login. Take the writer before
+        // validation reads so a concurrent commit cannot stale the snapshot.
+        withImmediateTransaction(
+          sql,
+          Effect.gen(function* () {
+            if (!/^pfds_[A-Za-z0-9_-]{43}$/.test(secret))
+              return yield* new InvalidDelegationSession()
+            const verifier = createHash("sha256")
+              .update(secret)
+              .digest("base64url")
+            const found = yield* db.findGeneration({ verifier })
+            if (Option.isNone(found))
+              return yield* new InvalidDelegationSession()
+            const generation = found.value
+            const owner = yield* authDb.findProviderUserByUserId(
+              generation.userId,
+            )
+            if (Option.isNone(owner))
+              return yield* new InvalidDelegationSession()
+            const session = yield* check({
+              userId: generation.userId,
+              email: owner.value.email,
+              orgUnitId: owner.value.orgUnitId,
+              orgUnitPath: owner.value.orgUnitPath,
+              roles: [],
+              delegation: {
+                id: generation.id,
                 generationId: generation.generationId,
-                ownerId: generation.ownerId,
-                loggedInAt: yield* DateTime.now,
-              })
-              return session
-            }),
-          )
-          .pipe(Effect.mapError(() => new InvalidDelegationSession())),
+                name: generation.name,
+                expiresAt: DateTime.toEpochMillis(generation.expiresAt),
+              },
+            })
+            yield* db.recordLogin({
+              delegationId: generation.id,
+              generationId: generation.generationId,
+              ownerId: generation.ownerId,
+              loggedInAt: yield* DateTime.now,
+            })
+            return session
+          }),
+        ).pipe(Effect.mapError(credentialError)),
     })
   })
 

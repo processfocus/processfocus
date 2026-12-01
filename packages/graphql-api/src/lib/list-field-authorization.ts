@@ -1,5 +1,11 @@
 import { Effect } from "effect"
-import type { NonEmptyReadonlyArray } from "@pf/auth-policy"
+import {
+  AuthorizationService,
+  GraphQLField,
+  ListRef,
+  type NonEmptyReadonlyArray,
+  type UserPrincipal,
+} from "@pf/auth-policy"
 import { normalizePath } from "@pf/process"
 import { canModifyField } from "./authorization"
 import type { UserContext } from "./types"
@@ -21,6 +27,29 @@ export const rolePathsForList = (
     ...otherRoles.map((role) => normalizePath(role.node.path)),
   ]
 }
+
+export const canReadList = (
+  principal: UserPrincipal,
+  path: string,
+  list: {
+    readonly roles: NonEmptyReadonlyArray<ListRolePathSource>
+    readonly queryName: () => string
+  },
+) =>
+  Effect.gen(function* () {
+    const auth = yield* AuthorizationService
+    return (
+      (yield* auth.canAccessList(
+        principal,
+        new ListRef(path, rolePathsForList(list.roles)),
+      )) &&
+      (yield* auth.canAccessField(
+        principal,
+        new GraphQLField(`Query.${list.queryName()}`),
+        "query",
+      ))
+    )
+  }).pipe(Effect.orElseSucceed(() => false))
 
 export const canModifyListFieldForAnyRole = (
   context: UserContext,

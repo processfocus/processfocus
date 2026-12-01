@@ -41,6 +41,7 @@ import {
   generateTokens,
 } from "@pf/openauth"
 import { TypedSqliteDrizzle } from "@pf/service-drizzle-sqlite"
+import { SqliteOpenAuthStorageServiceLive } from "../src/lib/authentication-database.js"
 import { SqliteDelegationDatabaseLive } from "../src/lib/delegation-database.js"
 import { TestLayer, setupTestData } from "./auth-server.fixture.js"
 import { createDelegationTestApp as createAuthenticationServer } from "./delegation-app.fixture"
@@ -227,6 +228,7 @@ const setup = Effect.gen(function* () {
     })
   return {
     server,
+    clientJwt,
     key,
     db,
     store,
@@ -245,6 +247,134 @@ const setup = Effect.gen(function* () {
 })
 
 describe("isolated delegated session HTTP, signed credentials and SQLite", () => {
+  it("caps MCP code exchange and public-client refresh at the live generation deadline", async () => {
+    let time = now
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { server, clientJwt, db, secret, verify } = yield* setup
+        const request = (path: string, body: unknown, bearer?: string) =>
+          server.request(`https://auth.example.com/oauth/${path}`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
+            },
+            body: JSON.stringify(body),
+          })
+        const redirect = "http://localhost:9307/callback"
+        const registration = yield* Effect.promise(() =>
+          request("register", {
+            client_name: "Test app",
+            redirect_uris: [redirect],
+          }),
+        )
+        expect(registration.status).toBe(201)
+        const { client_id } = Schema.decodeUnknownSync(
+          Schema.Struct({ client_id: Schema.String }),
+        )(yield* Effect.promise(() => registration.json()))
+        const resource = "https://app.example.com/mcp"
+        const verifier = "s".repeat(43)
+        const prepare = async () => {
+          const response = await request(
+            "delegation/code",
+            {
+              client_id,
+              resource,
+              redirect_uri: redirect,
+              secret,
+              code_challenge: createHash("sha256")
+                .update(verifier)
+                .digest("base64url"),
+            },
+            clientJwt,
+          )
+          expect(response.status).toBe(200)
+          return Schema.decodeUnknownSync(
+            Schema.Struct({ code: Schema.String }),
+          )(await response.json()).code
+        }
+        const token = (fields: Record<string, string>) =>
+          server.request("https://auth.example.com/oauth/token", {
+            method: "POST",
+            body: new URLSearchParams({ client_id, resource, ...fields }),
+          })
+        const exchange = (code: string) =>
+          token({
+            grant_type: "authorization_code",
+            code,
+            code_verifier: verifier,
+            redirect_uri: redirect,
+          })
+        yield* db
+          .update(schema.secretGeneration)
+          .set({ secretExpiresAt: DateTime.makeUnsafe(now + 20_000) })
+        const code = yield* Effect.promise(prepare)
+        const pending = yield* Effect.promise(prepare)
+        const sql = yield* SqlClient.SqlClient
+        yield* sql.unsafe(
+          "ALTER TABLE pf_secret_generation RENAME TO unavailable_generations",
+        )
+        const outage = yield* Effect.promise(() => exchange(code))
+        expect(outage.status).toBe(503)
+        expect(yield* Effect.promise(() => outage.json())).toMatchObject({
+          error: "temporarily_unavailable",
+        })
+        yield* sql.unsafe(
+          "ALTER TABLE unavailable_generations RENAME TO pf_secret_generation",
+        )
+        const responses = yield* Effect.promise(() =>
+          Promise.all([exchange(code), exchange(code)]),
+        )
+        expect(responses.map((response) => response.status).sort()).toEqual([
+          200, 400,
+        ])
+        const accepted = responses.find((response) => response.ok)!
+        const initial = Tokens(yield* Effect.promise(() => accepted.json()))
+        expect(initial.expires_in).toBe(20)
+        const refresh = () =>
+          token({
+            grant_type: "refresh_token",
+            refresh_token: initial.refresh_token,
+          })
+        time += 10_000
+        const renewed = yield* Effect.promise(refresh)
+        expect(renewed.status).toBe(200)
+        const next = Tokens(yield* Effect.promise(() => renewed.json()))
+        expect((yield* verify(next.access_token, time)).expiresAt).toBe(
+          now + 20_000,
+        )
+        expect(next.refresh_expires_in).toBe(10)
+        time += 10_000
+        expect((yield* Effect.promise(() => exchange(pending))).status).toBe(
+          400,
+        )
+        expect((yield* Effect.promise(refresh)).status).toBe(400)
+        time = now + 2 * 3600_000
+        const registered = yield* Effect.promise(() =>
+          server.request(
+            `https://auth.example.com/oauth/delegation/client?client_id=${client_id}`,
+            {
+              headers: { authorization: `Bearer ${clientJwt}` },
+            },
+          ),
+        )
+        expect(registered.status).toBe(200)
+      }).pipe(
+        Effect.provide(SqliteOpenAuthStorageServiceLive),
+        Effect.provide(credentialOnly),
+        Effect.provideService(
+          Clock.Clock,
+          Object.assign(
+            Object.create(Effect.runSync(Clock.Clock)) as Clock.Clock,
+            {
+              currentTimeMillis: Effect.sync(() => time),
+              currentTimeMillisUnsafe: () => time,
+            },
+          ),
+        ),
+      ),
+    )
+  })
   for (const [deadline, elapsed, lifetime] of [
     [120_000, 118_999, 1],
     [120_000, 119_000, 1],
@@ -675,7 +805,9 @@ describe("isolated delegated session HTTP, signed credentials and SQLite", () =>
                 credentialValid &&
                   !(change === "roles" && scope === "role:%2FTester")
                   ? 200
-                  : 400,
+                  : change === "storage"
+                    ? 503
+                    : 400,
               )
           }
         }).pipe(Effect.provide(isolated)),
@@ -815,13 +947,13 @@ describe("isolated delegated session HTTP, signed credentials and SQLite", () =>
                 ),
               }),
             )(yield* Effect.promise(() => listed.json()))
-            expect(result.canIssue).toBe(true)
+            expect(result.canIssue).toBe(false)
             expect(result.delegations).toHaveLength(2)
             expect(
               result.delegations.every(
                 (record) =>
                   record.allowedActions.revoke &&
-                  record.allowedActions.replace === (record.id !== "dlg-test"),
+                  !record.allowedActions.replace,
               ),
             ).toBe(true)
           } else {
@@ -841,15 +973,13 @@ describe("isolated delegated session HTTP, signed credentials and SQLite", () =>
               },
             ],
           ] as const) {
-            // Explicit issuance/replacement is covered by the management
-            // lifecycle tests; this probe checks implicit deny without grants.
-            if (explicit) continue
             const denied = yield* Effect.promise(() =>
               request(method, token, body),
             )
             expect(denied.status).toBe(403)
             expect(yield* Effect.promise(() => denied.json())).toEqual({
               error: method === "POST" ? "issuance_denied" : "operation_denied",
+              ...(method === "POST" && { reason: "policy_denied" }),
             })
           }
           const revoked = yield* Effect.promise(() =>
@@ -1585,6 +1715,7 @@ describe("isolated delegated session HTTP, signed credentials and SQLite", () =>
           id: "dlg-test",
           generationId: "dsg-test",
           name: "agent",
+          viewOnly: false,
           expiresAt: now + 120_000,
         })
         expect(tokens.refresh_expires_in).toBe(120)

@@ -1,13 +1,30 @@
-/* Custom Starlight theme: indigo accent, all other colors use Starlight defaults */
+@import "./brand-palette.css";
+
+a[href] {
+  text-decoration: none;
+}
+
+.sl-markdown-content p a {
+  font-weight: 650;
+}
+
+a[href]:is(:hover, :focus-visible) {
+  text-decoration: none;
+  background-image: radial-gradient(
+    ellipse at center,
+    color-mix(in srgb, var(--palette-blue) 34%, transparent),
+    transparent 75%
+  );
+}
 
 :root {
-  --sl-color-accent-low: hsl(243, 54%, 20%);
-  --sl-color-accent: hsl(239, 84%, 67%);
-  --sl-color-accent-high: hsl(232, 97%, 85%);
+  --sl-color-accent: var(--palette-blue);
+  --sl-color-accent-high: #dbe9ff;
+  --sl-color-accent-low: #243654;
 }
 
 :root[data-theme="light"] {
-  --sl-color-accent-low: hsl(226, 100%, 94%);
-  --sl-color-accent: hsl(239, 84%, 67%);
-  --sl-color-accent-high: hsl(243, 75%, 37%);
+  --sl-color-accent: #395d8f;
+  --sl-color-accent-high: #243654;
+  --sl-color-accent-low: color-mix(in srgb, var(--palette-blue) 30%, white);
 }

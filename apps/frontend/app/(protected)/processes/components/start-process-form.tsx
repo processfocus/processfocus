@@ -12,13 +12,13 @@ import { submissionSchemaSync } from "@pf/form-submission-schema"
 import { Button } from "@pf/shadcn-components"
 import { getNoSchemaStartActionLabels } from "../lib/start-process-actions"
 import { ProcessSubmitButton } from "./process-submit-button"
+import { BrowserFormDefinition } from "@/components/browser-form-definition"
 import { findProcessDraft, useProcessDraft } from "@/hooks/use-process-draft"
 import type { DraftProcessExecutionDocType } from "@/lib/collections/draft-process-execution"
 import {
   DraftProcessCollectionProvider,
   useDraftProcessCollection,
 } from "@/lib/collections/draft-process-execution-collection-provider"
-import { loadBrowserFormDefinition } from "@/lib/frontend-form-loaders"
 import { useGraphqlClient } from "@/lib/graphql/client-provider"
 
 /**
@@ -335,24 +335,27 @@ function BrowserStartForm({
     validator: StandardSchemaV1,
   ) => React.ReactNode
 }) {
-  const schema = use(loadBrowserFormDefinition(stepPath))
   return (
-    <EffectSchemaForm
-      stepPath={stepPath}
-      requestData={requestData}
-      schema={schema}
-      pluginConfiguration={pluginConfiguration ?? {}}
-      draftId={draftId}
-      defaultValues={defaultValues}
-      onDraftChange={onDraftChange}
-      onSubmit={(values) =>
-        onSubmit(
-          values,
-          Object.keys(submissionSchemaSync(schema).fields).length > 0,
-        )
-      }
-    >
-      {renderActions}
-    </EffectSchemaForm>
+    <BrowserFormDefinition stepPath={stepPath} loading={<FormSkeleton />}>
+      {(schema) => (
+        <EffectSchemaForm
+          stepPath={stepPath}
+          requestData={requestData}
+          schema={schema}
+          pluginConfiguration={pluginConfiguration ?? {}}
+          draftId={draftId}
+          defaultValues={defaultValues}
+          onDraftChange={onDraftChange}
+          onSubmit={(values) =>
+            onSubmit(
+              values,
+              Object.keys(submissionSchemaSync(schema).fields).length > 0,
+            )
+          }
+        >
+          {renderActions}
+        </EffectSchemaForm>
+      )}
+    </BrowserFormDefinition>
   )
 }

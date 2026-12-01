@@ -328,12 +328,6 @@ const defineListWrite = <A>({
   return {
     metadata,
     call: (context, input) => {
-      if (!context.canAct)
-        return Promise.resolve(
-          toolError(
-            "This connection has View work access and cannot change List records.",
-          ),
-        )
       const decoded = Schema.decodeUnknownOption(args, {
         onExcessProperty: "error",
       })(input)

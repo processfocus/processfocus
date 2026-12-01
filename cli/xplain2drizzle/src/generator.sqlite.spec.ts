@@ -32,16 +32,18 @@ describe("generateDrizzleSchema (SQLite)", () => {
     for (const target of ["delegation", "secretGeneration"]) {
       const actor = `actor${target[0]!.toUpperCase()}${target.slice(1)}`
       expect(schema).toContain(
-        `${target}: one(${target}, {\n    relationName: "delegationHistory_${target}",`,
+        `${target}: r.one.${target}({\n      from: r.delegationHistory.${target}Id,`,
       )
       expect(schema).toContain(
-        `${actor}: one(${target}, {\n    relationName: "delegationHistory_${actor}",`,
+        `${actor}: r.one.${target}({\n      from: r.delegationHistory.${actor}Id,`,
       )
       expect(schema).toContain(
-        `delegationHistories: many(delegationHistory, { relationName: "delegationHistory_${target}" }),`,
+        `delegationHistories: r.many.delegationHistory({ from: r.${target}.id, to: r.delegationHistory.${target}Id }),`,
       )
     }
-    expect(schema).toContain("secretGenerations: many(secretGeneration),")
+    expect(schema).toContain(
+      "secretGenerations: r.many.secretGeneration({ from: r.delegation.id, to: r.secretGeneration.delegationId }),",
+    )
   })
 
   it("should generate schema with basic types", async () => {
@@ -417,23 +419,18 @@ describe("generateDrizzleSchema (SQLite)", () => {
 
     const schema = await parseAndGenerate(source)
 
-    expect(schema).toContain(
-      'import { relations } from "drizzle-orm/_relations"',
-    )
+    expect(schema).toContain('import { defineRelations } from "drizzle-orm"')
 
     // Customer should have "many" relation to invoice
+    expect(schema).toContain("export const schemaRelations = defineRelations({")
     expect(schema).toContain(
-      "export const customerRelations = relations(customer, ({ many }) => ({",
+      "invoices: r.many.invoice({ from: r.customer.id, to: r.invoice.customerId }),",
     )
-    expect(schema).toContain("invoices: many(invoice),")
 
     // Invoice should have "one" relation to customer
-    expect(schema).toContain(
-      "export const invoiceRelations = relations(invoice, ({ one }) => ({",
-    )
-    expect(schema).toContain("customer: one(customer, {")
-    expect(schema).toContain("fields: [invoice.customerId],")
-    expect(schema).toContain("references: [customer.id],")
+    expect(schema).toContain("customer: r.one.customer({")
+    expect(schema).toContain("from: r.invoice.customerId,")
+    expect(schema).toContain("to: r.customer.id,")
   })
 
   it("should generate relations for complex relationships", async () => {
@@ -449,29 +446,23 @@ describe("generateDrizzleSchema (SQLite)", () => {
 
     // Customer should have many invoices
     expect(schema).toContain(
-      "export const customerRelations = relations(customer, ({ many }) => ({",
+      "invoices: r.many.invoice({ from: r.customer.id, to: r.invoice.customerId }),",
     )
-    expect(schema).toContain("invoices: many(invoice),")
 
     // Product should have many invoice lines
     expect(schema).toContain(
-      "export const productRelations = relations(product, ({ many }) => ({",
+      "invoiceLines: r.many.invoiceLine({ from: r.product.id, to: r.invoiceLine.productId }),",
     )
-    expect(schema).toContain("invoiceLines: many(invoiceLine),")
 
     // Invoice should have one customer and many invoice lines
     expect(schema).toContain(
-      "export const invoiceRelations = relations(invoice, ({ one, many }) => ({",
+      "invoiceLines: r.many.invoiceLine({ from: r.invoice.id, to: r.invoiceLine.invoiceId }),",
     )
-    expect(schema).toContain("customer: one(customer, {")
-    expect(schema).toContain("invoiceLines: many(invoiceLine),")
+    expect(schema).toContain("customer: r.one.customer({")
 
     // Invoice line should have one invoice and one product
-    expect(schema).toContain(
-      "export const invoiceLineRelations = relations(invoiceLine, ({ one }) => ({",
-    )
-    expect(schema).toContain("invoice: one(invoice, {")
-    expect(schema).toContain("product: one(product, {")
+    expect(schema).toContain("invoice: r.one.invoice({")
+    expect(schema).toContain("product: r.one.product({")
   })
 
   it("should not generate relations for tables without foreign keys", async () => {
@@ -507,14 +498,13 @@ describe("generateDrizzleSchema (SQLite)", () => {
 
     // Should have "one" relation for parent
     expect(schema).toContain(
-      "export const orgUnitRelations = relations(orgUnit, ({ one, many }) => ({",
+      "parentOrgUnit: r.one.orgUnit({\n      from: r.orgUnit.parentOrgUnitId,\n      to: r.orgUnit.id,",
     )
-    expect(schema).toContain("parentOrgUnit: one(orgUnit, {")
-    expect(schema).toContain("fields: [orgUnit.parentOrgUnitId],")
-    expect(schema).toContain("references: [orgUnit.id],")
 
     // Should have "many" relation for children
-    expect(schema).toContain("children: many(orgUnit),")
+    expect(schema).toContain(
+      "children: r.many.orgUnit({ from: r.orgUnit.id, to: r.orgUnit.parentOrgUnitId }),",
+    )
   })
 
   it("should generate views for nil function extends", async () => {
@@ -710,19 +700,13 @@ describe("generateDrizzleSchema (SQLite)", () => {
 
     // Building should have "one" relation to house (not "many")
     expect(schema).toContain(
-      "export const buildingRelations = relations(building, ({ one }) => ({",
+      "house: r.one.house({ from: r.building.id, to: r.house.buildingId }),",
     )
-    expect(schema).toContain("house: one(house, {")
-    expect(schema).toContain("fields: [building.id],")
-    expect(schema).toContain("references: [house.buildingId],")
 
     // House should have "one" relation to building
     expect(schema).toContain(
-      "export const houseRelations = relations(house, ({ one }) => ({",
+      "building: r.one.building({\n      from: r.house.buildingId,\n      to: r.building.id,",
     )
-    expect(schema).toContain("building: one(building, {")
-    expect(schema).toContain("fields: [house.buildingId],")
-    expect(schema).toContain("references: [building.id],")
   })
 
   it("should handle multiple specializations of the same type", async () => {
@@ -738,10 +722,11 @@ describe("generateDrizzleSchema (SQLite)", () => {
 
     // Building should have two "one" relations (house and office)
     expect(schema).toContain(
-      "export const buildingRelations = relations(building, ({ one }) => ({",
+      "house: r.one.house({ from: r.building.id, to: r.house.buildingId }),",
     )
-    expect(schema).toContain("house: one(house, {")
-    expect(schema).toContain("office: one(office, {")
+    expect(schema).toContain(
+      "office: r.one.office({ from: r.building.id, to: r.office.buildingId }),",
+    )
 
     // Both should have unique indexes
     expect(schema).toContain(
@@ -763,26 +748,22 @@ describe("generateDrizzleSchema (SQLite)", () => {
     const schema = await parseAndGenerate(source)
 
     // House should have "one" relation to building (regular FK)
-    expect(schema).toContain("building: one(building, {")
-    expect(schema).toContain("fields: [house.buildingId],")
+    expect(schema).toContain("building: r.one.building({")
+    expect(schema).toContain("from: r.house.buildingId,")
 
     // House should have "one" relation to tenant (specialization)
-    expect(schema).toContain("tenant: one(tenant, {")
-    expect(schema).toContain("fields: [house.tenantId],")
+    expect(schema).toContain("tenant: r.one.tenant({")
+    expect(schema).toContain("from: r.house.tenantId,")
 
     // Building should have "many" relation to houses
     expect(schema).toContain(
-      "export const buildingRelations = relations(building, ({ many }) => ({",
+      "houses: r.many.house({ from: r.building.id, to: r.house.buildingId }),",
     )
-    expect(schema).toContain("houses: many(house),")
 
     // Tenant should have "one" relation to house (specialization parent side)
     expect(schema).toContain(
-      "export const tenantRelations = relations(tenant, ({ one }) => ({",
+      "house: r.one.house({ from: r.tenant.id, to: r.house.tenantId }),",
     )
-    expect(schema).toContain("house: one(house, {")
-    expect(schema).toContain("fields: [tenant.id],")
-    expect(schema).toContain("references: [house.tenantId],")
 
     // Only tenant FK should have unique index (specialization)
     expect(schema).toContain(

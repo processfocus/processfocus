@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { workspaceRoot } from "@nx/devkit"
 import { nxE2EPreset } from "@nx/playwright/preset"
 import { defineConfig, devices } from "@playwright/test"
@@ -189,6 +189,23 @@ const localServerCommand =
     ? `bun run --cwd apps/frontend next start --port ${localFrontendPort}`
     : "bun cli/pfcli/src/run-temp-org.ts examples/demo --copy -- bun apps/frontend-e2e/scripts/with-mcp-list-fixture.ts -- bun scripts/nx-quiet.ts run @processfocus/runtime-local:serve")
 
+// Only the suite-owned watched demo can be edited by a liveness scenario.
+if (
+  !hasExplicitBaseUrl &&
+  !isolatedWorkers &&
+  !instantE2E &&
+  !reuseExistingServer &&
+  !process.env["FRONTEND_E2E_SERVER_COMMAND"]
+) {
+  process.env["FRONTEND_E2E_LIVE_ORG_FILE"] ??= join(
+    workspaceRoot,
+    "dist",
+    "frontend-e2e",
+    `pf-e2e-live-org-${randomUUID()}`,
+  )
+}
+const liveOrgFile = process.env["FRONTEND_E2E_LIVE_ORG_FILE"]
+
 export default defineConfig({
   ...nxE2EPreset(__filename, { testDir }),
   // Logout tests wait up to 30s for RxDB population in Background, then need
@@ -242,9 +259,10 @@ export default defineConfig({
           env: {
             FRONTEND_E2E_RUNTIME_COMMAND: localServerCommand,
             FRONTEND_PORT: localFrontendPort,
+            // Bun --watch does not reload the GraphQL pointer outside the workspace.
+            ...(liveOrgFile ? { PF_TEMP_ORG_ROOT: dirname(liveOrgFile) } : {}),
             INTERNAL_API_SECRET:
               process.env["INTERNAL_API_SECRET"] ?? randomUUID(),
-            PF_MCP_STORAGE_SECRET: randomUUID(),
             ...(instantE2E ? { NODE_ENV: "production" } : {}),
           },
         },

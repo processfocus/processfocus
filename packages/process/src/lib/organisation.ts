@@ -1,11 +1,5 @@
-import type {
-  DocumentStoreService,
-  EmailSender,
-  NotificationDeliveryConfig,
-} from "@processfocus/runtime"
+import type { NotificationEmailLayer } from "@processfocus/runtime"
 import type { IConstruct } from "constructs"
-import type { Layer } from "effect"
-import type { HttpClient } from "effect/http"
 import type { BusinessCalendarConfig } from "@pf/business-calendar"
 import {
   isDocumentStore,
@@ -51,12 +45,6 @@ export const validateTimeZone = (timeZone: string): void => {
  * various helper methods to use it.
  */
 
-type NotificationEmailLayer = Layer.Layer<
-  EmailSender | NotificationDeliveryConfig,
-  unknown,
-  DocumentStoreService | HttpClient.HttpClient
->
-
 export interface OrganisationProps {
   /** Platform branch or exact commit selected for a hosted deploy. */
   readonly platformRef?: string | undefined
@@ -94,7 +82,7 @@ export interface OrganisationProps {
    */
   readonly businessCalendar?: BusinessCalendarConfig | undefined
 
-  /** The same notification layer used by the job worker, independent of other job services. */
+  /** @deprecated Export a plain `NotificationEmailLayer` from the project module instead. */
   readonly notificationEmailLayer?: (() => NotificationEmailLayer) | undefined
 }
 
@@ -135,6 +123,7 @@ export class Organisation extends OrgUnitClass {
    * Defines working hours, holidays, and special periods.
    */
   readonly businessCalendar?: BusinessCalendarConfig | undefined
+  /** @deprecated Export a plain `NotificationEmailLayer` from the project module instead. */
   readonly notificationEmailLayer: OrganisationProps["notificationEmailLayer"]
 
   constructor(props: OrganisationProps) {

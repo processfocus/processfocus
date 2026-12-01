@@ -1,4 +1,5 @@
 import { createCollection, localOnlyCollectionOptions } from "@tanstack/db"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { Schema } from "effect"
 import { JSDOM } from "jsdom"
 import { type ReactNode, act } from "react"
@@ -11,6 +12,8 @@ import { StartProcessForm } from "../app/(protected)/processes/components/start-
 import { WorkflowFormPreviewSheet } from "../app/(protected)/processes/workflow/[...processPath]/workflow-form-preview-sheet"
 import { CompleteTodoForm } from "../app/(protected)/to-dos/components/complete-todo-form"
 import type { DraftProcessExecutionDocType } from "../lib/collections/draft-process-execution"
+import { DevFormRevision } from "../lib/dev/form-revision"
+import { loadBrowserFormDefinition } from "../lib/frontend-form-loaders"
 import { FORM_METADATA_QUERY } from "../lib/graphql/queries"
 
 const graphqlRequest = vi.fn()
@@ -70,14 +73,16 @@ const ruleBearingDefinition = (detailsLabel: string) =>
     }),
     (values) => ({ details: { hidden: values.status === true } }),
   )
-let browserSchema = ruleBearingDefinition("Preview-only details")
-let browserPromise = Promise.resolve(browserSchema)
-const selectSchema = (schema: typeof browserSchema) => {
-  browserSchema = schema
-  browserPromise = Promise.resolve(schema)
+const formLoaders: Record<string, (() => Promise<unknown>) | undefined> = {}
+const startPath = "/operations/example/Start"
+const reviewPath = "/operations/example/Review"
+const selectSchema = (schema: ReturnType<typeof ruleBearingDefinition>) => {
+  formLoaders[startPath] = async () => schema
+  formLoaders[reviewPath] = async () => schema
 }
-vi.mock("@/lib/frontend-form-loaders", () => ({
-  loadBrowserFormDefinition: () => browserPromise,
+vi.mock("@/lib/organisation-form-loaders", () => ({
+  organisationFormRevision: undefined,
+  organisationFormLoaders: formLoaders,
 }))
 const formMetadata = (_definition: unknown) => ({
   stepPath: "/operations/example/Review",
@@ -170,8 +175,12 @@ describe("authenticated structured form definitions", () => {
   let cleanupDom: (() => void) | undefined
   let container: HTMLElement
   let root: Root
+  let queryClient: QueryClient
 
   beforeEach(async () => {
+    queryClient = new QueryClient({
+      defaultOptions: { queries: { gcTime: 0 } },
+    })
     cleanupDom = installDom()
     const rootElement = document.getElementById("root")
     if (!rootElement) throw new Error("Missing test root")
@@ -183,6 +192,25 @@ describe("authenticated structured form definitions", () => {
     )
     graphqlRequest.mockResolvedValue({})
   })
+
+  const settleForm = () =>
+    act(async () => {
+      if (vi.isFakeTimers()) vi.advanceTimersByTime(1)
+      else await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+  const renderForm = async (form: ReactNode, expectedRevision?: string) => {
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <DevFormRevision.Provider value={expectedRevision}>
+            {form}
+          </DevFormRevision.Provider>
+        </QueryClientProvider>,
+      )
+    })
+    await settleForm()
+  }
 
   const toggleBooleanField = async (name: string) => {
     const checkbox = container.querySelector<HTMLInputElement>(
@@ -210,6 +238,7 @@ describe("authenticated structured form definitions", () => {
   afterEach(async () => {
     vi.useRealTimers()
     await act(async () => root.unmount())
+    queryClient.clear()
     cleanupDom?.()
     vi.clearAllMocks()
   })
@@ -227,21 +256,19 @@ describe("authenticated structured form definitions", () => {
     selectSchema(ruleBearingDefinition("Start-only details"))
     const onClose = vi.fn()
 
-    await act(async () => {
-      root.render(
-        <StartProcessForm
-          processId="process-example"
-          canSkipScheduleWaits={false}
-          startStepPath="/operations/example/Start"
-          mutationName="startExample"
-          inputTypeName="ExampleInput"
-          defaultValues={{ status: true, details: "private" }}
-          processName="Example process"
-          totalFields={2}
-          onClose={onClose}
-        />,
-      )
-    })
+    await renderForm(
+      <StartProcessForm
+        processId="process-example"
+        canSkipScheduleWaits={false}
+        startStepPath="/operations/example/Start"
+        mutationName="startExample"
+        inputTypeName="ExampleInput"
+        defaultValues={{ status: true, details: "private" }}
+        processName="Example process"
+        totalFields={2}
+        onClose={onClose}
+      />,
+    )
 
     expect(container.textContent).toContain("Status")
     expect(container.textContent).not.toContain("Start-only details")
@@ -272,20 +299,18 @@ describe("authenticated structured form definitions", () => {
     )
     const onClose = vi.fn()
 
-    await act(async () => {
-      root.render(
-        <LookupProvider value={lookupService}>
-          <CompleteTodoForm
-            todoId="todo-1"
-            stepPath="/operations/example/Review"
-            inputTypeName="ExampleInput"
-            completeMutationName="completeExample"
-            defaultValues={{ status: true, details: "private" }}
-            onClose={onClose}
-          />
-        </LookupProvider>,
-      )
-    })
+    await renderForm(
+      <LookupProvider value={lookupService}>
+        <CompleteTodoForm
+          todoId="todo-1"
+          stepPath="/operations/example/Review"
+          inputTypeName="ExampleInput"
+          completeMutationName="completeExample"
+          defaultValues={{ status: true, details: "private" }}
+          onClose={onClose}
+        />
+      </LookupProvider>,
+    )
 
     expect(container.textContent).toContain("Status")
     expect(container.textContent).toContain("Reviewer")
@@ -330,26 +355,24 @@ describe("authenticated structured form definitions", () => {
 
   test("workflow preview renders shared fields and rules", async () => {
     selectSchema(ruleBearingDefinition("Preview-only details"))
-    await act(async () => {
-      root.render(
-        <WorkflowFormPreviewSheet
-          step={{
-            id: "step-review",
-            name: "Review",
-            path: "/operations/example/Review",
-            purpose: "Review the example",
-            processId: "process-example",
-            role: null,
-            phase: null,
-            isStartStep: false,
-            isEmbedded: false,
-            column: 1,
-          }}
-          open
-          onOpenChange={vi.fn()}
-        />,
-      )
-    })
+    await renderForm(
+      <WorkflowFormPreviewSheet
+        step={{
+          id: "step-review",
+          name: "Review",
+          path: "/operations/example/Review",
+          purpose: "Review the example",
+          processId: "process-example",
+          role: null,
+          phase: null,
+          isStartStep: false,
+          isEmbedded: false,
+          column: 1,
+        }}
+        open
+        onOpenChange={vi.fn()}
+      />,
+    )
 
     expect(container.textContent).toContain("Status")
     expect(container.textContent).not.toContain("Preview-only details")
@@ -357,5 +380,39 @@ describe("authenticated structured form definitions", () => {
     await toggleBooleanField("status")
 
     expect(container.textContent).toContain("Preview-only details")
+  })
+
+  test("a reopened Todo only uses the current artifact and can retry a missing loader", async () => {
+    const oldSchema = ruleBearingDefinition("Old details")
+    selectSchema(oldSchema)
+    expect(await loadBrowserFormDefinition(reviewPath)).toBe(oldSchema)
+    const todo = (
+      <CompleteTodoForm
+        todoId="todo-1"
+        stepPath={reviewPath}
+        inputTypeName="ExampleInput"
+        completeMutationName="completeExample"
+        defaultValues={{ status: false, details: "a note" }}
+        onClose={vi.fn()}
+      />
+    )
+    await renderForm(todo, "updated")
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      "This form has changed. Reload the page to open the current version.",
+    )
+    expect(container.querySelector("button")?.textContent).toBe("Reload page")
+    expect(container.querySelector("form")).toBeNull()
+
+    delete formLoaders[reviewPath]
+    await renderForm(todo)
+    expect(container.querySelector("form")).toBeNull()
+    const retry = container.querySelector("button")
+    expect(retry?.textContent).toBe("Retry")
+
+    selectSchema(ruleBearingDefinition("Updated details"))
+    await act(async () => retry?.click())
+    await settleForm()
+    expect(container.textContent).toContain("Updated details")
+    expect(container.textContent).not.toContain("Old details")
   })
 })

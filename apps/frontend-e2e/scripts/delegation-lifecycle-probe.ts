@@ -1147,11 +1147,7 @@ try {
       assert(response.ok, "Issuance metadata denied")
       return Schema.decodeUnknownSync(listSchema)(await response.json())
     }
-    async function create(
-      session: string,
-      name: string,
-      deadline: string | null,
-    ) {
+    async function create(session: string, name: string) {
       await ab(
         session,
         ["open", `${handoff.frontend}/act-on-behalf`],
@@ -1172,15 +1168,6 @@ try {
           ),
           "Creation preview does not qualify its timestamp-anchored estimate",
         )
-        if (deadline !== null) {
-          assert(
-            await evaluate(
-              session,
-              `document.querySelector('form:has(#delegation-name) time')?.dateTime === ${JSON.stringify(deadline)} && document.body.innerText.includes('Limited by your current access')`,
-            ),
-            "Preview overrides sub-day ancestor deadline",
-          )
-        }
       }
       await shot(session, `issuance-permitted-${name}.png`)
       await ab(session, [
@@ -1207,16 +1194,6 @@ try {
         )
       ).delegations.find((token) => token.name === name)
       assert(token, "Issued identity missing")
-      if (deadline !== null) {
-        assert(
-          token.expiresAt === deadline,
-          "Issued secret exceeds displayed ancestor deadline",
-        )
-        assert(
-          (await metadata(token.id, session)).expires === deadline,
-          "Displayed final deadline differs from storage/API",
-        )
-      }
       return { secret, token }
     }
     for (const width of widths) {
@@ -1227,8 +1204,8 @@ try {
           String(width),
           width === 390 ? "844" : "1000",
         ])
-      for (const invalidation of ["replacement", "revocation"] as const) {
-        const label = `${width}-${invalidation}`
+      for (const permitted of [false, true]) {
+        const label = `${width}-${permitted ? "org-permit" : "default"}`
         stage = `${label}: human parent issuance`
         await ab(
           owner,
@@ -1246,18 +1223,8 @@ try {
           ],
           ["wait", "summary"],
         )
-        const parent = await create(owner, `parent-${label}`, null)
-        const shortened = Schema.decodeUnknownSync(
-          Schema.Struct({ expiresAt: Schema.Number }),
-        )(
-          await control({
-            operation: "expire",
-            generationId: parent.token.generationId,
-            remainingSeconds: 43_200,
-          }),
-        )
-        const deadline = new Date(shortened.expiresAt).toISOString()
-        await control({ operation: "issuance-policy", permitted: false })
+        const parent = await create(owner, `parent-${label}`)
+        await control({ operation: "issuance-policy", permitted })
         await login(parent.secret, true, issuerSession)
         const parentCredentials = await credentials(issuerContext)
         const deniedPolicy = await list(parentCredentials.access)
@@ -1266,7 +1233,7 @@ try {
             deniedPolicy.delegations.every(
               (token) => !token.allowedActions.replace,
             ),
-          "Default policy permits delegated issuance",
+          "Delegation can issue or replace a secret",
         )
         await ab(
           issuerSession,
@@ -1305,187 +1272,6 @@ try {
         await shot(issuerSession, `issuance-default-denied-${label}.png`)
         record(
           `${label}: real Cedar default issuance/replacement deny in browser and API`,
-        )
-        await control({ operation: "issuance-policy", permitted: true })
-        const policyDeadline = Date.now() + 10_000
-        let permitted = await list(parentCredentials.access)
-        while (!permitted.canIssue && Date.now() < policyDeadline) {
-          await Bun.sleep(100)
-          permitted = await list(parentCredentials.access)
-        }
-        record(`${label}: issuance policy and deadline observed`, {
-          canIssue: permitted.canIssue,
-          issuanceDeadline: permitted.issuanceDeadline,
-          expectedDeadline: deadline,
-        })
-        assert(
-          permitted.canIssue && permitted.issuanceDeadline === deadline,
-          "Explicit Cedar issuance grant or effective deadline missing",
-        )
-        stage = `${label}: delegated child issuance and replacement`
-        const child = await create(issuerSession, `child-${label}`, deadline)
-        await login(child.secret, true)
-        const originalChildCredentials = await credentials()
-        assert(
-          (await api(originalChildCredentials.access)).accepted,
-          "Issued child API use rejected",
-        )
-        const cycle = await management(
-          originalChildCredentials.access,
-          "PATCH",
-          {
-            operation: "replace",
-            id: parent.token.id,
-            generationId: parent.token.generationId,
-            expectedName: parent.token.name,
-            name: parent.token.name,
-            lifetimeDays: 1,
-          },
-        )
-        assert(
-          cycle.status === 403 &&
-            Schema.decodeUnknownSync(Schema.Struct({ error: Schema.String }))(
-              await cycle.json(),
-            ).error === "operation_denied",
-          "Ancestor replacement did not return the cycle/operation denial",
-        )
-        const controls = `xpath=//button[@aria-controls=${JSON.stringify(`manage-${child.token.id}`)}]`
-        const form = `form[id=${JSON.stringify(`manage-${child.token.id}`)}]`
-        await ab(
-          issuerSession,
-          ["focus", `${controls}[normalize-space(.)="Regenerate"]`],
-          ["press", "Enter"],
-          ["check", `${form} input[value='7']`],
-        )
-        assert(
-          await evaluate(
-            issuerSession,
-            `(() => { const fieldset = document.querySelector(${JSON.stringify(`${form} fieldset`)}); const text = fieldset?.textContent ?? ''; return fieldset?.querySelector('time')?.dateTime === ${JSON.stringify(deadline)} && text.includes('Estimated expiry:') && text.includes('Confirmed when created.') && text.includes('Limited by your current access') && !text.includes('If issued now'); })()`,
-          ),
-          "Replacement preview exceeds ancestor",
-        )
-        await shot(issuerSession, `issuance-replacement-preview-${label}.png`)
-        await ab(issuerSession, [
-          "find",
-          "role",
-          "button",
-          "click",
-          "--name",
-          "Regenerate secret",
-          "--exact",
-        ])
-        const childReplacementSecret = await takeSecret(issuerSession)
-        const replacedChild = await metadata(child.token.id, issuerSession)
-        assert(
-          childReplacementSecret !== child.secret &&
-            replacedChild.generation !== child.token.generationId &&
-            replacedChild.expires === deadline,
-          "Child replacement lost identity/deadline or reused a generation",
-        )
-        assert(
-          !(await api(originalChildCredentials.access)).accepted,
-          "Replaced child credential still accepted",
-        )
-        await login(child.secret, false)
-        await login(childReplacementSecret, true)
-        const childCredentials = await credentials()
-        const grandchild = await create(agent, `grandchild-${label}`, deadline)
-        await login(grandchild.secret, true)
-        await exportCli()
-        const saved = await credentials()
-        assert((await api(saved.access)).accepted, "Grandchild API rejected")
-        record(
-          `${label}: delegated child create/replace and grandchild login retain sub-day deadline; ancestor cycle and old secret rejected`,
-          {
-            ancestorGeneration: parent.token.generationId,
-            childGeneration: replacedChild.generation,
-            grandchildGeneration: grandchild.token.generationId,
-            deadline,
-          },
-        )
-        stage = `${label}: descendant browser work`
-        await ab(
-          agent,
-          ["open", `${handoff.frontend}/processes`],
-          ["wait", "--text", "Delegated Review"],
-          width === 390
-            ? ["find", "text", "Start", "click", "--exact"]
-            : [
-                "find",
-                "role",
-                "link",
-                "click",
-                "--name",
-                "Start process",
-                "--exact",
-              ],
-          ["wait", "input[name=request]"],
-          ["fill", "input[name=request]", `grandchild ordinary work ${label}`],
-          ["find", "role", "button", "click", "--name", "Submit", "--exact"],
-          ["wait", "--url", "**/processes"],
-        )
-        const baseline = await liveBeforeInvalidation(
-          width,
-          `ancestor-${invalidation}`,
-        )
-        await ab(
-          owner,
-          ["tab", "t1"],
-          ["open", `${handoff.frontend}/act-on-behalf`],
-          ["wait", "--text", parent.token.name],
-        )
-        const parentControls = `xpath=//button[@aria-controls=${JSON.stringify(`manage-${parent.token.id}`)}]`
-        await ab(
-          owner,
-          [
-            "click",
-            `${parentControls}[normalize-space(.)=${JSON.stringify(invalidation === "replacement" ? "Regenerate" : "Revoke")}]`,
-          ],
-          [
-            "find",
-            "role",
-            "button",
-            "click",
-            "--name",
-            invalidation === "replacement"
-              ? "Regenerate secret"
-              : "Confirm revocation",
-            "--exact",
-          ],
-        )
-        const invalidatedAt = Date.now()
-        const newParentSecret =
-          invalidation === "replacement" ? await takeSecret(owner) : null
-        if (invalidation === "revocation")
-          await ab(owner, ["wait", "--text", "Token revoked."])
-        await denied(
-          saved,
-          invalidatedAt,
-          `${label}: grandchild ancestor invalidation`,
-        )
-        assert(
-          !(await api(childCredentials.access)).accepted,
-          "Child survived ancestor invalidation",
-        )
-        await ceased(width, `ancestor-${invalidation}`, invalidatedAt, baseline)
-        await ab(
-          agent,
-          ["open", `${handoff.frontend}/processes`],
-          ["wait", "--url", "**/login**"],
-        )
-        await shot(agent, `issuance-descendant-rejected-${label}.png`)
-        await login(grandchild.secret, false)
-        await login(childReplacementSecret, false)
-        if (newParentSecret !== null) {
-          await login(newParentSecret, true, issuerSession)
-          assert(
-            !(await api(saved.access)).accepted,
-            "New ancestor generation revived grandchild",
-          )
-        }
-        await shot(owner, `issuance-owner-after-${label}.png`)
-        record(
-          `${label}: ancestor invalidation rejects child/grandchild secrets, retained browser/API/refresh/CLI access and already-open realtime; replacement does not revive descendants`,
         )
       }
     }

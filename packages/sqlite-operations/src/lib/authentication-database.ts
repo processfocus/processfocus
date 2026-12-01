@@ -1496,8 +1496,8 @@ export const SqliteOpenAuthStorageServiceLive = Layer.effect(
             const storageType = extractStorageType(key)
             const expiryUtc =
               ttl === undefined
-                ? undefined
-                : DateTime.makeUnsafe(Date.now() + ttl * 1000)
+                ? null
+                : DateTime.add(yield* DateTime.now, { seconds: ttl })
 
             yield* db
               .insert(schema.oauthStorage)

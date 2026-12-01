@@ -1,0 +1,45 @@
+---
+// biome-ignore lint/correctness/noUnusedImports: Used by the Astro template.
+import Marketing from "../layouts/Marketing.astro"
+---
+
+<Marketing
+  title="Why Process Focus? | Process Focus"
+  description="Follow a purchase request from its first form to the approval deadline. See how Process Focus puts business rules, roles and handoffs to work."
+>
+  <section class="hero">
+    <div class="wrap section">
+      <p class="eyebrow">Why focus on processes?</p>
+      <h1>Who’s approving this purchase?</h1>
+      <p class="lead">A purchasing policy can say who approves a request. Process Focus can put that request in the approver’s hands. Here’s what that looks like for one team.</p>
+    </div>
+  </section>
+  <div class="story wrap section">
+    <section id="rules">
+      <h2>Know whose approval is needed</h2>
+      <p>Suppose a team lead can approve purchases up to $5,000, but larger purchases also need Finance. A requester buying a $6,000 item can submit it once. After the team lead approves it, Finance gets its turn without the requester having to forward an email.</p>
+    </section>
+    <section id="handoffs">
+      <h2>Give each person the right part of the job</h2>
+      <p>The requester describes what they need, what it costs and why. The approver sees those details alongside the decision they need to make. They can pick up the work without asking the requester to explain it all again.</p>
+    </section>
+    <section id="progress">
+      <h2>See where a request is waiting</h2>
+      <p>When someone asks “Can I place the order?”, the team can see whether it’s waiting for the team lead, waiting for Finance, or already approved. A manager can also see which requests are approaching their approval deadline.</p>
+      <p>Across requests, the team can track how often it meets that target. That answers a different question: “Are we approving purchases on time?”</p>
+    </section>
+    <section>
+      <h2>Where does work wait in your organisation?</h2>
+      <p><a href="/contact/">Contact Process Focus</a> to discuss a handoff your team has to chase.</p>
+    </section>
+  </div>
+</Marketing>
+
+<style>
+  h1 { max-width: 18ch; }
+  .story { max-width: 65ch; }
+  .story section + section { border-top: 1px solid var(--line); margin-top: 2rem; padding-top: 2rem; }
+  .story h2 { font-size: clamp(1.6rem, 3vw, 2.25rem); margin-bottom: .75rem; }
+  .story p { text-wrap: pretty; }
+  .story p + p { margin-top: .75rem; }
+</style>

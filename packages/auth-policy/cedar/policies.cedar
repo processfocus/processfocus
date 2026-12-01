@@ -301,8 +301,17 @@ when {
     (principal is PF::ProviderUser || principal is PF::Delegation) &&
     principal in resource.owner
 };
-// Secret ownership is a shared boundary: organisation permits cannot authorize
-// a human or Delegation to mint a generation for another represented user.
+// Step catalogs and form previews check the ordinary completion policy without
+// authorizing submission. Only those query resolvers supply inspectingStep.
+forbid (principal is PF::Delegation, action, resource)
+when { principal.viewOnly }
+unless {
+    action in PF::Action::"viewOnlyAllowed" ||
+    (action in [PF::Action::"complete", PF::Action::"publicCompletionCorrection"] &&
+     context has inspectingStep && context.inspectingStep)
+};
+
+// Humans can only mint for themselves; Delegations cannot mint at all.
 forbid (
     principal is PF::ProviderUser,
     action == PF::Action::"issueDelegationSecret",
@@ -312,10 +321,9 @@ unless { principal == resource };
 
 forbid (
     principal is PF::Delegation,
-    action == PF::Action::"issueDelegationSecret",
-    resource is PF::ProviderUser
-)
-unless { principal.owner == resource };
+    action in [PF::Action::"issueDelegationSecret", PF::Action::"replaceDelegation"],
+    resource
+);
 
 forbid (
     principal is PF::ProviderUser,
@@ -323,13 +331,6 @@ forbid (
     resource is PF::Delegation
 )
 unless { principal == resource.owner };
-
-forbid (
-    principal is PF::Delegation,
-    action == PF::Action::"replaceDelegation",
-    resource is PF::Delegation
-)
-unless { principal.owner == resource.owner };
 
 permit (
     principal is PF::ProviderUser,

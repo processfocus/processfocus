@@ -38,6 +38,7 @@ describe("browser-safe realtime recipient addressing", () => {
     expect(original).toMatch(/^r3-[A-Za-z0-9]{43}$/)
     const delegation = delegated.delegation!
     const variants: ProviderUserSession[] = [
+      { ...delegated, delegation: { ...delegation, viewOnly: true } },
       { ...delegated, delegation: { ...delegation, id: "another" } },
       {
         ...delegated,

@@ -1,6 +1,6 @@
 @localhost-only
-Feature: Renew an MCP connection after the SSO window expires
+Feature: Connect an MCP client after SSO sign-in
 
   @timeout:180000
-  Scenario: Fresh upstream sign-in retains the existing MCP grant
-    Then MCP renewal stops at the SSO deadline and fresh sign-in restores the same access
+  Scenario: OAuth renewal preserves the app's delegated access
+    Then the SSO user can connect and renew a Delegation with its own lifetime

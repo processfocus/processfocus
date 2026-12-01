@@ -1,7 +1,6 @@
 // @ts-check
 
 import starlight from "@astrojs/starlight"
-import tailwindcss from "@tailwindcss/vite"
 import { defineConfig } from "astro/config"
 import mermaid from "astro-mermaid"
 import cedar from "./src/syntax/cedar.mjs"
@@ -35,6 +34,7 @@ export default defineConfig({
     mermaid({ autoTheme: true, enableLog: false }),
     starlight({
       title: "Process Focus",
+      favicon: "/process-focus-logo.svg",
       expressiveCode: {
         shiki: { langs: [cedar] },
       },
@@ -63,11 +63,11 @@ export default defineConfig({
               slug: "docs/creating-your-first-process/create-organisation",
             },
             {
-              label: "Process",
+              label: "Edit the Todo process",
               slug: "docs/creating-your-first-process/process",
             },
             {
-              label: "Import",
+              label: "Import and run locally",
               slug: "docs/creating-your-first-process/import",
             },
           ],
@@ -215,6 +215,7 @@ export default defineConfig({
                 { slug: "docs/reference/processes/process-state" },
                 { label: "Phases", slug: "docs/reference/processes/phases" },
                 { label: "SLAs", slug: "docs/reference/processes/slas" },
+                { slug: "docs/reference/processes/exception-handling" },
               ],
             },
             {
@@ -223,6 +224,11 @@ export default defineConfig({
                 { slug: "docs/reference/process-steps" },
                 { slug: "docs/reference/process-steps/forms" },
                 { slug: "docs/reference/process-steps/form-components" },
+                {
+                  slug: "docs/reference/process-steps/form-submission-structure",
+                },
+                { slug: "docs/reference/process-steps/form-layout" },
+                { slug: "docs/reference/process-steps/forms-in-browser" },
                 {
                   slug: "docs/reference/process-steps/using-process-state-in-forms",
                 },
@@ -234,7 +240,19 @@ export default defineConfig({
             },
             { label: "GraphQL API", slug: "docs/reference/graphql" },
             { label: "MCP", slug: "docs/reference/mcp" },
-            { label: "Lists", slug: "docs/reference/lists" },
+            {
+              label: "Lists",
+              items: [
+                { label: "Introduction", slug: "docs/reference/lists" },
+                { slug: "docs/reference/lists/editing" },
+                { slug: "docs/reference/lists/filtering" },
+                { slug: "docs/reference/lists/download-as-csv" },
+                { slug: "docs/reference/lists/starting-a-process" },
+                { slug: "docs/reference/lists/permissions" },
+                { slug: "docs/reference/lists/auto-refresh" },
+              ],
+            },
+            { slug: "docs/reference/custom-tables" },
             { label: "Charts", slug: "docs/reference/charts" },
             {
               label: "Storing documents",
@@ -307,7 +325,6 @@ export default defineConfig({
     }),
   ],
   vite: {
-    plugins: [tailwindcss()],
     server: {
       watch: {
         ignored: [

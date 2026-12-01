@@ -4,7 +4,6 @@ import type { GraphQLClient } from "graphql-request"
 
 export type ReadToolContext = {
   readonly client: GraphQLClient
-  readonly canAct: boolean
   readonly origin: string
 }
 

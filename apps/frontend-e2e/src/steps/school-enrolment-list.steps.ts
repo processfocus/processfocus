@@ -1,10 +1,7 @@
-import { execFileSync } from "node:child_process"
-import { readFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
 import { type Locator, type Page, expect } from "@playwright/test"
 import { createBdd } from "playwright-bdd"
 import { Given, Then, When, appDialog, test } from "./fixtures"
+import { runSchoolFixtureSql } from "./school-fixture-database"
 
 const { After } = createBdd(test)
 const otherInformation = `not\n\nmore\nthan this\n<b>plain text</b>\n${"Long information that should wrap safely. ".repeat(8)}`
@@ -16,33 +13,11 @@ const enquiry = (scenarioState: Map<string, unknown>) => {
   return { list, id: `enrol-e2e-${list}`, child: `List regression ${list}` }
 }
 
-// Playwright runs on Node; only fixture setup/cleanup uses the runtime's local Turso layer.
-// Never resolve a database from remote configuration or a developer's school DB.
 const fixtureDatabase = (action: "seed" | "delete", list: string) => {
-  const base = new URL(process.env["BASE_URL"] ?? "http://invalid")
-  const marker = process.env["SCHOOL_E2E_RUNTIME_FILE"]
-  if (!marker || !["localhost", "127.0.0.1"].includes(base.hostname)) {
-    throw new Error(
-      "Enrolment fixtures require the disposable local school runtime",
-    )
-  }
-  const org = readFileSync(marker, "utf8")
-  if (!org.startsWith(join(tmpdir(), "pf-temp-org-school-"))) {
-    throw new Error("Refusing to seed a non-disposable school database")
-  }
-  execFileSync(
-    "bun",
-    [
-      "-e",
-      `
-    import { Effect } from "effect";
-    import { SqlClient } from "effect/sql/SqlClient";
-    import { makeTursoLive } from "./packages/layer-turso-local/src/index.ts";
-    const [file, action, list, information] = process.argv.slice(1);
-    process.env.SQLITE_DATABASE_PATH = file;
+  runSchoolFixtureSql(
+    `
+    const [action, list, information] = args;
     const id = "enrol-e2e-" + list;
-    await Effect.runPromise(Effect.gen(function* () {
-      const db = yield* SqlClient;
       yield* db.withTransaction(Effect.gen(function* () {
       yield* db.unsafe("DELETE FROM enrolment_status_change WHERE enrolment_id = ?", [id]);
       yield* db.unsafe("DELETE FROM enrolment WHERE id = ?", [id]);
@@ -50,14 +25,8 @@ const fixtureDatabase = (action: "seed" | "delete", list: string) => {
         "INSERT INTO enrolment (id, status, first_name, last_name, child_name, child_enrolment_type, child_current_school, child_current_school_year, child_has_special_learning_needs, email, phone_number, other_information, selected_enrolment_slot_starts_at, created_at) VALUES (?, 'received', 'Synthetic', 'Parent', ?, 'transfer', 'Fixture Primary', 'Year 4', 1, 'list-detail@example.com', '+64210000000', ?, julianday('2030-02-12T01:30:00Z'), julianday('2030-02-01T00:00:00Z'))"
       , [id, "List regression " + list, information]);
       }));
-    }).pipe(Effect.provide(makeTursoLive({ busy_timeout: 5000 }))));
-  `,
-      resolve(org, "db/pf.db"),
-      action,
-      list,
-      otherInformation,
-    ],
-    { timeout: 10_000, cwd: resolve(__dirname, "../../../..") },
+    `,
+    [action, list, otherInformation],
   )
 }
 

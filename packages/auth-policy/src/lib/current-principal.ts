@@ -1,6 +1,14 @@
 import { Context, type Effect } from "effect"
 import type { ServiceAccountPrincipal, UserPrincipal } from "./types"
 
+/** A work catalog or form query is inspecting eligibility, not submitting the step. */
+export const InspectingStep = Context.Reference<boolean>(
+  "@pf/auth-policy/InspectingStep",
+  {
+    defaultValue: () => false,
+  },
+)
+
 /** Organisation-owned live grant for the project targeted by a deployment execution. */
 export class DeploymentExecutionAccess extends Context.Service<
   DeploymentExecutionAccess,

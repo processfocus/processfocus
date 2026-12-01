@@ -11,6 +11,8 @@ import {
   LoggingEmailSenderLive,
   NOTIFICATION_DELIVERY_QUEUE,
   NotificationDeliveryPayloadSchema,
+  makeNotificationDeliveryConfig,
+  makeNotificationJobLayer,
   notificationDeliveryHandler,
 } from "@pf/job-handler"
 import { describe, expect, it } from "bun:test"
@@ -66,6 +68,61 @@ const taskAssignment = Effect.gen(function* () {
 })
 
 describe("Notification Delivery Handler", () => {
+  it.each(["named export", "legacy job layer", "defaults"] as const)(
+    "uses %s when composing worker notification delivery",
+    async (source) => {
+      const sends: { transport: string; from: string }[] = []
+      const makeEmailLayer = (transport: string) =>
+        Layer.merge(
+          Layer.succeed(EmailSender, {
+            send: (message) =>
+              Effect.sync(() => {
+                sends.push({ transport, from: message.from })
+                return undefined
+              }),
+          }),
+          Layer.succeed(NotificationDeliveryConfig, {
+            getFrontendBaseUrl: () => "https://console.example.com",
+            getEnvironment: () => undefined,
+            getSenderIdentity: () => ({ email: `${transport}@example.test` }),
+          }),
+        )
+      const workerLayer = makeNotificationJobLayer({
+        dependencies: Layer.empty,
+        defaultConfig: makeNotificationDeliveryConfig(
+          () => "https://console.example.com",
+        ),
+        customJobLayer:
+          source === "defaults" ? undefined : makeEmailLayer("legacy"),
+        notificationEmailLayer:
+          source === "named export" ? makeEmailLayer("export") : undefined,
+      })
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const sender = yield* EmailSender
+          expect(sender.loggingOnly).toBe(
+            source === "defaults" ? true : undefined,
+          )
+          yield* taskAssignment
+        }).pipe(
+          Effect.provide(workerLayer),
+          Effect.provide(
+            makeReceiptOpsLayer(() =>
+              Effect.die("No invitation receipt expected"),
+            ),
+          ),
+        ),
+      )
+      expect(sends).toEqual(
+        source === "defaults"
+          ? []
+          : source === "named export"
+            ? [{ transport: "export", from: "export@example.test" }]
+            : [{ transport: "legacy", from: "legacy@example.test" }],
+      )
+    },
+  )
+
   it.each([
     [
       "missing identity",

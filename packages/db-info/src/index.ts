@@ -39,6 +39,8 @@ export {
   type SqlReadStatement,
 } from "./lib/sql-read-batch"
 export {
+  CommittedTables,
   TransactionCommitCallbacks,
+  recordWrittenTables,
   withTransactionCommitCallbacks,
 } from "./lib/transaction-commit-callbacks"

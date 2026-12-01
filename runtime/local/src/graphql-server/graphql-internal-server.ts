@@ -28,6 +28,7 @@ import {
   type ExecutionChangeEvent,
   ExecutionCollectionOps,
   ExecutionEvents,
+  ListRefreshEvents,
   type ProcessChangeEvent,
   ProcessCollectionOps,
   ProcessEvents,
@@ -36,7 +37,6 @@ import {
   TodoCollectionOps,
   TodoEvents,
   Yoga,
-  makeMcpOAuthStorageRoute,
 } from "@pf/graphql-api"
 import { FileOperations } from "@pf/graphql-db-operations"
 import { PullCheckpointMode } from "@pf/graphql-schema"
@@ -49,6 +49,10 @@ import {
   serveOnExactPort,
   serveWithPortFallback,
 } from "../server-utils"
+import {
+  ListRefreshCallback,
+  listRefreshCallbackPath,
+} from "../services/list-refresh-events"
 import {
   LocalDocumentStoreConfig,
   generateLocalDocumentStoreToken,
@@ -203,9 +207,7 @@ export const makeServerEffect = (port: Option.Option<number>) =>
     const routeServerPluginWebhook = yield* makeServerPluginWebhookRouter
 
     const callbackSecret = yield* CallbackSecret
-    const routeMcpOAuthStorage = yield* makeMcpOAuthStorageRoute(
-      process.env["PF_MCP_STORAGE_SECRET"],
-    )
+    const listRefreshEvents = yield* ListRefreshEvents
 
     const docStoreConfig = yield* LocalDocumentStoreConfig
 
@@ -378,13 +380,40 @@ export const makeServerEffect = (port: Option.Option<number>) =>
       ) => {
         const url = new URL(request.url)
 
-        const mcpOAuthEffect = routeMcpOAuthStorage(request)
-        if (mcpOAuthEffect !== undefined)
-          return resolverRuntime.runPromise(mcpOAuthEffect)
-
         const webhookEffect = routeServerPluginWebhook(request)
         if (webhookEffect !== undefined) {
           return resolverRuntime.runPromise(webhookEffect)
+        }
+
+        if (
+          url.pathname === listRefreshCallbackPath &&
+          request.method === "POST"
+        ) {
+          const providedSecret = request.headers.get("x-callback-secret")
+          if (
+            Option.isNone(callbackSecret) ||
+            !providedSecret ||
+            !constantTimeEqual(providedSecret, callbackSecret.value)
+          ) {
+            return new Response("Unauthorized", { status: 401 })
+          }
+
+          let payload: typeof ListRefreshCallback.Type
+          try {
+            payload = Schema.decodeUnknownSync(ListRefreshCallback)(
+              await request.json(),
+            )
+          } catch {
+            return new Response("Bad Request", { status: 400 })
+          }
+          const result = await resolverRuntime.runPromiseExit(
+            Effect.forEach(new Set(payload.paths), listRefreshEvents.emit, {
+              discard: true,
+            }),
+          )
+          return new Response(null, {
+            status: Exit.isSuccess(result) ? 204 : 500,
+          })
         }
 
         if (

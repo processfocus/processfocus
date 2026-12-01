@@ -1,6 +1,7 @@
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
 import { Deferred, Effect, Exit, Fiber } from "effect"
 import { SqlClient } from "effect/sql"
+import { SqlError } from "effect/sql/SqlError"
 import { SqliteTest } from "@pf/layer-sqlite-bun"
 import {
   batchSqliteReads,
@@ -13,11 +14,30 @@ const items = sqliteTable("adapter_items", {
   value: text().notNull(),
 })
 
+it("rejects a mutation with RETURNING in a read batch without writing", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const db = yield* makeSqliteDrizzle()
+      yield* sql`CREATE TABLE adapter_items (id INTEGER PRIMARY KEY, value TEXT NOT NULL)`
+      const mutation = db.insert(items).values({ id: 1, value: "blocked" })
+      yield* Effect.promise(async () => {
+        const batch = db.batch([mutation.returning()])
+        await expect(batch).rejects.toBeInstanceOf(SqlError)
+        await expect(batch).rejects.toThrow(
+          "Only SELECT queries are supported in read batches",
+        )
+      })
+      expect(yield* db.select().from(items)).toEqual([])
+    }).pipe(Effect.provide(SqliteTest)),
+  )
+})
+
 it("keeps yielded Drizzle queries on the SQL transaction through savepoints, failure and interruption", async () => {
   await Effect.runPromise(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
-      const db = yield* makeSqliteDrizzle({ schema: { items } })
+      const db = yield* makeSqliteDrizzle()
       yield* sql`CREATE TABLE adapter_items (id INTEGER PRIMARY KEY, value TEXT NOT NULL)`
       yield* sql.withTransaction(
         Effect.gen(function* () {

@@ -1,8 +1,9 @@
 "use client"
 
-import { Suspense, use, useCallback, useEffect } from "react"
+import { useCallback, useEffect } from "react"
 import type { FieldError, FormActionsContext } from "@pf/form"
 import { EffectSchemaForm } from "@pf/form/effect-schema-form"
+import { BrowserFormDefinition } from "@/components/browser-form-definition"
 import {
   Sheet,
   SheetContent,
@@ -11,7 +12,6 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { useFormMetadata } from "@/hooks/use-form-metadata"
-import { loadBrowserFormDefinition } from "@/lib/frontend-form-loaders"
 import type { WorkflowStepData } from "@/lib/workflow/types"
 
 interface WorkflowFormPreviewSheetProps {
@@ -77,17 +77,15 @@ export function WorkflowFormPreviewSheet({
             </div>
           ) : null}
           {!isLoading && formMetadata ? (
-            <Suspense fallback={<FormPreviewSkeleton />}>
-              <ExecutablePreview
-                stepPath={step.path}
-                draftId={draftId}
-                defaultValues={defaultValues ?? {}}
-                requestData={formMetadata.requestData}
-                onSubmit={handleSubmit}
-              >
-                {renderActions}
-              </ExecutablePreview>
-            </Suspense>
+            <ExecutablePreview
+              stepPath={step.path}
+              draftId={draftId}
+              defaultValues={defaultValues ?? {}}
+              requestData={formMetadata.requestData}
+              onSubmit={handleSubmit}
+            >
+              {renderActions}
+            </ExecutablePreview>
           ) : null}
         </div>
       </SheetContent>
@@ -100,6 +98,12 @@ function ExecutablePreview(
     stepPath: string
   },
 ) {
-  const schema = use(loadBrowserFormDefinition(props.stepPath))
-  return <EffectSchemaForm {...props} schema={schema} />
+  return (
+    <BrowserFormDefinition
+      stepPath={props.stepPath}
+      loading={<FormPreviewSkeleton />}
+    >
+      {(schema) => <EffectSchemaForm {...props} schema={schema} />}
+    </BrowserFormDefinition>
+  )
 }

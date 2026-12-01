@@ -1,6 +1,10 @@
 import { Construct } from "constructs"
+import { getTableName } from "drizzle-orm"
+import { is } from "drizzle-orm/entity"
+import { SQLiteTable } from "drizzle-orm/sqlite-core"
 import type { Schema } from "effect"
 import {
+  Context,
   Data,
   type Effect,
   Effect as EffectModule,
@@ -9,6 +13,7 @@ import {
   SchemaAST,
   Schema as SchemaModule,
 } from "effect"
+import { SqlClient } from "effect/sql/SqlClient"
 import {
   METRIC_BREAKDOWN_SYMBOL,
   type MetricBreakdownControl,
@@ -28,6 +33,56 @@ import type { OrgUnit } from "./org-unit"
 import { normalizePath, pathToPascalCase } from "./org-utils"
 import type { Process } from "./process"
 import type { Role } from "./role"
+
+// Keep Drizzle's declarations out of the SDK type surface for authors who do not use it.
+type WatchedTable = {
+  readonly _: {
+    readonly brand: "Table"
+    readonly dialect: "sqlite"
+  }
+}
+
+// Drizzle's previous table extractor used the base name, which survives
+// aliases and table-creator prefixes.
+const drizzleBaseTableName = Symbol.for("drizzle:BaseName")
+
+function watchedTableNames(table: WatchedTable): string[] {
+  if (!is(table, SQLiteTable)) {
+    throw new Error("List watchTables requires Drizzle SQLite tables")
+  }
+  const baseName: unknown = Reflect.get(table, drizzleBaseTableName)
+  return [typeof baseName === "string" ? baseName : getTableName(table)]
+}
+
+/** Runtime adapter for explicitly marked raw writes. */
+export class RawSqlWriteTracking extends Context.Service<
+  RawSqlWriteTracking,
+  (client: SqlClient, tables: readonly string[]) => Effect.Effect<void>
+>()("processfocus/RawSqlWriteTracking") {}
+
+/**
+ * Run one raw write using the supplied runtime SQL client and mark its table
+ * for watched List refresh. Mark inside `SqlClient.withTransaction` to defer
+ * refresh until the outer commit. Handle statement errors outside this call.
+ *
+ * @example
+ * yield* markRawSqlWrite(orders, (sql) =>
+ *   sql`UPDATE orders SET status = ${status} WHERE id = ${id}`,
+ * )
+ */
+export function markRawSqlWrite<A, E, R>(
+  table: WatchedTable,
+  write: (client: SqlClient) => Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R | SqlClient> {
+  const tables = watchedTableNames(table)
+  return EffectModule.gen(function* () {
+    const client = yield* SqlClient
+    const result = yield* write(client)
+    const tracking = yield* EffectModule.serviceOption(RawSqlWriteTracking)
+    if (Option.isSome(tracking)) yield* tracking.value(client, tables)
+    return result
+  })
+}
 
 /**
  * Error thrown when executeItemQuery is called on a List without an itemQuery defined.
@@ -387,6 +442,8 @@ export interface ListProps<
   readonly defaultPageSize?: number
   /** Query function returning paginated results */
   readonly query: ListQueryFunction<TOutput, R>
+  /** Refresh after managed Drizzle writes or writes marked with {@link markRawSqlWrite}. */
+  readonly watchTables?: readonly [WatchedTable, ...WatchedTable[]]
   /** Optional export schema overriding the normal list output for CSV exports */
   readonly exportOutput?: TExportOutput
   /** Optional export query overriding the normal list query for CSV exports */
@@ -529,6 +586,7 @@ export class List<
   TCreate extends Schema.Struct.Fields = Schema.Struct.Fields,
 > extends Construct {
   readonly isList = true
+  readonly watchTableNames: readonly string[]
 
   private readonly _create?: ListProps<
     TOutput,
@@ -621,6 +679,7 @@ export class List<
     props: ListProps<TOutput, R, TForm, TExportOutput, TCreate>,
   ) {
     super(scope, id)
+    this.watchTableNames = props.watchTables?.flatMap(watchedTableNames) ?? []
     this.browser = props.browser
     this.createBrowser = props.create?.browser
     this._create = props.create

@@ -72,7 +72,8 @@
       "options": {
         "command": "bun cli/pfcli/src/main.ts import",
         "env": {
-          "PF_LOCAL_GRAPHQL_IMPORT": "1"
+          "PF_LOCAL_GRAPHQL_IMPORT": "1",
+          "PF_LOCAL_GRAPHQL_BOOTSTRAP": "1"
         }
       }
     },
@@ -81,7 +82,8 @@
       "options": {
         "command": "bun runtime/local/src/job-worker/job-worker.ts --check",
         "env": {
-          "NODE_ENV": "development"
+          "NODE_ENV": "development",
+          "PF_LOCAL_GRAPHQL_IMPORT": "1"
         }
       },
       "cache": false,
@@ -138,7 +140,8 @@
       "options": {
         "command": "bun runtime/local/src/job-worker/job-worker-supervisor.ts --watch-worker",
         "env": {
-          "NODE_ENV": "development"
+          "NODE_ENV": "development",
+          "PF_LOCAL_GRAPHQL_IMPORT": "1"
         }
       },
       "continuous": true,

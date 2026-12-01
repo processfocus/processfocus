@@ -14,7 +14,7 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@cedar-policy/cedar-wasm": "^4.14.0",
+    "@cedar-policy/cedar-wasm": "^4.15.0",
     "@effect/platform-node": "4.1.4",
     "@pf/auth-policy": "workspace:*",
     "@pf/request-time": "workspace:*",

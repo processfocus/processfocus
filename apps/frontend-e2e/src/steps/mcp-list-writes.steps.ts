@@ -191,7 +191,7 @@ Then(
         await expect(write(viewOnly, name, args)).resolves.toMatchObject({
           result: {
             isError: true,
-            content: [{ text: expect.stringContaining("View work") }],
+            content: [{ text: "Unknown tool." }],
           },
         })
         await expect(write(office, name, args)).resolves.toMatchObject({

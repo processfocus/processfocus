@@ -10,10 +10,9 @@ import {
 import {
   runAuthenticate,
   runAuthenticateAsFrontend,
-  runAuthenticateAsProviderUser,
   runAuthenticateWithRole,
 } from "../support/auth-helpers"
-import { providerUser } from "../support/provider-user"
+import { providerUser, readerCredentials } from "../support/provider-user"
 import { sleep } from "../support/sleep"
 import type { TestWorld } from "../support/world"
 
@@ -405,10 +404,7 @@ When(
           )
         else assert.deepEqual(state.processStateForExecution, {})
         // Another ordinary participant can observe the persisted mode.
-        const viewer = tokenValue(
-          await runAuthenticateAsProviderUser("employee-2@example.com"),
-        )
-        this.accessToken = viewer
+        this.accessToken = await readerCredentials("employee-2@example.com")
         const visible = await readExecutions(this)
         assert.equal(
           visible.find((item) => item.id === fast)?.withoutWaiting,

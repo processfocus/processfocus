@@ -254,7 +254,9 @@ base secret expires at (D).
 base secret revoked at (D).
 base secret last used at (D).
 base delegation event (A32).
-type delegation "dlg" = owner_provider user, delegation name, optional active delegation name, optional secret revoked at.
+base view only (B).
+type delegation "dlg" = owner_provider user, delegation name, optional active delegation name, optional secret revoked at, view only.
+default delegation its view only = false.
 unique index delegation its ownernameidx = owner_provider user, active delegation name.
 type secret generation "dsg" = delegation, secret verifier, secret issued at, secret expires at, optional secret revoked at, optional secret last used at, parent_secret generation.
 unique index secret generation its verifieridx = secret verifier.
@@ -341,14 +343,6 @@ unique index invitation role its invitationroleidx = invitation, role.
 # We treat oauth storage special, it has no soft delete.
 type oauth storage "oas" = oauth key, key kind, key value, optional key expiry.
 unique index oauth storage its keyidx = oauth key.
-
-# Dashboard MCP OAuth records are separate from issuer credentials.
-base mcp partition (A2048).
-base mcp record key (A64).
-base mcp revision (A36).
-type mcp oauth record "mco" = mcp partition, mcp record key, mcp revision, key value, optional key expiry.
-unique index mcp oauth record its partitionkeyidx = mcp partition, mcp record key.
-index mcp oauth record its expiryidx = key expiry.
 
 # OAuth provider configuration
 base provider name (A64). # OAuth provider name: google, github, etc.

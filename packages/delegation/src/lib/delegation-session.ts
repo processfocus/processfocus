@@ -40,10 +40,15 @@ export const makeDelegationSessionChecker = ({
             .canLogin(new DelegationPrincipal(facts.id, facts), {
               uid: { type: "PF::Application", id: "frontend" },
             })
-            .pipe(Effect.provideService(RequestTime, now)))
+            .pipe(
+              Effect.provideService(RequestTime, now),
+              Effect.mapError(
+                () => new InvalidDelegationSession({ unavailable: true }),
+              ),
+            ))
         )
           return yield* new InvalidDelegationSession()
-      }).pipe(Effect.mapError(() => new InvalidDelegationSession())),
+      }),
   })
 
 export const DelegationSessionServiceIsolated = Layer.effect(

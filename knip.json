@@ -193,7 +193,6 @@
     },
     "apps/www": {
       "entry": ["src/pages/**/*.astro", "astro.config.mjs"],
-      "ignore": ["src/styles/starlight-custom.css"],
       "ignoreDependencies": ["@astrojs/mdx"]
     },
     "apps/frontend": {
@@ -201,8 +200,7 @@
         "scripts/generate-organisation-plugin-composition.ts",
         "scripts/generate-organisation-form-loaders.ts",
         "scripts/assert-dashboard-client-chunks.ts",
-        "test/fixtures/delegation-ui-probe.tsx",
-        "test/fixtures/mcp-access-probe.ts"
+        "test/fixtures/delegation-ui-probe.tsx"
       ],
       "ignore": [
         "lib/effect/index.ts",

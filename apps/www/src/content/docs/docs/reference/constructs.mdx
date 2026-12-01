@@ -1,5 +1,6 @@
 ---
 title: Constructs
+reviewed: true
 ---
 
 Constructs are the basic building blocks in Process Focus.  A
@@ -42,7 +43,21 @@ export const org = new Organisation({
 
 ## Path hierarchy
 
-TODO: explain paths.
+Each construct's immutable name is a segment of its path. Process Focus joins
+the names from the organisation root down to the construct, using `/` between
+segments. For example, a `recruitment` team under `hr` has the path
+`/hr/recruitment`.
 
-Explain how paths are used to construct URLs in the Dashboard. And how
-they are identifiers in Cedar.
+Names need to be unique within their parent. HR and Finance can each define a
+`manager` role and a `purchase-request` process. Their paths distinguish them:
+`/hr/manager` and `/finance/manager` are separate roles, and
+`/hr/purchase-request` and `/finance/purchase-request` are separate processes.
+Changing a display name leaves the path unchanged. Changing an immutable name
+or moving a construct to a different parent changes its path and the paths of
+its children.
+
+The Dashboard uses these paths in URLs. For example, the workflow for
+`/finance/purchase-request` is at `/processes/workflow/finance/purchase-request`.
+In [Cedar policies](/docs/reference/authorisation/cedar-policies/), the path
+identifies the entity within its type: `PF::OrgUnit::"/hr/recruitment"`,
+`PF::Role::"/finance/manager"`, or `PF::Process::"/finance/purchase-request"`.
