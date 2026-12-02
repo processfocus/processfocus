@@ -24,6 +24,8 @@ export default defineConfig({
     "/docs/concepts/starting-processes-on-a-schedule/":
       "/docs/reference/starting-processes-on-a-schedule/",
     "/docs/reference/processes/steps/": "/docs/reference/process-steps/",
+    "/docs/reference/processes/exception-handling/":
+      "/docs/reference/process-flow/exception-handling/",
     "/docs/reference/forms/": "/docs/reference/process-steps/forms/",
     "/docs/reference/embedded-forms/":
       "/docs/reference/process-steps/embedded-forms/",
@@ -224,7 +226,6 @@ export default defineConfig({
                 { slug: "docs/reference/processes/process-state" },
                 { label: "Phases", slug: "docs/reference/processes/phases" },
                 { label: "SLAs", slug: "docs/reference/processes/slas" },
-                { slug: "docs/reference/processes/exception-handling" },
               ],
             },
             {
@@ -245,6 +246,14 @@ export default defineConfig({
                 { slug: "docs/reference/process-steps/public-page-forms" },
                 { slug: "docs/reference/process-steps/system-steps" },
                 { slug: "docs/reference/process-steps/step-context" },
+              ],
+            },
+            {
+              label: "Process flow",
+              items: [
+                { label: "Overview", slug: "docs/reference/process-flow" },
+                { slug: "docs/reference/process-flow/conditions" },
+                { slug: "docs/reference/process-flow/exception-handling" },
               ],
             },
             { label: "GraphQL API", slug: "docs/reference/graphql" },

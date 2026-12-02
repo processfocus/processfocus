@@ -8,9 +8,9 @@ external service or saving a record. Unlike a form step, a system step does
 not have a role and does not wait for a person to complete it.
 
 This example adds an automated step between receiving an order and confirming
-dispatch. In the [Processes example](/docs/reference/processes/#adding-steps),
-replace the final line that connects the steps with the code below, and add
-the imports alongside the existing ones.
+dispatch. Use the [Order fulfilment steps](/docs/reference/processes/#adding-steps)
+and replace the [basic flow](/docs/reference/process-flow/#basic-flow) with the
+code below. Add the imports alongside the existing ones.
 
 ```typescript
 import { NodeStep } from "@pf/process"

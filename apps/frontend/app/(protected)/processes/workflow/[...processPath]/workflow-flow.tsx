@@ -8,8 +8,10 @@ import {
   type NodeMouseHandler,
   ReactFlow,
   ReactFlowProvider,
+  type Viewport,
   applyNodeChanges,
   useReactFlow,
+  useStore,
 } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import type { Edge, Node } from "@xyflow/react"
@@ -18,7 +20,10 @@ import { useWorkflowAutoRefresh } from "./use-workflow-auto-refresh"
 import { WorkflowFormPreviewSheet } from "./workflow-form-preview-sheet"
 import { useTheme } from "@/components/theme-provider"
 import { StepNode } from "@/components/workflow/step-node"
-import { SwimlaneNode } from "@/components/workflow/swimlane-node"
+import {
+  SwimlaneLabels,
+  SwimlaneNode,
+} from "@/components/workflow/swimlane-node"
 import { WorkflowEdge } from "@/components/workflow/workflow-edge"
 import type { ProcessWorkflowQuery } from "@/lib/generated/gql/graphql"
 import { canPreviewWorkflowStepForm } from "@/lib/workflow/form-preview"
@@ -27,6 +32,7 @@ import {
   MIN_CONTAINER_HEIGHT,
   SWIMLANE_VERTICAL_GAP,
   applyMeasuredLayout,
+  constrainWorkflowViewport,
   createInitialLayout,
 } from "@/lib/workflow/layout"
 import type {
@@ -97,6 +103,20 @@ function WorkflowFlowInner({
   }>({ nodes: initialNodes, measuredHeight: null })
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null)
   const { setViewport, getViewport } = useReactFlow()
+  const canvasWidth = useStore((state) => state.width)
+  const lane = nodes.find(
+    (node): node is Node<WorkflowSwimlaneData> => node.type === "swimlane",
+  )
+  const laneWidth = lane?.data.width ?? 0
+  const [requestedViewport, onViewportChange] = useState<Viewport>({
+    x: 0,
+    y: 0,
+    zoom: 1,
+  })
+  const viewport = useMemo(
+    () => constrainWorkflowViewport(requestedViewport, canvasWidth, laneWidth),
+    [requestedViewport, canvasWidth, laneWidth],
+  )
 
   // Memoize edges with highlight info based on hovered node
   const highlightedEdges = useMemo(() => {
@@ -187,24 +207,31 @@ function WorkflowFlowInner({
   }, [])
 
   return (
-    <ReactFlow
-      nodes={nodes}
-      edges={highlightedEdges}
-      {...(colorMode ? { colorMode } : {})}
-      onNodesChange={onNodesChange}
-      onNodeMouseEnter={onNodeMouseEnter}
-      onNodeMouseLeave={onNodeMouseLeave}
-      onNodeClick={onNodeClick}
-      nodeTypes={nodeTypes}
-      edgeTypes={edgeTypes}
-      nodesDraggable={false}
-      nodesConnectable={false}
-      elementsSelectable={true}
-      defaultViewport={{ x: 0, y: 0, zoom: 1 }}
-    >
-      <Controls />
-      <MiniMap />
-    </ReactFlow>
+    <div className="flex h-full">
+      <SwimlaneLabels nodes={nodes} />
+      <div className="min-w-0 flex-1">
+        <ReactFlow
+          nodes={nodes}
+          edges={highlightedEdges}
+          {...(colorMode ? { colorMode } : {})}
+          onNodesChange={onNodesChange}
+          onNodeMouseEnter={onNodeMouseEnter}
+          onNodeMouseLeave={onNodeMouseLeave}
+          onNodeClick={onNodeClick}
+          nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
+          nodesDraggable={false}
+          nodesConnectable={false}
+          elementsSelectable={true}
+          viewport={viewport}
+          onViewportChange={onViewportChange}
+        >
+          <Controls />
+          {/* Leave room for the controls beside the 200px minimap. */}
+          {canvasWidth >= 280 && <MiniMap />}
+        </ReactFlow>
+      </div>
+    </div>
   )
 }
 

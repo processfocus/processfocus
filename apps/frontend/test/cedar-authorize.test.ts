@@ -1,12 +1,8 @@
 import { readFileSync } from "node:fs"
-import * as cedar from "@cedar-policy/cedar-wasm/nodejs"
 import { describe, expect, test } from "vitest"
 import { mock } from "bun:test"
 
 mock.module("server-only", () => ({}))
-// Match the real Node WASM loader used by the hosted server; Bun's test runner
-// does not implement the ESM WASM import used by the Next bundler.
-mock.module("@cedar-policy/cedar-wasm", () => cedar)
 
 const { evaluateWithArtifacts } = await import(
   "../app/(protected)/settings/cedar/cedar-authorize"

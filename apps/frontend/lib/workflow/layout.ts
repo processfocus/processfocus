@@ -1,5 +1,4 @@
-import type { Edge, Node } from "@xyflow/react"
-import { ROLE_LABEL_WIDTH } from "./constants"
+import type { Edge, Node, Viewport } from "@xyflow/react"
 import type {
   WorkflowPhaseInfo,
   WorkflowStepData,
@@ -23,6 +22,16 @@ const EDGE_LABEL_HORIZONTAL_MARGIN = 16
 export const SWIMLANE_VERTICAL_GAP = 20
 export const CONTAINER_PADDING = 40
 export const MIN_CONTAINER_HEIGHT = 400
+
+/** Keep the lanes against the role column even when the whole diagram fits. */
+export function constrainWorkflowViewport(
+  viewport: Viewport,
+  canvasWidth: number,
+  laneWidth: number,
+): Viewport {
+  const minX = Math.min(0, canvasWidth - laneWidth * viewport.zoom)
+  return { ...viewport, x: Math.max(minX, Math.min(0, viewport.x)) }
+}
 
 /**
  * Result of layout functions including nodes, edges, and phase info.
@@ -242,8 +251,12 @@ export function createInitialLayout(workflowData: WorkflowData): LayoutResult {
 
   // Count outgoing and incoming edges per step for handle positioning
   const outgoingEdgeCounts = new Map<string, number>()
+  const stepsWithNormalSuccessors = new Set<string>()
   const incomingEdgeCounts = new Map<string, number>()
   for (const flow of workflowData.flows) {
+    if (!flow.isOnError && flow.deadlineName == null) {
+      stepsWithNormalSuccessors.add(flow.sourceStepId)
+    }
     outgoingEdgeCounts.set(
       flow.sourceStepId,
       (outgoingEdgeCounts.get(flow.sourceStepId) ?? 0) + 1,
@@ -451,17 +464,17 @@ export function createInitialLayout(workflowData: WorkflowData): LayoutResult {
   }
 
   const columnLeftXByColumn = new Map<number, number>()
-  let currentColumnX = ROLE_LABEL_WIDTH + DEFAULT_STEP_GAP
+  let currentColumnX = DEFAULT_STEP_GAP
   for (let column = 1; column <= maxColumn; column += 1) {
     columnLeftXByColumn.set(column, currentColumnX)
     currentColumnX +=
       STEP_WIDTH + (gapWidthByColumn.get(column) ?? DEFAULT_STEP_GAP)
   }
-  const swimlaneWidth = currentColumnX - ROLE_LABEL_WIDTH
+  const swimlaneWidth = currentColumnX
 
   // Create nodes for each display swimlane
   let currentY = 0
-  for (const lane of sortedLanes) {
+  for (const [index, lane] of sortedLanes.entries()) {
     const stepsInLane = lane.steps
     if (stepsInLane.length === 0) continue
 
@@ -474,10 +487,15 @@ export function createInitialLayout(workflowData: WorkflowData): LayoutResult {
     // Use initial height - will be adjusted after measurement
     const swimlaneHeight = INITIAL_SWIMLANE_HEIGHT
 
-    // Create swimlane background node - positioned at x:0 to include role label in bounds
+    // The label column sits outside the pannable steps area.
     const swimlaneNode: Node<WorkflowSwimlaneData> = {
       id: `swimlane-${roleId}`,
       type: "swimlane",
+      className:
+        index % 2 === 0
+          ? "bg-slate-50 dark:bg-slate-900"
+          : "bg-slate-100 dark:bg-slate-800",
+      zIndex: -1,
       position: { x: 0, y: currentY },
       data: {
         roleId,
@@ -501,6 +519,7 @@ export function createInitialLayout(workflowData: WorkflowData): LayoutResult {
       const stepNode: Node<WorkflowStepData> = {
         id: step.id,
         type: "workflowStep",
+        ariaLabel: `${step.name} — Role: ${roleName}`,
         position: {
           x: stepX,
           y: currentY + SWIMLANE_PADDING,
@@ -521,7 +540,7 @@ export function createInitialLayout(workflowData: WorkflowData): LayoutResult {
             : undefined,
           isStartStep: step.isStartStep,
           isEmbedded: step.isEmbedded,
-          outgoingEdgeCount: outgoingEdgeCounts.get(step.id) ?? 0,
+          isEndStep: !stepsWithNormalSuccessors.has(step.id),
           incomingEdgeCount: incomingEdgeCounts.get(step.id) ?? 0,
           sourceHandleSlots: [],
           targetHandleSlots: [],

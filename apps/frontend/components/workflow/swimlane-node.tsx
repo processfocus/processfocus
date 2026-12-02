@@ -1,46 +1,61 @@
-import type { NodeProps } from "@xyflow/react"
-import { Cog } from "lucide-react"
+import { type Node, type NodeProps, useStore } from "@xyflow/react"
+import { Cog, User } from "lucide-react"
 import { ROLE_LABEL_WIDTH } from "@/lib/workflow/constants"
 import type { WorkflowSwimlaneData } from "@/lib/workflow/types"
 
-/**
- * Swimlane background node for workflow visualization.
- * Renders a role label in the top-left corner and a gradient background stripe.
- * System swimlane shows a gear icon.
- */
-export function SwimlaneNode({ data }: NodeProps) {
-  // Safe type assertion: data is guaranteed to be WorkflowSwimlaneData based on
-  // how swimlane nodes are created with proper typing in layout.ts
-  const swimlaneData = data as unknown as WorkflowSwimlaneData
+type LaneNode = Node<WorkflowSwimlaneData, "swimlane">
+
+/** The pannable lane background; SwimlaneLabels owns the fixed role column. */
+export function SwimlaneNode({ data }: NodeProps<LaneNode>) {
   return (
     <div
-      className="-z-10 flex"
-      style={{
-        width: `${swimlaneData.width + ROLE_LABEL_WIDTH}px`,
-        height: `${swimlaneData.height}px`,
-      }}
+      className="border-y border-r border-slate-300 dark:border-slate-500"
+      style={{ width: data.width, height: data.height }}
+    />
+  )
+}
+
+export function SwimlaneLabels({ nodes }: { nodes: Node[] }) {
+  const y = useStore((state) => state.transform[1])
+  const zoom = useStore((state) => state.transform[2])
+
+  return (
+    <section
+      aria-label="Workflow roles"
+      className="@container relative max-w-[32%] shrink-0 overflow-clip"
+      style={{ width: ROLE_LABEL_WIDTH }}
     >
-      {/* Role label box - white background */}
-      <div
-        className="h-full shrink-0 border border-slate-200/80 bg-white pl-2 pr-4 py-3 dark:border-slate-800/70 dark:bg-slate-950/70"
-        style={{ width: ROLE_LABEL_WIDTH }}
-      >
-        <div className="flex items-center gap-2">
-          {swimlaneData.isSystem && (
-            <Cog className="h-5 w-5 text-zinc-500 dark:text-zinc-400" />
-          )}
-          <p className="text-lg font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-200">
-            {swimlaneData.roleName}
-          </p>
-        </div>
-        {swimlaneData.responsibility && (
-          <p className="mt-1 text-base text-slate-500 leading-tight dark:text-slate-400">
-            {swimlaneData.responsibility}
-          </p>
-        )}
-      </div>
-      {/* Swimlane area - slate background */}
-      <div className="h-full flex-1 border-y border-r border-slate-200/70 bg-gradient-to-r from-slate-50/80 via-slate-50/30 to-transparent dark:border-slate-800/50 dark:from-slate-900/40 dark:via-slate-900/20" />
-    </div>
+      {nodes
+        .filter((node): node is LaneNode => node.type === "swimlane")
+        .map(({ id, position, data }) => {
+          const top = y + position.y * zoom
+          const bottom = top + data.height * zoom
+          if (bottom <= 0) return null
+          const RoleIcon = data.isSystem ? Cog : User
+          return (
+            <div
+              key={id}
+              className="absolute inset-x-0 overflow-y-auto border border-slate-300 bg-white p-1 @min-[10rem]:p-2 dark:border-slate-500 dark:bg-slate-950"
+              style={{
+                top: Math.max(0, top),
+                height: bottom - Math.max(0, top),
+              }}
+            >
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-700 [overflow-wrap:anywhere] @min-[10rem]:text-sm dark:text-slate-200">
+                <RoleIcon
+                  aria-hidden
+                  className="me-1 inline-block size-4 align-text-bottom"
+                />
+                {data.roleName}
+              </p>
+              {data.responsibility && (
+                <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+                  {data.responsibility}
+                </p>
+              )}
+            </div>
+          )
+        })}
+    </section>
   )
 }

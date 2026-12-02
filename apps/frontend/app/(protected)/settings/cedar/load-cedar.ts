@@ -1,6 +1,6 @@
 import "server-only"
 
-import { schemaToJson } from "@cedar-policy/cedar-wasm"
+import { schemaToJson } from "@cedar-policy/cedar-wasm/nodejs"
 import { getFrontendJwt } from "@pf/auth-session"
 import type {
   AuthorizationAction,

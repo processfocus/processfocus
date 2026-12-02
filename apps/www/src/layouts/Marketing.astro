@@ -1,5 +1,8 @@
 ---
 import "../styles/brand-theme.css"
+
+// biome-ignore lint/correctness/noUnusedVariables: Used by the Astro template.
+const githubUrl = "https://github.com/processfocus/processfocus"
 ---
 
 <html lang="en">
@@ -34,8 +37,8 @@ import "../styles/brand-theme.css"
           <button type="button" popovertarget="products-menu">Products</button>
           <div class="menu" id="products-menu" popover="auto">
             <div class="menu-options wrap">
-              <a href="/builders/#open-source">Open Source<small>Run Process Focus on your own infrastructure.</small></a>
-              <a href="/builders/#cloud">Cloud<small>Deploy your processes to a managed environment.</small></a>
+              <a href={githubUrl}>Open Source on GitHub<small>Process Focus is an open source project you can run on your own infrastructure.</small></a>
+              <a href="/builders/#cloud">Process Focus Cloud<small>Deploy your Process Focus project to our cloud for dependable, affordable hosting.</small></a>
             </div>
           </div>
         </div>
@@ -50,6 +53,7 @@ import "../styles/brand-theme.css"
         <a href="/privacy/">Privacy policy</a>
         <a href="/sitemap/">Sitemap</a>
         <a href="/builders/">For builders</a>
+        <a href={githubUrl}>GitHub</a>
       </nav>
       <nav aria-label="Social media" class="social-links">
         <a href="https://x.com/processfocuscom" target="_blank" rel="noopener" aria-label="Process Focus on X (opens in a new tab)">
@@ -57,6 +61,9 @@ import "../styles/brand-theme.css"
         </a>
         <a href="https://www.linkedin.com/company/process-focus" target="_blank" rel="noopener" aria-label="Process Focus on LinkedIn (opens in a new tab)">
           <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M20.45 20.45h-3.56v-5.57c0-1.33-.03-3.04-1.85-3.04-1.86 0-2.14 1.45-2.14 2.94v5.67H9.34V9h3.42v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.61 0 4.27 2.38 4.27 5.47v6.27ZM5.32 7.43a2.06 2.06 0 1 1 0-4.12 2.06 2.06 0 0 1 0 4.12ZM7.1 20.45H3.54V9H7.1v11.45ZM22.23 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.46c.98 0 1.77-.77 1.77-1.73V1.73C24 .77 23.21 0 22.23 0Z"/></svg>
+        </a>
+        <a href={githubUrl} target="_blank" rel="noopener" aria-label="Process Focus on GitHub (opens in a new tab)">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg>
         </a>
       </nav>
     </footer>

@@ -22,8 +22,8 @@ export interface WorkflowStepData extends Record<string, unknown> {
   phaseIndex?: number | undefined
   isStartStep: boolean
   isEmbedded: boolean
-  /** Number of outgoing edges from this step (for handle positioning) */
-  outgoingEdgeCount: number
+  /** Normal completion ends this branch, regardless of error or deadline handlers. */
+  isEndStep: boolean
   /** Number of incoming edges to this step (for handle positioning) */
   incomingEdgeCount: number
   /** Source-side flow line anchor positions to render */
