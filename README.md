@@ -11,7 +11,7 @@ Install the Bun and Node versions in mise.toml, then run:
 bun install --frozen-lockfile
 bun run lint
 bun run lint:project-boundaries
-bun scripts/nx-quiet.ts run @pf/demo:build
+bun nx run @pf/demo:build
 ```
 
 The examples are examples/demo and examples/on-boarding. Set MY_EMAIL for
@@ -21,7 +21,7 @@ communicate with the hosting API; the hosted service implementation is separate.
 To build the generic Dashboard with a temporary local backend:
 
 ```sh
-bun scripts/nx-quiet.ts run @processfocus/runtime-local:dashboard-build
+bun nx run @processfocus/runtime-local:dashboard-build
 ```
 
 The Dashboard build requires Linux, Git, curl, flock, and setsid. It supervises
