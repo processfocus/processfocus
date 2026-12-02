@@ -10,7 +10,6 @@ import {
   assertDashboardBuild,
   dashboardDirectory,
   dashboardEnvironment,
-  nextCommand,
   prepareDashboardBuild,
   recordDashboardBuild,
 } from "./dashboard-build"
@@ -126,19 +125,17 @@ export const startLocalRuntime = async (
 
   const children: Bun.Subprocess[] = []
   const spawn = ({
-    entry,
+    command,
     args = [],
     cwd = runtimeRoot,
     childEnv = env,
-    executable = process.execPath,
   }: {
-    readonly entry: string
+    readonly command: string
     readonly args?: readonly string[]
     readonly cwd?: string
     readonly childEnv?: NodeJS.ProcessEnv
-    readonly executable?: string
   }) => {
-    const child = Bun.spawn([executable, entry, ...args], {
+    const child = Bun.spawn([process.execPath, command, ...args], {
       cwd,
       env: childEnv,
       stdin: "inherit",
@@ -184,7 +181,7 @@ export const startLocalRuntime = async (
   try {
     rmSync(resolve(runtimeRoot, ".auth-port.json"), { force: true })
     const auth = spawn({
-      entry: fileURLToPath(
+      command: fileURLToPath(
         new URL("./authentication-server.mjs", import.meta.url),
       ),
       args: options.authPort === undefined ? [] : ["--port", String(authPort)],
@@ -204,7 +201,7 @@ export const startLocalRuntime = async (
 
     rmSync(resolve(runtimeRoot, ".graphql-port.json"), { force: true })
     const graphql = spawn({
-      entry: fileURLToPath(new URL("./graphql-server.mjs", import.meta.url)),
+      command: fileURLToPath(new URL("./graphql-server.mjs", import.meta.url)),
       args: [
         ...(options.graphqlPort === undefined
           ? []
@@ -232,11 +229,10 @@ export const startLocalRuntime = async (
     if (options.build) {
       const app = prepareDashboardBuild(env)
       const build = spawn({
-        entry: nextCommand(),
-        args: ["build"],
+        command: "run",
+        args: ["--bun", "next", "build"],
         cwd: app,
         childEnv: dashboardEnvironment(env),
-        executable: "node",
       })
       const result = await Promise.race(
         children.map(async (child) => ({ child, code: await child.exited })),
@@ -256,7 +252,7 @@ export const startLocalRuntime = async (
     env["PF_LOCAL_QUEUE_STATE_FILE"] = workerStateFile
     rmSync(workerStateFile, { force: true })
     const worker = spawn({
-      entry: fileURLToPath(
+      command: fileURLToPath(
         new URL("./job-worker-supervisor.mjs", import.meta.url),
       ),
       args: ["--org", orgPath],
@@ -280,7 +276,7 @@ export const startLocalRuntime = async (
       throw new Error("Timed out waiting for local queue worker readiness")
     })()
     spawn({
-      entry: cli,
+      command: cli,
       args: ["import", "--watch", "--watch-skip-initial", orgPath],
     })
 
@@ -293,8 +289,10 @@ export const startLocalRuntime = async (
         `${JSON.stringify({ port: dashboardPort })}\n`,
       )
       spawn({
-        entry: nextCommand(),
+        command: "run",
         args: [
+          "--bun",
+          "next",
           "start",
           "--port",
           String(dashboardPort),
@@ -303,7 +301,6 @@ export const startLocalRuntime = async (
         ],
         cwd: dashboardDirectory(runtimeRoot),
         childEnv: dashboardEnvironment(env),
-        executable: "node",
       })
       await waitForHttp(`${dashboardUrl}/_pf/health`)
     }

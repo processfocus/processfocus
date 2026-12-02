@@ -5,7 +5,7 @@ GraphQL API, background jobs, and an organisation import watcher.
 
 ## Run an organisation project
 
-Install Bun and Node.js, then add the local runtime to your organisation project.
+Install Bun, then add the local runtime to your organisation project.
 Use matching releases of the Process Focus packages:
 
 ```bash

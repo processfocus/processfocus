@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest"
 import type { ProcessWorkflowQuery } from "../lib/generated/gql/graphql"
-import { ROLE_LABEL_WIDTH } from "../lib/workflow/constants"
 import {
   BRANCH_TRACK_GAP,
   DEFAULT_STEP_GAP,
   applyMeasuredLayout,
+  constrainWorkflowViewport,
   createInitialLayout,
 } from "../lib/workflow/layout"
 import type {
@@ -107,6 +107,50 @@ function getWorkflowStepData(
     | WorkflowStepData
     | undefined
 }
+
+test.each([
+  { x: 50, zoom: 1, expected: 0 },
+  { x: -80, zoom: 1, expected: -80 },
+  { x: -900, zoom: 1.5, expected: -800 },
+  { x: -100, zoom: 0.5, expected: 0 },
+])(
+  "constrains horizontal pan at x=$x and zoom=$zoom",
+  ({ x, zoom, expected }) => {
+    expect(constrainWorkflowViewport({ x, y: -20, zoom }, 400, 800)).toEqual({
+      x: expected,
+      y: -20,
+      zoom,
+    })
+  },
+)
+
+test.each([
+  { deadlineName: "Reminder", expectedEnd: true },
+  { deadlineName: null, expectedEnd: false },
+])(
+  "distinguishes deadline handlers from normal successors: $deadlineName",
+  ({ deadlineName, expectedEnd }) => {
+    const role = { id: "owner", name: "Owner" }
+    const workflow = createWorkflowData([role, role], [])
+    const { nodes } = createInitialLayout({
+      ...workflow,
+      flows: [
+        {
+          id: "flow",
+          sourceStepId: "step-1",
+          targetStepId: "step-2",
+          deadlineName,
+          isOnError: false,
+          isElse: false,
+          taggedErrors: null,
+          schedule: null,
+          condition: null,
+        },
+      ],
+    })
+    expect(getWorkflowStepData(nodes, "step-1")?.isEndStep).toBe(expectedEnd)
+  },
+)
 
 describe("createInitialLayout swimlane ordering", () => {
   test("orders swimlanes by responsibility order when all have order", () => {
@@ -417,10 +461,7 @@ describe("createInitialLayout swimlane ordering", () => {
     const inferredStepWidth =
       positions["step-2"] - positions["step-1"] - DEFAULT_STEP_GAP
     const expectedStepsAreaWidth =
-      positions["step-2"] +
-      inferredStepWidth +
-      DEFAULT_STEP_GAP -
-      ROLE_LABEL_WIDTH
+      positions["step-2"] + inferredStepWidth + DEFAULT_STEP_GAP
 
     expect(widths["swimlane-role-a"]).toBe(expectedStepsAreaWidth)
   })
@@ -529,7 +570,7 @@ describe("createInitialLayout swimlane ordering", () => {
     )
   })
 
-  test("widens the column gap for long tagged onError labels", () => {
+  test("shows a tagged error path without treating it as a normal successor", () => {
     const workflowData: WorkflowData = {
       processId: "process-1",
       processName: "onError Gap Process",
@@ -584,7 +625,7 @@ describe("createInitialLayout swimlane ordering", () => {
       ],
     }
 
-    const { edges } = createInitialLayout(workflowData)
+    const { nodes, edges } = createInitialLayout(workflowData)
     const positions = getStepXPositions(workflowData)
     const edgeData = edges[0]?.data as
       | { gapWidth?: number; labelMaxWidth?: number }
@@ -593,6 +634,7 @@ describe("createInitialLayout swimlane ordering", () => {
     expect(edges[0]?.label).toBe(
       "onError(ValidationError, TimeoutException, NetworkError)",
     )
+    expect(getWorkflowStepData(nodes, "step-1")?.isEndStep).toBe(true)
     expect(edgeData?.gapWidth).toBeGreaterThan(80)
     expect(edgeData?.labelMaxWidth).toBeGreaterThan(80)
     expect(positions["step-2"] - positions["step-1"]).toBeGreaterThan(360)

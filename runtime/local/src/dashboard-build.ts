@@ -199,6 +199,12 @@ export const prepareDashboardBuild = (env: NodeJS.ProcessEnv): string => {
     mkdirSync(dirname(target), { recursive: true })
     symlinkSync(packageRoot, target, "dir")
   }
+  const bin = resolve(stage, "node_modules/.bin")
+  mkdirSync(bin, { recursive: true })
+  symlinkSync(
+    Bun.resolveSync("next/dist/bin/next", distribution()),
+    resolve(bin, "next"),
+  )
   const app = dashboardDirectory(root)
   const orgDist = resolve(env["PF_ORG"] ?? root, "dist")
   for (const [source, target] of [
@@ -242,5 +248,3 @@ export const recordDashboardBuild = async (
     { mode: 0o600 },
   )
 }
-export const nextCommand = (): string =>
-  Bun.resolveSync("next/dist/bin/next", distribution())

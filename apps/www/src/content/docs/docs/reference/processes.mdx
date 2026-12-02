@@ -1,14 +1,11 @@
 ---
 title: Processes
 reviewed: true
-description: Define a process and connect its steps.
+description: Define a process and its steps.
 ---
 
-A process is a series of connected step done in your organisation to
-achieve a particular organisational outcome.
-
-See [Exception handling](/docs/reference/processes/exception-handling/) for
-how to retry a failed system step or route it to a recovery step.
+A process is a series of connected steps that your organisation carries out
+to achieve an outcome.
 
 ## Creating a process
 
@@ -27,8 +24,8 @@ export const orderFulfilment = new Process(org, "order-fulfilment", {
 
 ## Adding steps
 
-Create steps under the process, then connect them in the order they should
-run. This example uses two form steps with previously defined roles:
+Create steps under the process. This example uses two form steps with
+previously defined roles:
 `sales` records the order number, and `warehouse` records the tracking number
 when the order ships.
 
@@ -45,12 +42,7 @@ const confirmDispatch = new Form(orderFulfilment, "Confirm dispatch", {
   role: warehouse,
   form: Schema.Struct({ trackingNumber: TextField({ label: "Tracking number" }) }),
 })
-
-orderFulfilment
-  .start(receiveOrder)
-  .next(confirmDispatch)
-  .end()
 ```
 
-`start()` sets the first step, `next()` connects it to the following step,
-and `end()` marks the current step as the end of the process.
+See [Basic flow](/docs/reference/process-flow/#basic-flow) to connect these
+steps in the order they should run.

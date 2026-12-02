@@ -13,7 +13,7 @@ import {
   preparsePolicySet,
   preparseSchema,
   statefulIsAuthorized,
-} from "@cedar-policy/cedar-wasm"
+} from "@cedar-policy/cedar-wasm/nodejs"
 import type {
   AuthorizationEvalInput,
   AuthorizationEvalResult,
