@@ -52,9 +52,11 @@ it.each([false, true])(
   async (appsync) => {
     const root = mkdtempSync(join(tmpdir(), "workload-deploy-"))
     mkdirSync(join(root, "dist"))
+    mkdirSync(join(root, "src"))
+    writeFileSync(join(root, "src/index.ts"), "export const org = {}\n")
     writeFileSync(
-      join(root, "dist/deploy-manifest.json"),
-      '{"platformRef":"trunk"}',
+      join(root, "src/cloud-deploy.ts"),
+      'export const cloudDeploy = { platformRef: "trunk" }\n',
     )
     const key = generateKeyPairSync("rsa", { modulusLength: 2048 })
     const jwk = {

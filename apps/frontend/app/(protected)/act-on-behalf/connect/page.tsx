@@ -9,10 +9,24 @@ import {
 } from "../actions"
 import { ConsentForm } from "./consent-form"
 import { getSessionWithTokenAndExpiry } from "@/lib/auth/session"
-import { delegationIssuerRequest, readAuthorization } from "@/lib/mcp/oauth"
+import {
+  delegationIssuerRequest,
+  isMcpClientId,
+  readAuthorization,
+} from "@/lib/mcp/oauth"
 import { mcpOriginForHost } from "@/lib/mcp/origin"
 
 export const instant = false
+
+type ConsentFailure =
+  | Extract<
+      Awaited<ReturnType<typeof readAuthorization>>,
+      { kind: "error" }
+    >["reason"]
+  | "host_mismatch"
+  | "no_session"
+
+const signInMessage = "Sign in with your own account to connect this app."
 
 export default async function Connect({
   searchParams,
@@ -24,15 +38,34 @@ export default async function Connect({
     if (typeof value !== "string") return <p>Invalid connection request.</p>
     query.set(key, value)
   }
-  const origin = mcpOriginForHost((await headers()).get("host"))
-  const flow = origin && (await readAuthorization(query, origin))
-  const session = await getSessionWithTokenAndExpiry()
-  if (!flow || !session)
-    return (
-      <p>This connection requires a valid app request and a human sign-in.</p>
-    )
-  const ownerId = session.userId
   const requestId = randomUUID()
+  const reject = (reason: ConsentFailure, message: string) => {
+    const clientId = query.get("client_id")
+    console.warn(
+      JSON.stringify({
+        message: "MCP OAuth request rejected",
+        reason,
+        action: "mcpConsent",
+        environment: process.env["PF_ENV"] ?? "local",
+        requestId,
+        ...(isMcpClientId(clientId) ? { clientId } : {}),
+      }),
+    )
+    return <p>{message}</p>
+  }
+  const origin = mcpOriginForHost((await headers()).get("host"))
+  if (!origin)
+    return reject(
+      "host_mismatch",
+      "This connection must be opened on the organisation's Backend address.",
+    )
+  const authorization = await readAuthorization(query, origin)
+  if (authorization.kind === "error")
+    return reject(authorization.reason, authorization.message)
+  const { flow } = authorization
+  const session = await getSessionWithTokenAndExpiry()
+  if (!session) return reject("no_session", signInMessage)
+  const ownerId = session.userId
   const deadline = Date.now() + 600_000
   const human =
     "email" in session && session.humanSession && !session.delegation
@@ -40,17 +73,12 @@ export default async function Connect({
     ? await getDelegationIssuanceEligibility()
     : {
         kind: "denied" as const,
-        message: "Sign in with your own account to connect this app.",
+        message: signInMessage,
       }
   async function confirm(data: FormData) {
     "use server"
     const current = await getSessionWithTokenAndExpiry()
-    if (
-      !flow ||
-      !current ||
-      current.userId !== ownerId ||
-      Date.now() >= deadline
-    )
+    if (!current || current.userId !== ownerId || Date.now() >= deadline)
       return {
         kind: "error" as const,
         blocked: true as const,
@@ -66,7 +94,7 @@ export default async function Connect({
       return {
         kind: "error" as const,
         blocked: true as const,
-        message: "Sign in with your own account to connect this app.",
+        message: signInMessage,
       }
     const access = data.get("access")
     if (access !== "read" && !(access === "act" && flow.allowAct))

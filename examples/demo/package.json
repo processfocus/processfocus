@@ -14,6 +14,7 @@
     "@pf/process": "workspace:*",
     "@pf/request-time": "workspace:*",
     "@pf/service-drizzle-sqlite": "workspace:*",
+    "@processfocus/cloud-deploy": "workspace:*",
     "@processfocus/plugin-aws-lambda": "workspace:*",
     "@processfocus/plugin-posthog": "workspace:*",
     "@processfocus/runtime": "workspace:*",

@@ -68,11 +68,7 @@ const REQUEST_UPLOAD_URL_MUTATION = `
 `
 
 // Keep legacy deploys compatible with Backends that don't have the newer fields.
-const startDeployMutation = (platform: {
-  platformRef?: string
-  platformSource?: "public"
-  processfocusVersion?: string
-}) => {
+const startDeployMutation = (platform: typeof DeployPlatform.Type) => {
   const fields = Object.keys(platform)
   return `
   mutation StartDeploy($projectId: String!, $environmentId: String!, $fileId: String!, $executionId: ID, ${fields.map((field) => `$${field}: String!`).join(", ")}) {
@@ -84,11 +80,61 @@ const startDeployMutation = (platform: {
 `
 }
 
-const DeployPlatform = Schema.Struct({
-  platformRef: Schema.optional(Schema.Trim.check(Schema.isMinLength(1))),
-  platformSource: Schema.optional(Schema.Literals(["private", "public"])),
-  processfocusVersion: Schema.optional(Schema.NonEmptyString),
-})
+const DeployPlatform = Schema.Union([
+  Schema.Struct({
+    platformRef: Schema.NonEmptyString,
+    platformSource: Schema.optionalKey(Schema.Literal("public")),
+  }),
+  Schema.Struct({ processfocusVersion: Schema.NonEmptyString }),
+])
+
+const DeployPlatformReply = Schema.Union([
+  Schema.Struct({
+    platform: DeployPlatform,
+    warning: Schema.optional(Schema.String),
+  }),
+  Schema.Struct({ error: Schema.String }),
+])
+
+const readDeployPlatform = (orgPath: string, environmentId: string) =>
+  Effect.gen(function* () {
+    const reply = yield* Effect.tryPromise({
+      try: async () => {
+        const entrypoint = fileURLToPath(
+          typeof PFCLI_DISTRIBUTION_BUILD === "undefined"
+            ? new URL("../read-deploy-platform-main.ts", import.meta.url)
+            : new URL("./read-deploy-platform.mjs", import.meta.url),
+        )
+        // Match the build's environment without mutating it in this process.
+        let reply: unknown
+        const child = Bun.spawn([process.execPath, entrypoint, orgPath], {
+          env: { ...process.env, PF_ENV: environmentId },
+          stdout: "inherit",
+          stderr: "inherit",
+          ipc: (message: unknown) => {
+            reply = message
+          },
+        })
+        const exitCode = await child.exited
+        if (exitCode !== 0) {
+          throw new Error(`Platform selection exited with code ${exitCode}`)
+        }
+        return Schema.decodeUnknownSync(DeployPlatformReply)(reply)
+      },
+      catch: (cause) =>
+        new CliError({
+          message: "Failed to read platform selection for cloud deploy.",
+          cause,
+        }),
+    })
+    if ("error" in reply) {
+      return yield* new CliError({
+        message: `Invalid platform selection for cloud deploy: ${reply.error}`,
+      })
+    }
+    if (reply.warning) yield* Console.warn(`Warning: ${reply.warning}`)
+    return reply.platform
+  })
 
 const ACTIVE_DEPLOY_QUERY = `
   query ActiveDeploy($projectId: String!, $environmentId: String!) {
@@ -570,31 +616,8 @@ export const runDeploy = (
         }),
     })
 
+    const platform = yield* readDeployPlatform(absoluteOrgPath, environmentId)
     yield* Console.log(`Creating artifact from ${distPath}`)
-    const platform = yield* Effect.try({
-      try: () => {
-        const { platformRef, platformSource, processfocusVersion } =
-          Schema.decodeUnknownSync(DeployPlatform)(
-            JSON.parse(
-              readFileSync(path.join(distPath, "deploy-manifest.json"), "utf8"),
-            ),
-          )
-        if (processfocusVersion && !platformRef && !platformSource)
-          return { processfocusVersion }
-        if (platformRef && !processfocusVersion)
-          return {
-            platformRef,
-            ...(platformSource === "public" && { platformSource }),
-          }
-        throw new Error("Expected exactly one platform selection")
-      },
-      catch: (cause) =>
-        new CliError({
-          message:
-            'Install processfocus from the npm registry with Bun, npm, pnpm, or Yarn with node_modules, or set Organisation.platformRef to a branch or exact commit and optionally set Organisation.platformSource to "private" or "public".',
-          cause,
-        }),
-    })
     yield* prepareArtifact(absoluteOrgPath, zipPath)
 
     yield* Effect.try({

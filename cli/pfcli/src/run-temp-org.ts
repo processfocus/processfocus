@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 
-import { spawnSync } from "node:child_process"
+import { spawn } from "node:child_process"
 import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { constants, tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { NodeServices } from "@effect/platform-node"
 import { Effect } from "effect"
@@ -56,13 +56,45 @@ const parseArgs = (argv: string[]) => {
 const main = async () => {
   const { orgPath, mode, commandArgs } = parseArgs(Bun.argv.slice(2))
   const sourceOrgPath = resolve(workspaceRoot, orgPath)
-  const tempRoot = process.env["PF_TEMP_ORG_ROOT"] ?? tmpdir()
+  const tempRoot = resolve(process.env["PF_TEMP_ORG_ROOT"] ?? tmpdir())
   mkdirSync(tempRoot, { recursive: true })
   const tempOrgPath = mkdtempSync(
     join(tempRoot, `pf-temp-org-${basename(orgPath)}-`),
   )
   const originalCwd = process.cwd()
   const originalPfOrg = process.env["PF_ORG"]
+  let child: ReturnType<typeof spawn> | undefined
+  let signalExitCode: number | undefined
+  let killTimeout: ReturnType<typeof setTimeout> | undefined
+
+  const cleanup = () => {
+    try {
+      rmSync(tempOrgPath, {
+        recursive: true,
+        force: true,
+        maxRetries: 3,
+        retryDelay: 50,
+      })
+    } catch (error) {
+      console.error(`Could not remove temporary org at ${tempOrgPath}:`, error)
+      process.exitCode ||= 1
+    }
+  }
+
+  const stop = (signal: NodeJS.Signals) => {
+    if (signalExitCode !== undefined) return
+    signalExitCode = 128 + constants.signals[signal]
+    if (!child) process.exit(signalExitCode)
+
+    const runningChild = child
+    runningChild.kill(signal)
+    // Leave time for removal before Playwright's five-second kill deadline.
+    killTimeout = setTimeout(() => runningChild.kill("SIGKILL"), 4_000)
+  }
+
+  process.on("SIGINT", stop)
+  process.on("SIGTERM", stop)
+  process.once("exit", cleanup)
 
   try {
     cpSync(sourceOrgPath, tempOrgPath, { recursive: true })
@@ -93,7 +125,7 @@ const main = async () => {
       return
     }
 
-    const result = spawnSync(command, commandRestArgs, {
+    const runningChild = spawn(command, commandRestArgs, {
       cwd: workspaceRoot,
       env: {
         ...process.env,
@@ -102,21 +134,25 @@ const main = async () => {
       },
       stdio: "inherit",
     })
+    child = runningChild
 
-    if (result.error) {
-      throw result.error
-    }
-
-    process.exitCode = result.status ?? 1
-    return
+    const status = await new Promise<number | null>((resolve, reject) => {
+      runningChild.once("exit", resolve)
+      runningChild.once("error", reject)
+    })
+    process.exitCode = signalExitCode ?? status ?? 1
   } finally {
+    clearTimeout(killTimeout)
     process.chdir(originalCwd)
     if (originalPfOrg === undefined) {
       delete process.env["PF_ORG"]
     } else {
       process.env["PF_ORG"] = originalPfOrg
     }
-    rmSync(tempOrgPath, { recursive: true, force: true })
+    cleanup()
+    process.off("exit", cleanup)
+    process.off("SIGINT", stop)
+    process.off("SIGTERM", stop)
   }
 }
 

@@ -7,6 +7,8 @@ import {
   type DashboardMetrics,
   DashboardSection,
   type RoleLoadItem,
+  type SlaBucket,
+  type TrendPoint,
 } from "@/components/DashboardSection"
 import { DashboardSkeleton } from "@/components/dashboard-skeleton"
 import { MobileHomeSwitchboard } from "@/components/mobile-home-switchboard"
@@ -27,11 +29,6 @@ import {
   useTodoCollection,
 } from "@/lib/collections/todo-collection-provider"
 import { getMobileHomeViewModel } from "@/lib/mobile-home-view-model"
-import {
-  type SlaBucket,
-  type TrendPoint,
-  executions as mockExecutions,
-} from "@/lib/mock-data"
 import { computeTodoStatus } from "@/lib/todo-utils"
 
 /** Type guard to check if a value is a non-null string */
@@ -298,7 +295,6 @@ function DashboardInner({
         trend={liveTrend}
         sla={dashboardSummary.slaDistribution}
         roleLoad={dashboardSummary.roleLoad}
-        recentExecutions={mockExecutions}
         liveRecentExecutions={liveExecutionsQuery.data ?? []}
       />
     </div>

@@ -171,9 +171,11 @@ When(
 )
 
 Then(
-  "the todo queue should show a custom view with {string}",
-  async ({ page }, stepName: string) => {
-    await expect(page.getByText("Custom view")).toBeVisible()
+  "the {string} filter should be selected and show {string}",
+  async ({ page }, status: string, stepName: string) => {
+    await expect(
+      page.getByRole("button", { name: status, exact: true }),
+    ).toHaveAttribute("aria-pressed", "true")
     await expect(getTodoCardWithDoAction(page, stepName)).toBeVisible({
       timeout: 15000,
     })
@@ -187,11 +189,36 @@ When(
   },
 )
 
+When("I cycle todo density with the keyboard", async ({ page }) => {
+  const sort = page.getByRole("combobox", { name: "Sort" })
+  const comfortable = page.getByRole("button", {
+    name: "Density: Comfortable",
+  })
+  const compact = page.getByRole("button", { name: "Density: Compact" })
+  await sort.focus()
+  await page.keyboard.press("Tab")
+  await expect(comfortable).toBeFocused()
+  await page.keyboard.press("Enter")
+  await expect(compact).toBeFocused()
+  await page.keyboard.press("Space")
+  await expect(comfortable).toBeFocused()
+})
+
+Then(
+  "the todo queue should still be sorted by {string}",
+  async ({ page }, sortName: string) => {
+    await expect(page.getByRole("combobox", { name: "Sort" })).toHaveValue(
+      sortName,
+    )
+  },
+)
+
 Then("I should see the mobile todo worklist", async ({ page }) => {
   await expect(page.getByRole("link", { name: /^Do / }).first()).toBeVisible({
     timeout: 15000,
   })
   await expect(page.getByRole("combobox")).toHaveCount(0)
+  await expect(page.getByRole("button", { name: /^Density:/ })).toHaveCount(0)
 })
 
 When(

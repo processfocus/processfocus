@@ -169,14 +169,15 @@ Then(
 )
 
 Then("To-Dos filter misses describe the active filters", async ({ page }) => {
-  await page.getByRole("button", { name: "Drafts", exact: true }).click()
+  await page.getByRole("button", { name: "Low", exact: true }).click()
   await expect(
     page.getByRole("heading", { name: "No todos match these filters" }),
   ).toBeVisible()
   await expect(
     page.getByRole("heading", { name: "No to-dos yet" }),
   ).not.toBeVisible()
-  await page.getByRole("button", { name: "All Tasks", exact: true }).click()
+  await page.getByRole("button", { name: "Clear filters", exact: true }).click()
+  await expect(visibleTodo(page)).toBeVisible()
 })
 
 When(
@@ -211,16 +212,20 @@ Then(
       page.getByLabel("Loading to-dos", { exact: true }),
     ).not.toBeVisible()
     // A filter miss is still incomplete while this reopened cache is syncing.
-    const drafts = page.getByRole("button", { name: "Drafts", exact: true })
-    if (await drafts.isVisible()) {
-      await drafts.click()
+    const lowPriority = page.getByRole("button", { name: "Low", exact: true })
+    if (await lowPriority.isVisible()) {
+      await lowPriority.click()
+      await expect(visibleTodo(page)).not.toBeVisible()
       await expect(
         page.getByRole("heading", { name: "No todos match these filters" }),
       ).not.toBeVisible()
       await expect(
         page.getByRole("status").filter({ hasText: "Loading todos..." }),
       ).toBeVisible()
-      await page.getByRole("button", { name: "All Tasks", exact: true }).click()
+      await page
+        .getByRole("button", { name: "Clear filters", exact: true })
+        .click()
+      await expect(visibleTodo(page)).toBeVisible()
     }
     const failure = page.waitForResponse(
       (response) =>

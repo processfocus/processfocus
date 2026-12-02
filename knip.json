@@ -67,6 +67,10 @@
       "entry": ["src/index.ts", "test/**/*.{test,spec}.ts"],
       "project": ["src/**/*.{ts,tsx}", "test/**/*.ts"]
     },
+    "packages/cloud-deploy": {
+      "entry": ["test/**/*.spec.ts"],
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    },
     "packages/sdk": {
       "ignore": ["dist/**"]
     },
@@ -177,6 +181,7 @@
     "cli/pfcli": {
       "entry": [
         "src/main.ts",
+        "src/read-deploy-platform-main.ts",
         "src/prepare-deployment-artifact-main.ts",
         "src/bundle-organisation-main.ts",
         "test/fixtures/artifact-roundtrip/src/index.ts"
@@ -192,7 +197,7 @@
       "entry": ["src/main.ts", "test/**/*.spec.ts"]
     },
     "apps/www": {
-      "entry": ["src/pages/**/*.astro", "astro.config.mjs"],
+      "entry": ["src/pages/**/*.astro", "astro.config.mjs", "src/analytics.js"],
       "ignoreDependencies": ["@astrojs/mdx"]
     },
     "apps/frontend": {
@@ -236,7 +241,7 @@
       "ignore": ["assets/pf-docker-step-runner.mjs", "assets/pf-fetch-url.mjs"]
     },
     "examples/demo": {
-      "entry": ["src/index.ts", "test/fixtures/*.ts"],
+      "entry": ["src/index.ts", "src/cloud-deploy.ts", "test/fixtures/*.ts"],
       "ignoreDependencies": [
         "@pf/layer-turso-cloud",
         "@pf/layer-turso-local",
@@ -244,6 +249,7 @@
       ]
     },
     "examples/on-boarding": {
+      "entry": ["src/cloud-deploy.ts"],
       "ignoreDependencies": ["@tursodatabase/database"]
     },
     "plugins/*": {

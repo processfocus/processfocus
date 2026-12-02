@@ -7,6 +7,7 @@ export const RELEASE_PACKAGES: readonly string[] = [
   "@processfocus/cli",
   "@processfocus/pforg",
   "@processfocus/hosting-contract",
+  "@processfocus/cloud-deploy",
   "@processfocus/plugin-aws-lambda",
   "@processfocus/plugin-docker",
   "@processfocus/plugin-google-drive",
@@ -15,7 +16,7 @@ export const RELEASE_PACKAGES: readonly string[] = [
   "@processfocus/plugin-xero",
 ]
 
-export const RELEASE_VERSION = "0.1.0-next.5"
+export const RELEASE_VERSION = "0.1.0-next.6"
 export const RELEASE_TAG = "next"
 export const releaseConfiguration = {
   groups: {

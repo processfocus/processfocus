@@ -97,6 +97,10 @@ describe("pfcli init slow smoke", () => {
     expect(existsSync(packageJsonPath)).toBe(true)
     expect(existsSync(orgFilePath)).toBe(true)
     expect(existsSync(customCedarPath)).toBe(true)
+    expect(existsSync(join(orgPath, "src/cloud-deploy.ts"))).toBe(false)
+    expect(
+      existsSync(join(orgPath, "node_modules/@processfocus/cloud-deploy")),
+    ).toBe(false)
 
     const packageJson: unknown = JSON.parse(
       readFileSync(packageJsonPath, "utf8"),
@@ -120,6 +124,15 @@ describe("pfcli init slow smoke", () => {
         processfocus: cliPackage.dependencies["processfocus"],
       },
     })
+    expect(packageJson).not.toHaveProperty(
+      "dependencies.@processfocus/cloud-deploy",
+    )
+    const build = spawnSync("bun", [PFCLI, "build", orgPath], {
+      cwd: orgPath,
+      encoding: "utf8",
+      timeout: 30_000,
+    })
+    expect(build.status, build.stdout + build.stderr).toBe(0)
 
     const output = result.stdout + result.stderr
     expect(output).toContain("System migrations completed")

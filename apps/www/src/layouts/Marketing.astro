@@ -14,16 +14,19 @@ import "../styles/brand-theme.css"
   <body>
     <a class="skip" href="#main">Skip to content</a>
     <header class="wrap">
-      <a class="brand" href="/"><img src="/process-focus-logo.svg" width="40" height="40" alt="" />Process Focus</a>
+      <a class="brand" href="/">
+        <img src="/process-focus-logo.svg" width="40" height="40" alt="" />
+        <span>Process Focus<small>improve every process</small></span>
+      </a>
       <nav aria-label="Main navigation">
         <div class="nav-group">
-          <button type="button" popovertarget="why-menu">Why Focus on Process?</button>
+          <button type="button" popovertarget="why-menu">Why Focus on Processes?</button>
           <div class="menu" id="why-menu" popover="auto">
             <div class="menu-options wrap">
-              <a href="/why/" aria-current={Astro.url.pathname.replace(/\/$/, "") === "/why" ? "page" : undefined}>Follow a purchase request<small>See one process from start to finish.</small></a>
-              <a href="/why/#rules">Apply rules consistently<small>Use the purchase amount to decide who approves it.</small></a>
-              <a href="/why/#handoffs">Give each step an owner<small>Put the request in the right approver’s hands.</small></a>
-              <a href="/why/#progress">See where work is waiting<small>Find the current step and track approval times.</small></a>
+              <a href="/why/#document">Document<small>Define the processes you want your organisation to follow.</small></a>
+              <a href="/why/#execute">Execute<small>Execute these processes, and follow them along the way.</small></a>
+              <a href="/why/#measure">Measure<small>Set time targets with SLAs and track performance with KPIs.</small></a>
+              <a href="/why/#improve">Improve<small>Make changes and track against previous performances.</small></a>
             </div>
           </div>
         </div>
@@ -38,7 +41,7 @@ import "../styles/brand-theme.css"
         </div>
         <a href="/docs/">Docs</a>
         <a href="/contact/">Contact</a>
-        <a href="https://console.processfocus.com">Log in</a>
+        <a href="https://console.processfocus.com" target="_blank" rel="noopener" aria-label="Log in (opens in a new tab)">Log in</a>
       </nav>
     </header>
     <main id="main"><slot /></main>
@@ -49,10 +52,10 @@ import "../styles/brand-theme.css"
         <a href="/builders/">For builders</a>
       </nav>
       <nav aria-label="Social media" class="social-links">
-        <a href="https://x.com/processfocuscom" aria-label="Process Focus on X">
+        <a href="https://x.com/processfocuscom" target="_blank" rel="noopener" aria-label="Process Focus on X (opens in a new tab)">
           <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.64 7.584H.47l8.6-9.835L0 1.154h7.594l5.243 6.932 6.064-6.933Zm-1.29 19.49h2.039L6.487 3.24H4.3l13.31 17.403Z"/></svg>
         </a>
-        <a href="https://www.linkedin.com/company/process-focus" aria-label="Process Focus on LinkedIn">
+        <a href="https://www.linkedin.com/company/process-focus" target="_blank" rel="noopener" aria-label="Process Focus on LinkedIn (opens in a new tab)">
           <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M20.45 20.45h-3.56v-5.57c0-1.33-.03-3.04-1.85-3.04-1.86 0-2.14 1.45-2.14 2.94v5.67H9.34V9h3.42v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.61 0 4.27 2.38 4.27 5.47v6.27ZM5.32 7.43a2.06 2.06 0 1 1 0-4.12 2.06 2.06 0 0 1 0 4.12ZM7.1 20.45H3.54V9H7.1v11.45ZM22.23 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.46c.98 0 1.77-.77 1.77-1.73V1.73C24 .77 23.21 0 22.23 0Z"/></svg>
         </a>
       </nav>
@@ -107,6 +110,8 @@ import "../styles/brand-theme.css"
   header, nav, footer, figcaption { display: flex; align-items: center; justify-content: space-between; gap: 1.25rem; }
   header { padding-block: 1rem; flex-wrap: wrap; }
   .brand { display: inline-flex; align-items: center; gap: .6rem; font-size: 1.45rem; font-weight: 750; letter-spacing: -.06em; }
+  .brand span { line-height: 1.2; }
+  .brand small { margin-block-start: .15rem; font-weight: 500; letter-spacing: normal; }
   a { color: var(--link); text-decoration: none; }
   main p a { font-weight: 650; }
   header a, .button { color: inherit; text-decoration: none; }

@@ -25,7 +25,6 @@ interface ShellHeaderPolicy {
   showThemeToggle: boolean
   showProfileDetails: boolean
   showRealtimeStatus: boolean
-  showMocksToggle: boolean
   showGlobalSearch: boolean
   compact: boolean
   showThemeMenu: boolean
@@ -99,7 +98,6 @@ export function getShellPolicy({
         showThemeToggle: false,
         showProfileDetails: false,
         showRealtimeStatus: false,
-        showMocksToggle: false,
         showGlobalSearch: false,
         compact: true,
         showThemeMenu: true,
@@ -115,7 +113,6 @@ export function getShellPolicy({
       showThemeToggle: true,
       showProfileDetails: true,
       showRealtimeStatus: true,
-      showMocksToggle: true,
       showGlobalSearch: true,
       compact: false,
       showThemeMenu: false,

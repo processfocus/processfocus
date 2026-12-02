@@ -5,11 +5,10 @@ import { ChevronLeft } from "lucide-react"
 import Image from "next/image"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
-import { Suspense, use, useMemo, useRef, useState } from "react"
+import { Suspense, use, useRef, useState } from "react"
 import { deepEqual } from "rxdb/plugins/utils"
 import { DateTimeDisplay } from "@pf/shadcn-components/date-time-display"
 import { ExecutionCardMenu } from "./execution-card-menu"
-import { useMocks } from "@/components/mocks-provider"
 import { ProcessWorkflowLink } from "@/components/process-workflow-link"
 import { TabPill } from "@/components/ui/tab-pill"
 import { WithoutWaitingBadge } from "@/components/without-waiting-badge"
@@ -18,7 +17,6 @@ import {
   type ExecutionDocType,
   useExecutionCollection,
 } from "@/lib/collections/execution-collection-provider"
-import { type Execution, executions as mockExecutions } from "@/lib/mock-data"
 import { cn } from "@/lib/utils"
 
 type ExecutionStatus =
@@ -33,9 +31,6 @@ type ExecutionTabKey =
   | "failed"
   | "not-started"
   | "all"
-type MockExecutionView = "timeline" | "kanban"
-type MockExecutionTabKey = "in-progress" | "completed" | "failed" | "all"
-
 const executionStatusTheme: Record<ExecutionStatus, string> = {
   "Not started":
     "bg-amber-100 text-amber-800 border border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/30",
@@ -47,27 +42,6 @@ const executionStatusTheme: Record<ExecutionStatus, string> = {
     "bg-rose-100 text-rose-700 border border-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:border-rose-500/30",
   Abandoned:
     "bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-500/10 dark:text-slate-400 dark:border-slate-500/30",
-}
-
-const mockExecutionStatusTheme = {
-  Running:
-    "bg-sky-100 text-sky-700 border border-sky-200 dark:bg-sky-500/10 dark:text-sky-300 dark:border-sky-500/30",
-  Paused:
-    "bg-amber-100 text-amber-700 border border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/30",
-  Completed:
-    "bg-emerald-100 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/30",
-  Failed:
-    "bg-rose-100 text-rose-700 border border-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:border-rose-500/30",
-}
-
-const mockExecutionTabFilters: Record<
-  MockExecutionTabKey,
-  Execution["status"][]
-> = {
-  "in-progress": ["Running", "Paused"],
-  completed: ["Completed"],
-  failed: ["Failed"],
-  all: ["Running", "Paused", "Completed", "Failed"],
 }
 
 const executionTabKeys = [
@@ -1036,171 +1010,6 @@ function MobileExecutionDetail({
   )
 }
 
-// =============================================================================
-// MOCK IMPLEMENTATION (for reference)
-// =============================================================================
-
-function MockExecutionsSection() {
-  const [tab, setTab] = useState<MockExecutionTabKey>("in-progress")
-  const [view, setView] = useState<MockExecutionView>("timeline")
-  const [selectedExecutionId, setSelectedExecutionId] = useState<string | null>(
-    mockExecutions[0]?.id ?? null,
-  )
-
-  const filtered = useMemo(() => {
-    const statuses = mockExecutionTabFilters[tab]
-    return mockExecutions.filter((exec) => statuses.includes(exec.status))
-  }, [tab])
-
-  const selectedExecution = useMemo(() => {
-    if (filtered.length === 0) return null
-    const selected = filtered.find((exec) => exec.id === selectedExecutionId)
-    return selected ?? filtered[0] ?? null
-  }, [filtered, selectedExecutionId])
-
-  return (
-    <section className="space-y-6">
-      <div className="rounded-2xl border-2 border-amber-500 bg-amber-50 p-2 dark:border-amber-400 dark:bg-amber-900/20">
-        <h2 className="mb-4 text-lg font-bold text-amber-700 dark:text-amber-300">
-          MOCK DATA (for reference)
-        </h2>
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900/60">
-          <div className="flex flex-wrap items-center gap-2">
-            <TabPill
-              label="In Progress"
-              count={
-                mockExecutions.filter(
-                  (exec) =>
-                    exec.status === "Running" || exec.status === "Paused",
-                ).length
-              }
-              active={tab === "in-progress"}
-              onClick={() => setTab("in-progress")}
-            />
-            <TabPill
-              label="Completed"
-              count={
-                mockExecutions.filter((exec) => exec.status === "Completed")
-                  .length
-              }
-              active={tab === "completed"}
-              onClick={() => setTab("completed")}
-            />
-            <TabPill
-              label="Failed / Cancelled"
-              count={
-                mockExecutions.filter((exec) => exec.status === "Failed").length
-              }
-              active={tab === "failed"}
-              onClick={() => setTab("failed")}
-            />
-            <TabPill
-              label="All"
-              count={mockExecutions.length}
-              active={tab === "all"}
-              onClick={() => setTab("all")}
-            />
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setView("timeline")}
-              className={cn(
-                "rounded-full border px-3 py-1.5 text-sm font-medium",
-                view === "timeline"
-                  ? "border-blue-500 text-blue-600 dark:text-blue-300"
-                  : "border-slate-200 text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-slate-700 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200",
-              )}
-            >
-              Timeline
-            </button>
-            <button
-              type="button"
-              onClick={() => setView("kanban")}
-              className={cn(
-                "rounded-full border px-3 py-1.5 text-sm font-medium",
-                view === "kanban"
-                  ? "border-blue-500 text-blue-600 dark:text-blue-300"
-                  : "border-slate-200 text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-slate-700 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200",
-              )}
-            >
-              Kanban
-            </button>
-            <button
-              type="button"
-              className="rounded-full border border-slate-200 px-3 py-1.5 text-sm text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-slate-700 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200"
-            >
-              Export CSV
-            </button>
-          </div>
-        </div>
-
-        {filtered.length === 0 ? (
-          <EmptyState
-            title="No executions in this view"
-            description="Adjust filters or start a process from the catalog to see live executions."
-          />
-        ) : view === "kanban" ? (
-          <div className="mt-4">
-            <MockExecutionKanban executions={filtered} />
-          </div>
-        ) : (
-          <div className="mt-4 grid gap-6 lg:grid-cols-[380px_1fr]">
-            <div className="space-y-3">
-              {filtered.map((exec) => (
-                <button
-                  key={exec.id}
-                  type="button"
-                  onClick={() => setSelectedExecutionId(exec.id)}
-                  className={cn(
-                    "flex w-full flex-col gap-3 rounded-2xl border bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900/70",
-                    exec.id === selectedExecution?.id
-                      ? "border-blue-500 dark:border-blue-400 dark:bg-blue-500/10"
-                      : "border-slate-200",
-                  )}
-                >
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-                      {exec.processName} {exec.executionId}
-                    </h4>
-                    <span
-                      className={cn(
-                        "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold",
-                        mockExecutionStatusTheme[exec.status],
-                      )}
-                    >
-                      {exec.status}
-                    </span>
-                  </div>
-                  <p className="text-sm text-slate-500 dark:text-slate-400">
-                    {exec.progress}
-                  </p>
-                  <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                    <span>Started {exec.startDate}</span>
-                    <span>Last activity {exec.lastActivity}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {exec.participants.map((participant) => (
-                      <MockAvatar
-                        key={participant.id}
-                        name={participant.name}
-                        title={participant.role}
-                      />
-                    ))}
-                  </div>
-                </button>
-              ))}
-            </div>
-            {selectedExecution && (
-              <MockExecutionDetail execution={selectedExecution} />
-            )}
-          </div>
-        )}
-      </div>
-    </section>
-  )
-}
-
 function StepParticipants({ steps }: { steps: readonly ExecutionStep[] }) {
   "use memo"
 
@@ -1326,257 +1135,6 @@ function PendingRoleChip({ roleName }: { roleName: string }) {
   )
 }
 
-function MockAvatar({ name, title }: { name: string; title: string }) {
-  const initials = name
-    .split(" ")
-    .map((part) => part[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase()
-  return (
-    <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-800/60">
-      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-[11px] font-semibold text-white">
-        {initials}
-      </span>
-      <div>
-        <p className="font-semibold text-slate-700 dark:text-slate-200">
-          {name}
-        </p>
-        <p className="text-[11px] text-slate-500 dark:text-slate-400">
-          {title}
-        </p>
-      </div>
-    </div>
-  )
-}
-
-function MockExecutionDetail({ execution }: { execution: Execution }) {
-  return (
-    <div className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900/70">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="text-2xl font-semibold text-slate-900 dark:text-slate-100">
-            {execution.processName} {execution.executionId}
-          </h3>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            Started {execution.startDate}. Current assignee{" "}
-            {execution.currentRole ? `${execution.currentRole}` : "N/A"}.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <span
-            className={cn(
-              "inline-flex items-center rounded-full px-3 py-1 text-sm font-semibold",
-              mockExecutionStatusTheme[execution.status],
-            )}
-          >
-            {execution.status}
-          </span>
-          <button
-            type="button"
-            className="rounded-full border border-slate-200 px-3 py-1.5 text-sm text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-slate-700 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:text-slate-200"
-          >
-            Share
-          </button>
-          <button
-            type="button"
-            className="rounded-full bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-blue-500"
-          >
-            View audit log
-          </button>
-        </div>
-      </div>
-      <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-900/60">
-        <h4 className="text-sm font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-          Timeline
-        </h4>
-        <ul className="mt-4 space-y-4">
-          {execution.steps.map((step) => (
-            <li key={step.id} className="relative pl-8">
-              <span
-                className={cn(
-                  "absolute left-0 top-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full border text-xs font-semibold",
-                  step.status === "Complete"
-                    ? "border-emerald-500 bg-emerald-500 text-white"
-                    : step.status === "Current"
-                      ? "border-blue-500 bg-blue-500 text-white"
-                      : step.status === "Upcoming"
-                        ? "border-slate-300 bg-white text-slate-400 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-500"
-                        : "border-slate-300 bg-slate-100 text-slate-400",
-                )}
-              >
-                {step.status === "Complete"
-                  ? "✓"
-                  : step.status === "Current"
-                    ? "•"
-                    : ""}
-              </span>
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  {step.name}
-                </p>
-                <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
-                  {step.role}
-                </span>
-                {step.assignee && (
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Assigned to {step.assignee}
-                  </span>
-                )}
-              </div>
-              <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
-                {step.startedAt && <span>Started {step.startedAt}</span>}
-                {step.completedAt && <span>Completed {step.completedAt}</span>}
-                {step.notes && (
-                  <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-600 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-                    {step.notes}
-                  </span>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-      </div>
-      {execution.failureReason && (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-500/40 dark:bg-rose-900/20 dark:text-rose-200">
-          <p className="font-semibold">Failure reason</p>
-          <p>{execution.failureReason}</p>
-        </div>
-      )}
-      {execution.abandonedReason && (
-        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-200">
-          <p className="font-semibold">Abandoned reason</p>
-          <p>{execution.abandonedReason}</p>
-        </div>
-      )}
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-900/60">
-          <h4 className="text-sm font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-            Participants
-          </h4>
-          <div className="mt-3 space-y-2">
-            {execution.participants.map((participant) => (
-              <div
-                key={participant.id}
-                className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-              >
-                <span>{participant.name}</span>
-                <span className="text-xs text-slate-500 dark:text-slate-400">
-                  {participant.role}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-900/60">
-          <h4 className="text-sm font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-            State snapshot
-          </h4>
-          <dl className="mt-3 grid grid-cols-2 gap-3 text-sm text-slate-600 dark:text-slate-300">
-            <div>
-              <dt className="text-xs tracking-wide text-slate-400 uppercase dark:text-slate-500">
-                Estimated completion
-              </dt>
-              <dd>In 2 days</dd>
-            </div>
-            <div>
-              <dt className="text-xs tracking-wide text-slate-400 uppercase dark:text-slate-500">
-                SLA target
-              </dt>
-              <dd>Oct 16, 18:00</dd>
-            </div>
-            <div>
-              <dt className="text-xs tracking-wide text-slate-400 uppercase dark:text-slate-500">
-                Current form
-              </dt>
-              <dd>IT account setup</dd>
-            </div>
-            <div>
-              <dt className="text-xs tracking-wide text-slate-400 uppercase dark:text-slate-500">
-                Pending approvals
-              </dt>
-              <dd>1 manager</dd>
-            </div>
-          </dl>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function MockExecutionKanban({ executions }: { executions: Execution[] }) {
-  const columns: { title: string; statuses: Execution["status"][] }[] = [
-    { title: "Running", statuses: ["Running", "Paused"] },
-    { title: "Completed", statuses: ["Completed"] },
-    { title: "Failed", statuses: ["Failed"] },
-  ]
-
-  return (
-    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-      {columns.map((column) => (
-        <div
-          key={column.title}
-          className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900/70"
-        >
-          <div className="flex items-center justify-between">
-            <h4 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-              {column.title}
-            </h4>
-            <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-              {
-                executions.filter((exec) =>
-                  column.statuses.includes(exec.status),
-                ).length
-              }
-            </span>
-          </div>
-          <div className="mt-3 space-y-3">
-            {executions
-              .filter((exec) => column.statuses.includes(exec.status))
-              .map((exec) => (
-                <div
-                  key={exec.id}
-                  className="rounded-2xl border border-slate-200 bg-slate-50/60 p-3 text-sm text-slate-600 shadow-sm dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-300"
-                >
-                  <div className="flex items-center justify-between">
-                    <p className="font-semibold text-slate-900 dark:text-slate-100">
-                      {exec.processName} {exec.executionId}
-                    </p>
-                    <span
-                      className={cn(
-                        "inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                        mockExecutionStatusTheme[exec.status],
-                      )}
-                    >
-                      {exec.status}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {exec.progress}
-                  </p>
-                  <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                    <span>{exec.startDate}</span>
-                    <span>{exec.lastActivity}</span>
-                  </div>
-                </div>
-              ))}
-            {executions.filter((exec) => column.statuses.includes(exec.status))
-              .length === 0 && (
-              <div className="rounded-xl border border-dashed border-slate-300 p-4 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
-                No executions here yet
-              </div>
-            )}
-          </div>
-        </div>
-      ))}
-    </div>
-  )
-}
-
-// =============================================================================
-// SHARED COMPONENTS
-// =============================================================================
-
 export function ExecutionsPageContent({
   initialSelectedExecutionId = null,
   onMobileBack,
@@ -1587,12 +1145,9 @@ export function ExecutionsPageContent({
   "use memo"
 
   const { collectionPromise } = useExecutionCollection()
-  const { showMocks } = useMocks()
-  const isMobile = useIsMobile()
-  const showMocksSection = !isMobile || initialSelectedExecutionId === null
 
   return (
-    <div className="flex-1 space-y-8 overflow-y-auto">
+    <div className="flex-1 overflow-y-auto">
       <Suspense fallback={<ExecutionsSkeleton />}>
         <ExecutionsPageInner
           collectionPromise={collectionPromise}
@@ -1600,7 +1155,6 @@ export function ExecutionsPageContent({
           {...(onMobileBack ? { onMobileBack } : {})}
         />
       </Suspense>
-      {showMocks && showMocksSection && <MockExecutionsSection />}
     </div>
   )
 }

@@ -10,6 +10,9 @@
   "exclude": ["eslint.config.js", "eslint.config.cjs", "eslint.config.mjs"],
   "references": [
     {
+      "path": "../../packages/cloud-deploy/tsconfig.lib.json"
+    },
+    {
       "path": "../../packages/process/tsconfig.lib.json"
     },
     {

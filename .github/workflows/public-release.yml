@@ -28,7 +28,7 @@ jobs:
     env:
       NPM_PACKAGES: >-
         ["processfocus", "@processfocus/runtime", "@processfocus/runtime-local",
-        "@processfocus/cli", "@processfocus/pforg", "@processfocus/hosting-contract",
+        "@processfocus/cli", "@processfocus/pforg", "@processfocus/hosting-contract", "@processfocus/cloud-deploy",
         "@processfocus/plugin-aws-lambda", "@processfocus/plugin-docker",
         "@processfocus/plugin-google-drive", "@processfocus/plugin-posthog",
         "@processfocus/plugin-resend", "@processfocus/plugin-xero"]

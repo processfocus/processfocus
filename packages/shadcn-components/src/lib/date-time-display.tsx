@@ -238,7 +238,7 @@ export function DateTimeDisplay(props: DateTimeDisplayProps) {
         <button
           type="button"
           className={cn(
-            "rounded-sm text-left underline decoration-dotted underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+            "cursor-pointer rounded-sm text-left hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
             props.className,
           )}
           aria-label={`${text}. ${currentName}. Show ${modeNames[next]}.`}

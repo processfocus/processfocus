@@ -26,19 +26,27 @@ outside the organisation's default `db/pf.db` location.
 
 ## Cloud hosting
 
-With no Git selection, `pfcli build` records the exact installed `processfocus`
+With no Git selection, `pfcli deploy` uses the exact installed `processfocus`
 version from a Bun, npm, pnpm, or Yarn registry install with a lockfile. Yarn
 must install into `node_modules`. The Backend verifies the release's npm
 provenance and deploys the attested public source revision.
 A frozen install keeps selecting the same release even if the npm tag changes.
 The Deploy Attempt log records the npm version, public SHA and Backend SHA.
 
-Use `platformRef` for a workspace checkout or unpublished rehearsal tarballs.
+For a workspace checkout or unpublished rehearsal tarballs, install
+`@processfocus/cloud-deploy` and create `src/cloud-deploy.ts`:
+
+```ts
+import { CloudDeploy } from "@processfocus/cloud-deploy"
+
+export const cloudDeploy = new CloudDeploy({ platformRef: "trunk" })
+```
+
 To verify merged public-package changes, use an authorized existing Backend
 and set `platformRef: "trunk"`. For a reproducible Git deployment, select a full
 commit SHA.
-The CLI builds with `PF_ENV` set to the target customer environment, so the org
-can select a different ref per environment, for example
+The CLI evaluates `src/cloud-deploy.ts` with `PF_ENV` set to the target
+customer environment, so the config can select a different ref per environment:
 `platformRef: process.env["PF_ENV"] === "prd" ? releaseCommit : "trunk"`.
 
 Set `platformSource: "public"` to resolve `platformRef` in the official
@@ -54,6 +62,10 @@ to the logged platform SHA.
 Setting `platformRef` without `platformSource` selects the private monorepo
 (`processfocus/monorepo`). If the selected ref cannot be checked out, the
 deployment stops without falling back to another source or to published packages.
+
+To migrate, move `platformRef` and `platformSource` from `Organisation` into
+`src/cloud-deploy.ts`. For one release, `pfcli deploy` accepts the old settings
+with a warning if the file is absent. Using both is an error.
 
 Log in to the Console, choose a project and environment, then deploy:
 

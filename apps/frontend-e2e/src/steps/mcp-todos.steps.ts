@@ -145,14 +145,14 @@ async function prepareConnection({
           .getByRole("button", { name: googleAccount, exact: true })
           .click()
       }
+      const consentHeading = browserPage.getByRole("heading", {
+        name: `Connect ${name}?`,
+        exact: true,
+      })
+      await expect(consentHeading).toBeVisible()
+      // Other consent pages can still be in the DOM for the same origin.
       await expect(
-        browserPage.getByRole("heading", {
-          name: `Connect ${name}?`,
-          exact: true,
-        }),
-      ).toBeVisible()
-      await expect(
-        browserPage.getByText(`on ${resource.origin}.`, { exact: false }),
+        consentHeading.locator("..").getByText(`on ${resource.origin}.`),
       ).toBeVisible()
       await decide(browserPage)
       await browserPage.waitForURL(isCallback)

@@ -9,19 +9,21 @@
     "noEmit": true,
     "jsx": "react-jsx"
   },
+  "nx": {
+    "sync": {
+      "ignoredDependencies": ["@processfocus/runtime"]
+    }
+  },
   "include": ["src/**/*.ts", "src/**/*.tsx"],
   "references": [
-    {
-      "path": "../../packages/sdk"
-    },
-    {
-      "path": "../../packages/runtime"
-    },
     {
       "path": "../../plugins/posthog"
     },
     {
       "path": "../../plugins/aws"
+    },
+    {
+      "path": "../../packages/sdk"
     }
   ]
 }

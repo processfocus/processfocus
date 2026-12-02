@@ -65,6 +65,7 @@
       "dependsOn": [
         "build",
         "@processfocus/runtime:build",
+        "@processfocus/cloud-deploy:build",
         "@processfocus/hosting-contract:build"
       ]
     },

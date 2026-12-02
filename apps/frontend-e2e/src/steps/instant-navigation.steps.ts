@@ -35,7 +35,7 @@ When(
   async ({ page, instantUI }) => {
     await page.goto("/to-dos")
     await expect(
-      page.getByRole("button", { name: "Comfortable", exact: true }),
+      page.getByRole("combobox", { name: "Sort", exact: true }),
     ).toBeVisible()
     const link = page.getByRole("link", {
       name: "Processes Browse and start business processes",

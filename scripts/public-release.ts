@@ -181,7 +181,7 @@ export const packRelease = (
         [
           "bun",
           "-e",
-          'await import("processfocus"); await import("@processfocus/runtime"); await import("@processfocus/hosting-contract");',
+          'await import("processfocus"); await import("@processfocus/runtime"); await import("@processfocus/hosting-contract"); await import("@processfocus/cloud-deploy");',
         ],
         consumer,
       ),

@@ -7,6 +7,7 @@ const workspaceRoot = resolve(projectRoot, "../..")
 const dist = resolve(projectRoot, "dist")
 const external = [
   "@cedar-policy/cedar-wasm",
+  "@processfocus/cloud-deploy",
   "@processfocus/hosting-contract",
   "@processfocus/runtime",
   "@tursodatabase/database",
@@ -58,6 +59,7 @@ await build(
   "src/prepare-deployment-artifact-main.ts",
   "prepare-deployment-artifact.mjs",
 )
+await build("src/read-deploy-platform-main.ts", "read-deploy-platform.mjs")
 await build("src/main.ts", "main.mjs")
 await build("src/bundle-organisation-main.ts", "bundle-organisation.mjs")
 

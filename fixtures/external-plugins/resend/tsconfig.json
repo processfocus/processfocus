@@ -7,11 +7,13 @@
     "skipLibCheck": true,
     "noEmit": true
   },
+  "nx": {
+    "sync": {
+      "ignoredDependencies": ["@processfocus/runtime"]
+    }
+  },
   "include": ["src/**/*.ts"],
   "references": [
-    {
-      "path": "../../../packages/runtime"
-    },
     {
       "path": "../../../packages/sdk"
     },

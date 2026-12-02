@@ -236,15 +236,11 @@ export default defineConfig({
         webServer: {
           // Set FRONTEND_PORT via Playwright env (merged with process.env) so
           // the serve child inherits it without Unix `env VAR=value` prefixes.
-          ...(process.platform === "linux"
-            ? {
-                command: "bun apps/frontend-e2e/scripts/run-owned-runtime.ts",
-                gracefulShutdown: {
-                  signal: "SIGTERM" as const,
-                  timeout: 5_000,
-                },
-              }
-            : { command: localServerCommand }),
+          command:
+            process.platform === "linux"
+              ? "bun apps/frontend-e2e/scripts/run-owned-runtime.ts"
+              : localServerCommand,
+          gracefulShutdown: { signal: "SIGTERM" as const, timeout: 5_000 },
           ...(isDelegationJourney
             ? { stdout: "ignore" as const, stderr: "ignore" as const }
             : {}),

@@ -39,9 +39,6 @@ export interface CronEntryMetadata {
 }
 
 export interface OrganisationDeployManifest {
-  readonly platformRef?: string | undefined
-  readonly platformSource?: Organisation["platformSource"]
-  readonly processfocusVersion?: string | undefined
   readonly format?: string | undefined
   readonly version: typeof ORGANISATION_DEPLOY_MANIFEST_VERSION
   readonly producer?: ArtifactProducer | undefined
@@ -528,14 +525,6 @@ export const parseOrganisationDeployManifest = (
     extensions[EXECUTOR_DESCRIPTORS_EXTENSION],
   )
 
-  const platformSource = record["platformSource"]
-  if (
-    platformSource !== undefined &&
-    platformSource !== "private" &&
-    platformSource !== "public"
-  )
-    throw new Error('platformSource must be "private" or "public"')
-
   const normalizedExtensions: Record<string, unknown> = { ...extensions }
   // The portable result omits obsolete top-level fields. Strip the obsolete
   // grants from the namespaced extension too, without interpreting them.
@@ -585,17 +574,6 @@ export const parseOrganisationDeployManifest = (
     }),
     cronEntries: readCronEntries(record["cronEntries"]),
     customDomains: readCustomDomains(record["customDomains"]),
-    platformRef:
-      record["platformRef"] === undefined
-        ? undefined
-        : ensureString(record["platformRef"], "platformRef"),
-    ...(platformSource !== undefined && { platformSource }),
-    ...(record["processfocusVersion"] !== undefined && {
-      processfocusVersion: ensureString(
-        record["processfocusVersion"],
-        "processfocusVersion",
-      ),
-    }),
     extensions: normalizedExtensions,
   }
 }
@@ -604,7 +582,6 @@ export const buildOrganisationDeployManifest = (options: {
   readonly org: Organisation
   readonly orgBundleSha256: string
   readonly producer?: ArtifactProducer | undefined
-  readonly processfocusVersion?: string | undefined
 }): OrganisationDeployManifest => {
   const allConstructs = options.org.node.findAll()
 
@@ -720,13 +697,6 @@ export const buildOrganisationDeployManifest = (options: {
       [],
     ),
     cronEntries: buildCronEntries(options.org),
-    platformRef: options.org.platformRef,
-    ...(options.processfocusVersion !== undefined && {
-      processfocusVersion: options.processfocusVersion,
-    }),
-    ...(options.org.platformSource !== undefined && {
-      platformSource: options.org.platformSource,
-    }),
     customDomains,
     extensions,
   }
