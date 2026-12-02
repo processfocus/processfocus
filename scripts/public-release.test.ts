@@ -149,15 +149,36 @@ test("PRs cannot reach OIDC and publication requires an explicit protected opt-i
   expect(release).not.toContain("actions/checkout")
   expect(release).not.toContain("bun install")
   expect(release).not.toMatch(/secrets\.|NODE_AUTH_TOKEN|NPM_TOKEN/)
-  expect(parse(release)).toMatchObject({
+  const workflow = parse(release)
+  expect(workflow).not.toHaveProperty("jobs.rehearse.environment")
+  expect(workflow).not.toHaveProperty("jobs.rehearse.permissions.id-token")
+  const rehearsalSteps: { run?: string }[] = workflow.jobs.rehearse.steps
+  const rehearsalPublishCommands = rehearsalSteps.flatMap(
+    ({ run }) => run?.match(/npm publish[^\n]+/g) ?? [],
+  )
+  expect(rehearsalPublishCommands.length).toBeGreaterThan(0)
+  expect(
+    rehearsalPublishCommands.every((command) => command.includes("--dry-run")),
+  ).toBe(true)
+  const promotion = workflow.jobs["promote-latest"]
+  expect(JSON.parse(promotion.env.NPM_PACKAGES)).toEqual(RELEASE_PACKAGES)
+  const promotionSteps: { run?: string }[] = promotion.steps
+  const promotionCommands = promotionSteps.flatMap(
+    ({ run }) => run?.match(/\bnpm (?:publish|dist-tag)[^;\n]+/g) ?? [],
+  )
+  expect(promotionCommands).toEqual([
+    'npm dist-tag add "$spec" latest --registry=https://registry.npmjs.org/',
+  ])
+  expect(workflow).toMatchObject({
     on: {
       workflow_dispatch: {
         inputs: {
           mode: {
             type: "choice",
             default: "verify-oidc",
-            options: ["verify-oidc", "rehearse", "publish"],
+            options: ["verify-oidc", "rehearse", "publish", "promote-latest"],
           },
+          version: { type: "string", required: false },
         },
       },
     },
@@ -171,21 +192,43 @@ test("PRs cannot reach OIDC and publication requires an explicit protected opt-i
         },
       },
       prepare: {
-        if: "github.repository == 'processfocus/processfocus' && github.ref == 'refs/heads/trunk' && inputs.mode != 'verify-oidc'",
+        if: "github.repository == 'processfocus/processfocus' && github.ref == 'refs/heads/trunk' && (inputs.mode == 'rehearse' || inputs.mode == 'publish')",
+      },
+      rehearse: {
+        needs: "prepare",
+        if: "inputs.mode == 'rehearse'",
+        permissions: { contents: "read" },
+        steps: expect.arrayContaining([
+          expect.objectContaining({
+            name: "Verify reviewed bytes and dry-run publication",
+            run: expect.stringContaining("--dry-run"),
+          }),
+        ]),
       },
       "reviewed-artifacts": {
         needs: "prepare",
+        if: "inputs.mode == 'publish'",
         environment: "npm-next",
+        permissions: { contents: "read", "id-token": "write" },
         steps: expect.arrayContaining([
           expect.objectContaining({
+            run: expect.stringContaining(
+              "assert.equal(receipt.sourceCommit, process.env.GITHUB_SHA)",
+            ),
+          }),
+          expect.objectContaining({
             name: "Reject already published versions before any publication",
-            if: "inputs.mode == 'publish'",
           }),
           expect.objectContaining({
             name: "Publish reviewed tarballs through npm trusted publishing",
-            if: "inputs.mode == 'publish'",
           }),
         ]),
+      },
+      "promote-latest": {
+        if: "github.repository == 'processfocus/processfocus' && github.ref == 'refs/heads/trunk' && inputs.mode == 'promote-latest'",
+        environment: "npm-next",
+        permissions: { contents: "read", "id-token": "write" },
+        env: { NPM_PACKAGES: expect.any(String) },
       },
     },
   })
