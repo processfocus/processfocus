@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
 import * as NodeSdk from "@effect/opentelemetry/NodeSdk"
+import { NodeFileSystem } from "@effect/platform-node"
 import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http"
 import { PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics"
 import { EnqueueError, type Payload, QueueService } from "@processfocus/runtime"
@@ -57,6 +58,7 @@ import {
 import {
   type UserContext,
   makeBusinessMetricDimensionsLayer,
+  systemSchema,
 } from "@pf/graphql-api"
 import {
   CompletedJobOperations,
@@ -1655,6 +1657,109 @@ it("persists delegated Todo command completion and its outgoing handoff with own
     true,
     LocalCedarAuthorizationLive.pipe(Layer.provide(LocalCedarConfigDefault())),
   )
+})
+
+it("logs formMetadata for a completed Todo as a warning", async () => {
+  const db = sqliteDbCase
+  const seed = makeSupportingRoleTodoOrganisation(
+    `completed-form-${uniqueSuffix()}`,
+  )
+  const context = makeContext(
+    "employee@example.com",
+    seed.rolePath,
+    seed.orgUnitPath,
+  )
+  const logs: Array<ReturnType<typeof Logger.formatStructured.log>> = []
+  const runtime = ManagedRuntime.make(
+    Layer.mergeAll(
+      db.layer,
+      NodeFileSystem.layer,
+      OrganisationProviderTest(seed.org),
+      makeQueueLayer([]),
+      makeBaseAuthorizationLayer({
+        canCompleteStep: () => Effect.succeed(true),
+        canAccessField: () => Effect.succeed(true),
+      }),
+      Logger.layer([
+        Logger.map(Logger.formatStructured, (entry) => {
+          logs.push(entry)
+        }),
+      ]),
+    ),
+  )
+  try {
+    const { todoId } = await runtime.runPromise(
+      Effect.gen(function* () {
+        const todo = yield* seedActiveTodo(db, {
+          ...seed,
+          organisation: seed.org,
+        })
+        yield* completeStep(
+          todo.todoId,
+          { title: "Finished" },
+          seed.form,
+          seed.form.submissionEffectSchema,
+          executionIdentity(context),
+        )
+        return todo
+      }),
+    )
+    expect(await runtime.runPromise(db.getTodoById(todoId))).toMatchObject({
+      deleted: true,
+    })
+
+    const { resolvers } = await runtime.runPromise(systemSchema)
+    const schema = transformSchemaWithAuthDirective(
+      createSchema<UserContext>({
+        typeDefs: `
+          directive @auth(tag: String) on FIELD_DEFINITION
+          type Query { formMetadata(stepPath: String!, todoId: ID): FormMetadata }
+          type FormMetadata { stepPath: String! }
+        `,
+        resolvers: {
+          Query: { formMetadata: resolvers.Query?.["formMetadata"] },
+        },
+      }),
+      createResolverExecutor(runtime),
+    )
+    logs.length = 0
+    const result = await graphql({
+      schema,
+      source: `query($stepPath: String!, $todoId: ID!) {
+        formMetadata(stepPath: $stepPath, todoId: $todoId) { stepPath }
+      }`,
+      contextValue: context,
+      variableValues: { stepPath: seed.todoStepPath, todoId },
+    })
+    expect(result).toMatchObject({
+      data: { formMetadata: null },
+      errors: [
+        {
+          path: ["formMetadata"],
+          extensions: {
+            code: "ProcessStateNotFound",
+            todoId,
+            stepPath: seed.todoStepPath,
+          },
+        },
+      ],
+    })
+    expect(logs.filter((entry) => entry.level === "ERROR")).toEqual([])
+    expect(logs).toContainEqual(
+      expect.objectContaining({
+        level: "WARN",
+        message: [
+          "GraphQL field failure",
+          expect.objectContaining({
+            field: "formMetadata",
+            userId: context.userId,
+          }),
+        ],
+      }),
+    )
+  } finally {
+    await runtime.dispose()
+  }
 })
 
 const runSuite = <R>(db: GraphqlDbCase<R>) => {

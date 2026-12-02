@@ -14,7 +14,8 @@
     "@astrojs/starlight": "0.43.1",
     "astro": "^7.4.13",
     "astro-mermaid": "^2.2.1",
-    "mermaid": "^12.4.0"
+    "mermaid": "^12.4.0",
+    "posthog-js": "^1.455.4"
   },
   "devDependencies": {
     "typescript": "^7.0.2"

@@ -10,7 +10,9 @@ import {
 import {
   ExecutionIdConflictError,
   InputValidationError,
+  ProcessStateNotFound,
 } from "@pf/graphql-schema"
+import { ProcessActivationConflict } from "@pf/process"
 import { AuthConfig, GRAPHQL_AUDIENCE } from "../src/lib/auth-config"
 import {
   AppSchemaBuilder,
@@ -35,6 +37,12 @@ test("Lambda GraphQL logs request and field failures at the right level with ver
   const stageMissing = "Stage not found in project: unrelated-stage"
   const environmentMissing = "Environment not found."
   const projectFailure = "Failed to generate the registration link."
+  const deploymentAlreadyActive =
+    "Deployment already active for project 0000-0000-0000, environment dev: exec-active. Check status before retrying."
+  const staleTodo = {
+    todoId: "todo-completed",
+    stepPath: "/enrolment/Book tour",
+  }
   const projectConfigError = (message: string) =>
     Effect.fail({ _tag: "ProjectConfigAccessError", message })
   const cedar = LocalCedarAuthorizationLive.pipe(
@@ -107,7 +115,9 @@ test("Lambda GraphQL logs request and field failures at the right level with ver
                   projectFailure: String
                   invalidInput: String
                   executionIdConflict: String
+                  processActivationConflict: String
                   invalidRolePreparation: String
+                  formMetadata: String
                   broken: String
                 }
               `,
@@ -126,8 +136,18 @@ test("Lambda GraphQL logs request and field failures at the right level with ver
                     new ExecutionIdConflictError({
                       executionId: "exec-reused",
                     }),
+                  processActivationConflict: () =>
+                    new ProcessActivationConflict({
+                      executionId: "exec-active",
+                      message: deploymentAlreadyActive,
+                    }),
                   invalidRolePreparation: () =>
                     new InvalidRolePreparation({ reason: "missing-session" }),
+                  formMetadata: () =>
+                    new ProcessStateNotFound({
+                      ...staleTodo,
+                      message: "Process state not found",
+                    }),
                   broken: () => {
                     throw new Error("Resolver defect")
                   },
@@ -164,6 +184,17 @@ test("Lambda GraphQL logs request and field failures at the right level with ver
         error: { extensions: { code: "ExecutionIdConflictError" } },
       },
       {
+        query: "{ processActivationConflict }",
+        authenticated: true,
+        error: {
+          message: deploymentAlreadyActive,
+          extensions: {
+            code: "ProcessActivationConflict",
+            executionId: "exec-active",
+          },
+        },
+      },
+      {
         query: "{ invalidRolePreparation }",
         authenticated: true,
         error: {
@@ -171,6 +202,14 @@ test("Lambda GraphQL logs request and field failures at the right level with ver
             code: "InvalidRolePreparation",
             reason: "missing-session",
           },
+        },
+      },
+      {
+        query: "{ formMetadata }",
+        authenticated: true,
+        error: {
+          message: "Process state not found",
+          extensions: { code: "ProcessStateNotFound", ...staleTodo },
         },
       },
       {

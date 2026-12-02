@@ -24,6 +24,7 @@
     "packages/aws-common",
     "packages/business-calendar",
     "packages/business-metrics",
+    "packages/cloud-deploy",
     "packages/db-info",
     "packages/drizzle-postgres",
     "packages/drizzle-sqlite",

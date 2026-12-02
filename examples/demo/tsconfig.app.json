@@ -20,6 +20,9 @@
       "path": "../../packages/runtime/tsconfig.lib.json"
     },
     {
+      "path": "../../packages/cloud-deploy/tsconfig.lib.json"
+    },
+    {
       "path": "../../plugins/posthog/tsconfig.lib.json"
     },
     {

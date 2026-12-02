@@ -77,6 +77,16 @@ export const validateProjectGraph = (graph: ProjectGraph): string[] => {
       if (!target) continue
 
       if (
+        target.name === "@processfocus/cloud-deploy" &&
+        source.name !== "@processfocus/cli" &&
+        !source.data.root.startsWith("examples/")
+      ) {
+        errors.push(
+          `${source.name} -> ${target.name}: only pfcli and cloud-deployed projects may depend on the cloud deploy config.`,
+        )
+      }
+
+      if (
         source.name === "@pf/process-execution" &&
         (target.data.root.startsWith("runtime/") ||
           target.data.root.startsWith("cloud/") ||

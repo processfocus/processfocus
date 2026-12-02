@@ -9,7 +9,6 @@ import { useSession } from "@/components/auth-provider"
 import { BrowserOnly } from "@/components/browser-only"
 import { FeaturePermissionsProvider } from "@/components/feature-permissions-provider"
 import { Header, navigation } from "@/components/Header"
-import { MocksProvider } from "@/components/mocks-provider"
 import { OrgSettingsProvider } from "@/components/org-settings-provider"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { getSessionCacheScope } from "@/lib/auth/session-cache-scope"
@@ -75,32 +74,30 @@ export function AppShell({
     <QueryClientProvider client={queryClient}>
       <FeaturePermissionsProvider value={featurePermissions}>
         <OrgSettingsProvider startDayOfWeek={orgIdentity?.startDayOfWeek ?? 0}>
-          <MocksProvider>
-            <BrowserOnly>
-              <TodoNotificationsRuntime />
-            </BrowserOnly>
-            <div className="m-0 min-h-svh peer-[:not(:empty)]:hidden md:m-12">
-              <SidebarProvider>
-                <AppSidebar
-                  orgIdentity={orgIdentity}
-                  version={version}
-                  showSettings={showSettings}
-                  showAuthorization={showAuthorization}
+          <BrowserOnly>
+            <TodoNotificationsRuntime />
+          </BrowserOnly>
+          <div className="m-0 min-h-svh peer-[:not(:empty)]:hidden md:m-12">
+            <SidebarProvider>
+              <AppSidebar
+                orgIdentity={orgIdentity}
+                version={version}
+                showSettings={showSettings}
+                showAuthorization={showAuthorization}
+              />
+              <div className="flex min-w-0 flex-1 flex-col">
+                <Header
+                  section={currentSection}
+                  initialProviderUser={providerUser}
                 />
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <Header
-                    section={currentSection}
-                    initialProviderUser={providerUser}
-                  />
-                  <main className="flex-1 px-4 pt-4 pb-10 sm:px-8 sm:pt-6 sm:pb-16 lg:px-12">
-                    <DevImportCompletedProvider>
-                      <ListRefreshProvider>{children}</ListRefreshProvider>
-                    </DevImportCompletedProvider>
-                  </main>
-                </div>
-              </SidebarProvider>
-            </div>
-          </MocksProvider>
+                <main className="flex-1 px-4 pt-4 pb-10 sm:px-8 sm:pt-6 sm:pb-16 lg:px-12">
+                  <DevImportCompletedProvider>
+                    <ListRefreshProvider>{children}</ListRefreshProvider>
+                  </DevImportCompletedProvider>
+                </main>
+              </div>
+            </SidebarProvider>
+          </div>
         </OrgSettingsProvider>
       </FeaturePermissionsProvider>
     </QueryClientProvider>

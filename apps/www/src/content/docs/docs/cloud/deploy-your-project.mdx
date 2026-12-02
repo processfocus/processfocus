@@ -7,7 +7,7 @@ title: Deploy your project
 Run these commands from your organisation directory. If you followed
 [Creating your first process](/docs/creating-your-first-process/), you already
 installed the CLI in your project; `bun run pfcli` runs that local copy. Otherwise, install `@processfocus/cli` at the same version as
-your `processfocus` package. Keep the lockfile and leave `platformRef` unset
+your `processfocus` package. Keep the lockfile and omit `src/cloud-deploy.ts`
 to deploy the public release you tested locally.
 
 Sign in to the Console that hosts your project. If you use a different
@@ -86,13 +86,26 @@ You need:
 - Your organisation source in a GitHub repository.
 
 For a published SDK installed from the npm registry with a Bun, npm, pnpm, or
-Yarn lockfile, leave `platformRef` unset. Yarn must install into `node_modules`.
+Yarn lockfile, omit `src/cloud-deploy.ts`. Yarn must install into `node_modules`.
 The Backend verifies the exact installed `processfocus` release and builds
 from its attested public commit.
 
-For workspace builds or unpublished packages, set `platformRef` on your
-`Organisation` to a branch or full commit SHA in the platform repository.
-Set `platformSource: "public"` to select the public mirror.
+For workspace builds or unpublished packages, install `@processfocus/cloud-deploy`
+at the same version as the CLI and add `src/cloud-deploy.ts`:
+
+```ts
+import { CloudDeploy } from "@processfocus/cloud-deploy"
+
+export const cloudDeploy = new CloudDeploy({ platformRef: "trunk" })
+```
+
+Set `platformRef` to a branch or full commit SHA. Add `platformSource: "public"`
+to select the official public mirror. The module sees the environment passed
+to `--env` as `PF_ENV`.
+
+If your `Organisation` already declares `platformRef` or `platformSource`,
+move those settings to this module. The old settings work for one release with
+a warning when the file is absent. Using both is an error.
 
 In the [Console](https://console.processfocus.com), select your project and
 deployment environment, then open the **Info** tab. Use the value under

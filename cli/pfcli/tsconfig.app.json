@@ -26,6 +26,9 @@
       "path": "../../packages/hosting-contract/tsconfig.lib.json"
     },
     {
+      "path": "../../packages/cloud-deploy/tsconfig.lib.json"
+    },
+    {
       "path": "../../packages/identity-management/tsconfig.lib.json"
     },
     {

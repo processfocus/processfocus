@@ -129,27 +129,59 @@ const runDeployEffect = async (
 const createTempOrg = (
   options: {
     includeCustomMigrations?: boolean
-    platformRef?: string
+    platformRef?: string | null
     platformSource?: "public" | "private" | undefined
     processfocusVersion?: string
+    legacyPlatformRef?: string
   } = {},
 ) => {
   const orgPath = mkdtempSync(join(tmpdir(), "pfcli-deploy-org-"))
   const distPath = join(orgPath, "dist")
   const orgBundle = "console.log('bundle')"
   mkdirSync(distPath, { recursive: true })
+  mkdirSync(join(orgPath, "src"))
+  writeFileSync(
+    join(orgPath, "src/index.ts"),
+    `export const org = ${JSON.stringify({ platformRef: options.legacyPlatformRef })}`,
+  )
+  if (options.processfocusVersion) {
+    const version = options.processfocusVersion
+    mkdirSync(join(orgPath, "node_modules/processfocus"), { recursive: true })
+    writeFileSync(
+      join(orgPath, "node_modules/processfocus/package.json"),
+      JSON.stringify({ name: "processfocus", version }),
+    )
+    writeFileSync(
+      join(orgPath, "package-lock.json"),
+      JSON.stringify({
+        lockfileVersion: 3,
+        packages: {
+          "node_modules/processfocus": {
+            version,
+            resolved: `https://registry.npmjs.org/processfocus/-/processfocus-${version}.tgz`,
+            integrity: `sha512-${createHash("sha512").update(version).digest("base64")}`,
+          },
+        },
+      }),
+    )
+  } else if (options.platformRef !== null || options.platformSource) {
+    writeFileSync(
+      join(orgPath, "src/cloud-deploy.ts"),
+      `export const cloudDeploy = ${JSON.stringify({
+        platformRef:
+          options.platformRef === null
+            ? undefined
+            : (options.platformRef ?? "trunk"),
+        platformSource: options.platformSource,
+      })}`,
+    )
+  }
   writeFileSync(join(distPath, "org.js"), orgBundle)
   writeFileSync(
     join(distPath, ORGANISATION_DEPLOY_MANIFEST_FILE),
     `${JSON.stringify(
       {
         version: ORGANISATION_DEPLOY_MANIFEST_VERSION,
-        platformRef:
-          options.processfocusVersion === undefined
-            ? (options.platformRef ?? "trunk")
-            : undefined,
-        platformSource: options.platformSource,
-        processfocusVersion: options.processfocusVersion,
         orgBundleSha256: createHash("sha256").update(orgBundle).digest("hex"),
         awsFunctionNames: [],
         hasLongDurationSteps: false,
@@ -483,37 +515,43 @@ describe("pfcli deploy", () => {
     },
   )
 
-  it("rejects a missing platform ref before requesting an upload", async () => {
-    const orgPath = createTempOrg()
-    tempPaths.push(orgPath)
-    writeFileSync(
-      join(orgPath, "dist", ORGANISATION_DEPLOY_MANIFEST_FILE),
-      "{}",
-    )
-    process.env["PFCLI_CREDENTIALS_PATH"] = createCredentialsFile(
-      orgPath,
-      "http://mocked.test",
-      new Date(Date.now() + 60_000).toISOString(),
-    )
-    const fetchMock = createDeployFetchMock({})
-    let uploadRequested = false
-    globalThis.fetch = (async (input, init) => {
-      if (String(init?.body).includes("requestUploadUrl"))
-        uploadRequested = true
-      return fetchMock(input, init)
-    }) as typeof fetch
-    const error = await Effect.runPromise(
-      (
-        await runDeployEffect(orgPath, "1000-2000-3000", "dev", {
-          waitForCompletion: false,
-        })
-      ).pipe(Effect.flip),
-    )
-    expect(error).toMatchObject({
-      message: expect.stringContaining("platformRef"),
-    })
-    expect(uploadRequested).toBe(false)
-  })
+  it.each([
+    [{ platformRef: null }, "Expected exactly one platform selection"],
+    [
+      { platformRef: null, platformSource: "public" },
+      "src/cloud-deploy.ts is present but sets no platformRef",
+    ],
+    [{ legacyPlatformRef: "trunk" }, "Remove the deprecated Organisation"],
+  ] as const)(
+    "rejects invalid platform selection %o before upload",
+    async (config, message) => {
+      const orgPath = createTempOrg(config)
+      tempPaths.push(orgPath)
+      process.env["PFCLI_CREDENTIALS_PATH"] = createCredentialsFile(
+        orgPath,
+        "http://mocked.test",
+        new Date(Date.now() + 60_000).toISOString(),
+      )
+      const fetchMock = createDeployFetchMock({})
+      let uploadRequested = false
+      globalThis.fetch = (async (input, init) => {
+        if (String(init?.body).includes("requestUploadUrl"))
+          uploadRequested = true
+        return fetchMock(input, init)
+      }) as typeof fetch
+      const error = await Effect.runPromise(
+        (
+          await runDeployEffect(orgPath, "1000-2000-3000", "dev", {
+            waitForCompletion: false,
+          })
+        ).pipe(Effect.flip),
+      )
+      expect(error).toMatchObject({
+        message: expect.stringContaining(message),
+      })
+      expect(uploadRequested).toBe(false)
+    },
+  )
 
   it("checks deployment status without an org directory and distinguishes errors from idle", async () => {
     const orgPath = createTempOrg()
@@ -703,10 +741,16 @@ export const form = Schema.Struct({ email: Schema.String })
 `,
       )
       writeFileSync(
+        join(orgPath, "src/cloud-deploy.ts"),
+        `import { CloudDeploy } from "@processfocus/cloud-deploy"
+export const cloudDeploy = new CloudDeploy({ platformRef: process.env["PF_ENV"] })
+`,
+      )
+      writeFileSync(
         join(orgPath, "src/index.ts"),
         `import { Form, Organisation, Process, Role } from "@pf/process"
 import { form } from "./form"
-export const org = new Organisation({ name: "Deploy environment", platformRef: globalThis.process.env["PF_ENV"] })
+export const org = new Organisation({ name: "Deploy environment" })
 const role = new Role(org, "Staff", { name: "Staff" })
 const process = new Process(org, "Enquiry", { name: "Enquiry", purpose: "Enquiry" })
 const entry = new Form(process, "Submit", {
@@ -721,15 +765,24 @@ const entry = new Form(process, "Submit", {
 process.start(entry).end()
 `,
       )
+      const platforms: string[] = []
+      const fetchMock = createDeployFetchMock()
+      const capturePlatform = (body: string) => {
+        if (body.includes("startOperationsDeploy")) {
+          platforms.push(JSON.parse(body).variables.platformRef)
+        }
+      }
       const server = Bun.serve({
         port: 0,
         hostname: "127.0.0.1",
         async fetch(request) {
+          const body = await request.text()
+          capturePlatform(body)
           return createDeployFetchMock({
             uploadUrl: `${new URL(request.url).origin}/put`,
           })(request.url, {
             method: request.method,
-            body: await request.text(),
+            body,
           })
         },
       })
@@ -743,7 +796,13 @@ process.start(entry).end()
         server.url.origin,
         new Date(Date.now() + 60_000).toISOString(),
       )
-      globalThis.fetch = createDeployFetchMock()
+      globalThis.fetch = Object.assign(
+        (input: string | URL | Request, init?: RequestInit) => {
+          capturePlatform(String(init?.body))
+          return fetchMock(input, init)
+        },
+        { preconnect: fetchMock.preconnect },
+      )
       const originalEnvironment = process.env["PF_ENV"]
       const runDeploy = await loadRunDeploy()
       try {
@@ -791,14 +850,7 @@ process.start(entry).end()
               ),
             ),
           ).toMatchObject({ embed: { entries: [{ sites: [origin] }] } })
-          expect(
-            JSON.parse(
-              readFileSync(
-                join(orgPath, "dist", ORGANISATION_DEPLOY_MANIFEST_FILE),
-                "utf8",
-              ),
-            ),
-          ).toMatchObject({ platformRef: environment })
+          expect(platforms.at(-1)).toBe(environment)
           expect(process.env["PF_ENV"]).toBe("wrong-environment")
         }
       } finally {
@@ -1054,130 +1106,161 @@ process.start(entry).end()
   })
 
   it.each([
-    { platformRef: "trunk" },
-    { platformRef: "release/candidate", platformSource: "public" as const },
-    { platformRef: "1".repeat(40), platformSource: "public" as const },
-    { processfocusVersion: "0.1.0-next.3" },
-  ])("uploads artifact and deploys with %o", async (platform) => {
-    const testDir = mkdtempSync(join(tmpdir(), "pfcli-deploy-test-"))
-    tempPaths.push(testDir)
-    const receiptPath = join(testDir, "start.json")
-    process.env["PFCLI_START_RECEIPT_PATH"] = receiptPath
+    [
+      { platformRef: "trunk", platformSource: "private" },
+      { platformRef: "trunk" },
+    ],
+    [
+      { platformRef: "1".repeat(40), platformSource: "public" },
+      { platformRef: "1".repeat(40), platformSource: "public" },
+    ],
+    [
+      { processfocusVersion: "0.1.0-next.3" },
+      { processfocusVersion: "0.1.0-next.3" },
+    ],
+    [
+      { platformRef: null, legacyPlatformRef: "trunk" },
+      { platformRef: "trunk" },
+    ],
+  ] as const)(
+    "uploads artifact and deploys with %o",
+    async (config, platform) => {
+      const testDir = mkdtempSync(join(tmpdir(), "pfcli-deploy-test-"))
+      tempPaths.push(testDir)
+      const receiptPath = join(testDir, "start.json")
+      process.env["PFCLI_START_RECEIPT_PATH"] = receiptPath
 
-    const orgPath = createTempOrg(platform)
-    tempPaths.push(orgPath)
+      const orgPath = createTempOrg(config)
+      tempPaths.push(orgPath)
 
-    const credentialsPath = createCredentialsFile(
-      testDir,
-      "http://mocked.test",
-      new Date(Date.now() + 60_000).toISOString(),
-    )
-    process.env["PFCLI_CREDENTIALS_PATH"] = credentialsPath
+      const credentialsPath = createCredentialsFile(
+        testDir,
+        "http://mocked.test",
+        new Date(Date.now() + 60_000).toISOString(),
+      )
+      process.env["PFCLI_CREDENTIALS_PATH"] = credentialsPath
 
-    let startCalled = false
-    let uploadCalled = false
+      let startCalled = false
+      let uploadCalled = false
 
-    globalThis.fetch = (async (
-      _input: string | URL | Request,
-      init?: RequestInit,
-    ) => {
-      if (init?.method === "PUT") {
-        uploadCalled = true
-        if (!(init.body instanceof Uint8Array)) {
-          throw new Error("Expected deployment upload body to be bytes")
+      globalThis.fetch = (async (
+        _input: string | URL | Request,
+        init?: RequestInit,
+      ) => {
+        if (init?.method === "PUT") {
+          uploadCalled = true
+          if (!(init.body instanceof Uint8Array)) {
+            throw new Error("Expected deployment upload body to be bytes")
+          }
+          expect(Buffer.from(init.body).subarray(0, 2).toString()).toBe("PK")
+          return new Response("", { status: 200 })
         }
-        expect(Buffer.from(init.body).subarray(0, 2).toString()).toBe("PK")
-        return new Response("", { status: 200 })
-      }
 
-      const body = JSON.parse(String(init?.body)) as {
-        query: string
-        variables?: {
-          documentStore?: string
-          platformRef?: string
-          platformSource?: string
-          processfocusVersion?: string
-          stepPath?: string
-          executionId?: string
+        const body = JSON.parse(String(init?.body)) as {
+          query: string
+          variables?: {
+            documentStore?: string
+            stepPath?: string
+            projectId?: string
+            environmentId?: string
+            fileId?: string
+            executionId?: string
+            platformRef?: string
+            platformSource?: string
+            processfocusVersion?: string
+          }
         }
-      }
 
-      if (body.query.includes("activeDeploy"))
-        return Response.json({
-          data: {
-            activeDeploy: {
-              executionId: "pex-durable-canary-receipt",
-              status: "RUNNING",
+        if (body.query.includes("activeDeploy"))
+          return Response.json({
+            data: {
+              activeDeploy: {
+                executionId: "pex-durable-canary-receipt",
+                status: "RUNNING",
+              },
             },
+          })
+
+        if (body.query.includes("requestUploadUrl")) {
+          expect(body.variables?.stepPath).toBe(
+            "/operations/deploy/Upload artifact",
+          )
+          expect(body.variables?.documentStore).toBe("/org-upload")
+          return new Response(
+            JSON.stringify({
+              data: {
+                requestUploadUrl: {
+                  fileId: "file-1",
+                  uploadUrl: "http://upload.test/put",
+                  expiresAt: new Date(Date.now() + 60_000).toISOString(),
+                },
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          )
+        }
+
+        if (body.query.includes("startOperationsDeploy")) {
+          startCalled = true
+          expect(body.variables).toEqual({
+            projectId: "project-123",
+            environmentId: "env-456",
+            fileId: "file-1",
+            executionId: "pex-durable-canary-receipt",
+            ...platform,
+          })
+          expect(body.query.includes("platformSource: $platformSource")).toBe(
+            "platformSource" in platform,
+          )
+          expect(
+            body.query.includes("processfocusVersion: $processfocusVersion"),
+          ).toBe("processfocusVersion" in platform)
+          expect(JSON.parse(readFileSync(receiptPath, "utf8"))).toEqual({
+            executionId: "pex-durable-canary-receipt",
+            attempted: true,
+          })
+          return new Response(
+            JSON.stringify({
+              data: {
+                startOperationsDeploy: {
+                  executionId: "exec-1",
+                  processPath: "operations/deploy",
+                },
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          )
+        }
+
+        return new Response("not-found", { status: 404 })
+      }) as unknown as typeof fetch
+
+      const warn = spyOn(console, "warn")
+      await Effect.runPromise(
+        await runDeployEffect(
+          orgPath,
+          "project-123",
+          "env-456",
+          {
+            waitForCompletion: false,
+            executionId: "pex-durable-canary-receipt",
           },
-        })
+          { prepareArtifact: undefined },
+        ),
+      )
 
-      if (body.query.includes("requestUploadUrl")) {
-        expect(body.variables?.stepPath).toBe(
-          "/operations/deploy/Upload artifact",
+      expect(uploadCalled).toBe(true)
+      expect(startCalled).toBe(true)
+      if ("legacyPlatformRef" in config) {
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining("src/cloud-deploy.ts"),
         )
-        expect(body.variables?.documentStore).toBe("/org-upload")
-        return new Response(
-          JSON.stringify({
-            data: {
-              requestUploadUrl: {
-                fileId: "file-1",
-                uploadUrl: "http://upload.test/put",
-                expiresAt: new Date(Date.now() + 60_000).toISOString(),
-              },
-            },
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        )
+      } else {
+        expect(warn).not.toHaveBeenCalled()
       }
-
-      if (body.query.includes("startOperationsDeploy")) {
-        startCalled = true
-        expect(body.variables?.executionId).toBe("pex-durable-canary-receipt")
-        expect(body.variables?.platformRef).toBe(platform.platformRef)
-        expect(body.variables?.platformSource).toBe(platform.platformSource)
-        expect(body.query.includes("platformSource: $platformSource")).toBe(
-          platform.platformSource !== undefined,
-        )
-        expect(body.variables?.processfocusVersion).toBe(
-          platform.processfocusVersion,
-        )
-        expect(
-          body.query.includes("processfocusVersion: $processfocusVersion"),
-        ).toBe(platform.processfocusVersion !== undefined)
-        expect(JSON.parse(readFileSync(receiptPath, "utf8"))).toEqual({
-          executionId: "pex-durable-canary-receipt",
-          attempted: true,
-        })
-        return new Response(
-          JSON.stringify({
-            data: {
-              startOperationsDeploy: {
-                executionId: "exec-1",
-                processPath: "operations/deploy",
-              },
-            },
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        )
-      }
-
-      return new Response("not-found", { status: 404 })
-    }) as unknown as typeof fetch
-
-    await Effect.runPromise(
-      await runDeployEffect(
-        orgPath,
-        "project-123",
-        "env-456",
-        { waitForCompletion: false, executionId: "pex-durable-canary-receipt" },
-        { prepareArtifact: undefined },
-      ),
-    )
-
-    expect(uploadCalled).toBe(true)
-    expect(startCalled).toBe(true)
-  })
+      warn.mockRestore()
+    },
+  )
 
   it("includes custom migration files in the deployment artifact when present", async () => {
     const testDir = mkdtempSync(join(tmpdir(), "pfcli-deploy-test-"))

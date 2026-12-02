@@ -135,6 +135,7 @@ export const preparePublicSourceWorkspace = (
     knip["workspaces"]["apps/www"]["entry"] = [
       "src/pages/**/*.astro",
       "astro.config.mjs",
+      "src/analytics.js",
     ]
   json("knip.json", knip)
   json("biome.json", publicConfiguration(read("biome.json")))

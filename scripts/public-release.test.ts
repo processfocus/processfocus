@@ -34,6 +34,7 @@ test("the fixed group contains the publication packages", () => {
     "@processfocus/cli",
     "@processfocus/pforg",
     "@processfocus/hosting-contract",
+    "@processfocus/cloud-deploy",
     "@processfocus/plugin-aws-lambda",
     "@processfocus/plugin-docker",
     "@processfocus/plugin-google-drive",

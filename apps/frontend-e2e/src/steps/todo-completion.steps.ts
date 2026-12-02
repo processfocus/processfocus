@@ -110,7 +110,7 @@ When(
       // body is no longer readable after reload. Wait for the actual queue UI.
       await page.reload({ waitUntil: "domcontentloaded" })
       await expect(
-        page.getByRole("button", { name: "Comfortable", exact: true }),
+        page.getByRole("combobox", { name: "Sort", exact: true }),
       ).toBeVisible()
       // The existing local queue can render before the latest pull is applied.
       await expect(card).toHaveCount(1, { timeout: 5_000 })
@@ -267,7 +267,7 @@ Then(
     ).toHaveCount(0)
     await page.goto("/to-dos", { waitUntil: "domcontentloaded" })
     await expect(
-      page.getByRole("button", { name: "Comfortable", exact: true }),
+      page.getByRole("combobox", { name: "Sort", exact: true }),
     ).toBeVisible()
     await expect(approvalCard({ page, journey })).toHaveCount(0, {
       timeout: 30_000,
@@ -287,7 +287,7 @@ Then(
     expect(record(await replication.json())["errors"]).toBeUndefined()
     // This control is rendered only once the todo query is ready.
     await expect(
-      page.getByRole("button", { name: "Comfortable", exact: true }),
+      page.getByRole("combobox", { name: "Sort", exact: true }),
     ).toBeVisible()
     await expect(approvalCard({ page, journey })).toHaveCount(0, {
       timeout: 30_000,

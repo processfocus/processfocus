@@ -31,6 +31,15 @@ export default defineConfig({
       "/docs/reference/process-steps/public-page-forms/",
   },
   integrations: [
+    {
+      name: "website-analytics",
+      hooks: {
+        "astro:config:setup": ({ injectScript }) => {
+          // Bundle one browser entry for both marketing and Starlight pages.
+          injectScript("page", 'import "/src/analytics.js"')
+        },
+      },
+    },
     mermaid({ autoTheme: true, enableLog: false }),
     starlight({
       title: "Process Focus",

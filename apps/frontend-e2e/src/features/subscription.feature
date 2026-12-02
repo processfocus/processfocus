@@ -38,9 +38,11 @@ Feature: GraphQL subscriptions
     When I visit the to-dos page
     Then I should see a todo card with a Do action for "Approve purchase request"
     When I filter the todo queue by status "Active"
-    Then the todo queue should show a custom view with "Approve purchase request"
+    Then the "Active" filter should be selected and show "Approve purchase request"
     When I sort the todo queue by "Alphabetical"
-    Then I should see a todo card with a Do action for "Approve purchase request"
+    And I cycle todo density with the keyboard
+    Then the "Active" filter should be selected and show "Approve purchase request"
+    And the todo queue should still be sorted by "Alphabetical"
     And I am using a mobile viewport
     When I visit the to-dos page
     Then I should see the mobile todo worklist

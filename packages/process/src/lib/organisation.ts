@@ -46,9 +46,9 @@ export const validateTimeZone = (timeZone: string): void => {
  */
 
 export interface OrganisationProps {
-  /** Platform branch or exact commit selected for a hosted deploy. */
+  /** @deprecated Set platformRef in src/cloud-deploy.ts instead. */
   readonly platformRef?: string | undefined
-  /** Official repository for platformRef. Defaults to the private monorepo. */
+  /** @deprecated Set platformSource in src/cloud-deploy.ts instead. */
   readonly platformSource?: "private" | "public" | undefined
   /**
    * Full name of organisation.
@@ -110,7 +110,9 @@ export class Organisation extends OrgUnitClass {
    * IANA timezone identifier (e.g., "Europe/Amsterdam", "America/New_York").
    */
   readonly timeZone: string
+  /** @deprecated Set platformRef in src/cloud-deploy.ts instead. */
   readonly platformRef: string | undefined
+  /** @deprecated Set platformSource in src/cloud-deploy.ts instead. */
   readonly platformSource: OrganisationProps["platformSource"]
 
   /**

@@ -94,6 +94,9 @@
       "path": "./packages/business-metrics"
     },
     {
+      "path": "./packages/cloud-deploy"
+    },
+    {
       "path": "./packages/db-info"
     },
     {

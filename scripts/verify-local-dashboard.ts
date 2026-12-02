@@ -29,6 +29,7 @@ try {
     "processfocus",
     "@processfocus/runtime",
     "@processfocus/hosting-contract",
+    "@processfocus/cloud-deploy",
     "@processfocus/cli",
     "@processfocus/runtime-local",
     "@processfocus/plugin-posthog",

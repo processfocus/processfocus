@@ -4,7 +4,7 @@ import type { Collection } from "@tanstack/db"
 import { useLiveQuery } from "@tanstack/react-db"
 import DOMPurify from "dompurify"
 import Link from "next/link"
-import { type ReactNode, Suspense, use, useMemo, useState } from "react"
+import { type ReactNode, Suspense, use, useState } from "react"
 import { deepEqual } from "rxdb/plugins/utils"
 import type { TaskPriority } from "@pf/rxdb-collections"
 import { Button, DateTimeDisplay } from "@pf/shadcn-components"
@@ -12,19 +12,12 @@ import {
   type MobileTodoListItem,
   createMobileTodoList,
 } from "./lib/mobile-todo-list"
-import { useMocks } from "@/components/mocks-provider"
 import {
   TodoCollectionProvider,
   type TodoDocType,
   useTodoCollection,
 } from "@/lib/collections/todo-collection-provider"
-import { type Task, tasks } from "@/lib/mock-data"
-import {
-  type SavedView,
-  type TaskStatus,
-  taskSavedViews,
-  todoStatusSortOrder,
-} from "@/lib/todo-types"
+import { type TaskStatus, todoStatusSortOrder } from "@/lib/todo-types"
 import {
   computeTodoStatus,
   isDueWithin24Hours,
@@ -32,15 +25,7 @@ import {
 } from "@/lib/todo-utils"
 import { toUrlPath } from "@/lib/utils"
 
-// Completed Todos can appear in local data, but this page's filters focus on
-// actionable work queues rather than historical completion state.
-const statusOptions: TaskStatus[] = [
-  "Active",
-  "Correction Required",
-  "Upcoming",
-  "Draft",
-  "Overdue",
-]
+const statusOptions = ["Active", "Overdue"] as const
 
 const priorityOptions: TaskPriority[] = ["High", "Medium", "Low"]
 
@@ -98,294 +83,13 @@ const priorityTheme: Record<TaskPriority, string> = {
 
 const correctionHelp = "Correct the recipient email and send a new invitation."
 
-function ToDosPageContent() {
-  const { showMocks } = useMocks()
-
-  return (
-    <div className="flex-1 overflow-y-auto">
-      {/* Real todos from RxDB collection */}
-      <RealTodosSection />
-
-      {/* Mock data section below for reference */}
-      {showMocks && <MockTodosSection />}
-    </div>
-  )
-}
-
 export default function ToDosPage() {
   return (
     <TodoCollectionProvider>
-      <ToDosPageContent />
+      <div className="flex-1 overflow-y-auto">
+        <RealTodosSection />
+      </div>
     </TodoCollectionProvider>
-  )
-}
-
-/**
- * @deprecated This component displays mock data for design reference.
- * Will be removed once RealTodosSection is fully styled.
- */
-function MockTodosSection() {
-  const [density, setDensity] = useState<"comfortable" | "compact">(
-    "comfortable",
-  )
-  const [selectedView, setSelectedView] = useState<SavedView["id"]>(
-    taskSavedViews[0]?.id ?? "all",
-  )
-  const [statusFilter, setStatusFilter] = useState<TaskStatus[]>(
-    taskSavedViews[0]?.statuses ?? [],
-  )
-  const [priorityFilter, setPriorityFilter] = useState<TaskPriority[]>(
-    taskSavedViews[0]?.priorities ?? [],
-  )
-  const [sortKey, setSortKey] = useState<TaskSortKey>("Due date")
-
-  const filteredTasks = useMemo(() => {
-    return tasks.filter((task) => {
-      const statusMatch =
-        statusFilter.length === 0 || statusFilter.includes(task.status)
-      const priorityMatch =
-        priorityFilter.length === 0 || priorityFilter.includes(task.priority)
-      return statusMatch && priorityMatch
-    })
-  }, [priorityFilter, statusFilter])
-
-  const sortedTasks = useMemo(() => {
-    const list = [...filteredTasks]
-    if (sortKey === "Priority") {
-      const rank: Record<TaskPriority, number> = { High: 0, Medium: 1, Low: 2 }
-      list.sort((a, b) => rank[a.priority] - rank[b.priority])
-    } else if (sortKey === "Alphabetical") {
-      list.sort((a, b) => a.stepName.localeCompare(b.stepName))
-    } else if (sortKey === "Due date") {
-      list.sort(
-        (a, b) => todoStatusSortOrder[a.status] - todoStatusSortOrder[b.status],
-      )
-    }
-    return list
-  }, [filteredTasks, sortKey])
-
-  function handleSelectView(viewId: SavedView["id"]) {
-    setSelectedView(viewId)
-    const view = taskSavedViews.find((item) => item.id === viewId)
-    if (view) {
-      setStatusFilter(view.statuses)
-      setPriorityFilter(view.priorities)
-    }
-  }
-
-  function toggleStatusFilter(status: TaskStatus) {
-    setStatusFilter((previous) =>
-      previous.includes(status)
-        ? previous.filter((item) => item !== status)
-        : [...previous, status],
-    )
-    setSelectedView("custom")
-  }
-
-  function togglePriorityFilter(priority: TaskPriority) {
-    setPriorityFilter((previous) =>
-      previous.includes(priority)
-        ? previous.filter((item) => item !== priority)
-        : [...previous, priority],
-    )
-    setSelectedView("custom")
-  }
-
-  function clearStatusOnly() {
-    setStatusFilter([])
-    setSelectedView("custom")
-  }
-
-  function clearPriorityOnly() {
-    setPriorityFilter([])
-    setSelectedView("custom")
-  }
-
-  function clearTaskFilters() {
-    clearStatusOnly()
-    clearPriorityOnly()
-  }
-
-  const overdueCount = tasks.filter((task) => task.status === "Overdue").length
-  const draftCount = tasks.filter((task) => task.status === "Draft").length
-  const upcomingCount = tasks.filter(
-    (task) => task.status === "Upcoming",
-  ).length
-
-  return (
-    <section className="mt-8 space-y-6">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <OverviewCard
-          title="Active tasks"
-          value={tasks
-            .filter((task) => task.status === "Active")
-            .length.toString()}
-          subtext="Due within 24 hours: 2"
-          accent="bg-sky-500"
-        />
-        <OverviewCard
-          title="Overdue"
-          value={overdueCount.toString()}
-          subtext="Escalations triggered today"
-          accent="bg-rose-500"
-        />
-        <OverviewCard
-          title="Drafts"
-          value={draftCount.toString()}
-          subtext="Autosave enabled every 30s"
-          accent="bg-indigo-500"
-        />
-        <OverviewCard
-          title="Upcoming"
-          value={upcomingCount.toString()}
-          subtext="Forecast across next 7 days"
-          accent="bg-amber-500"
-        />
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900/60">
-        <div className="flex flex-wrap gap-2">
-          {taskSavedViews.map((view) => {
-            const isActive = selectedView === view.id
-            return (
-              <button
-                key={view.id}
-                type="button"
-                onClick={() => handleSelectView(view.id)}
-                className={cn(
-                  "rounded-full border px-4 py-1.5 text-sm font-medium transition",
-                  isActive
-                    ? "border-blue-500 bg-blue-500 text-white shadow-sm"
-                    : "border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:bg-slate-800",
-                )}
-              >
-                {view.name}
-              </button>
-            )
-          })}
-          {selectedView === "custom" && (
-            <span className="rounded-full border border-dashed border-blue-300 px-4 py-1.5 text-sm font-medium text-blue-500">
-              Custom view
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setDensity("comfortable")}
-            className={cn(
-              "rounded-full border px-3 py-1.5 text-sm",
-              density === "comfortable"
-                ? "border-blue-500 text-blue-600 dark:text-blue-300"
-                : "border-slate-200 text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-slate-700 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200",
-            )}
-          >
-            Comfortable
-          </button>
-          <button
-            type="button"
-            onClick={() => setDensity("compact")}
-            className={cn(
-              "rounded-full border px-3 py-1.5 text-sm",
-              density === "compact"
-                ? "border-blue-500 text-blue-600 dark:text-blue-300"
-                : "border-slate-200 text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-slate-700 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200",
-            )}
-          >
-            Compact
-          </button>
-        </div>
-      </div>
-      <div className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900/60">
-        <div className="flex flex-wrap gap-3">
-          <FilterGroup
-            label="Status"
-            onClear={statusFilter.length > 0 ? clearStatusOnly : undefined}
-          >
-            {statusOptions.map((status) => (
-              <Chip
-                key={status}
-                label={status}
-                active={statusFilter.includes(status)}
-                onClick={() => toggleStatusFilter(status)}
-              />
-            ))}
-          </FilterGroup>
-          <FilterGroup
-            label="Priority"
-            onClear={priorityFilter.length > 0 ? clearPriorityOnly : undefined}
-          >
-            {priorityOptions.map((priority) => (
-              <Chip
-                key={priority}
-                label={priority}
-                active={priorityFilter.includes(priority)}
-                icon={
-                  <span
-                    className={cn(
-                      "h-2.5 w-2.5 rounded-full",
-                      priorityTheme[priority],
-                    )}
-                  />
-                }
-                onClick={() => togglePriorityFilter(priority)}
-              />
-            ))}
-          </FilterGroup>
-          <div className="ml-auto flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-900">
-              <label
-                htmlFor="mock-sort-select"
-                className="text-xs tracking-wide text-slate-400 uppercase"
-              >
-                Sort
-              </label>
-              <select
-                id="mock-sort-select"
-                value={sortKey}
-                onChange={(event) =>
-                  setSortKey(event.target.value as TaskSortKey)
-                }
-                className="bg-transparent text-sm font-medium text-slate-700 outline-none dark:text-slate-200"
-              >
-                {sortOptions.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </select>
-            </div>
-            {(statusFilter.length > 0 || priorityFilter.length > 0) && (
-              <button
-                type="button"
-                onClick={clearTaskFilters}
-                className="rounded-full border border-slate-200 px-3 py-1.5 text-sm text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-slate-700 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200"
-              >
-                Clear filters
-              </button>
-            )}
-          </div>
-        </div>
-        <div
-          className={cn(
-            "grid gap-4",
-            density === "compact"
-              ? "md:grid-cols-2 xl:grid-cols-3"
-              : "md:grid-cols-2 xl:grid-cols-2",
-          )}
-        >
-          {sortedTasks.length === 0 ? (
-            <EmptyState
-              title="No tasks match these filters"
-              description="Try expanding your filters or check the Processes catalog to kick off new work."
-            />
-          ) : (
-            sortedTasks.map((task) => (
-              <MockTodoCard key={task.id} task={task} density={density} />
-            ))
-          )}
-        </div>
-      </div>
-    </section>
   )
 }
 
@@ -453,13 +157,14 @@ function Chip({
   icon,
 }: {
   label: string
-  active: boolean
+  active?: boolean
   onClick: () => void
   icon?: ReactNode
 }) {
   return (
     <button
       type="button"
+      aria-pressed={active}
       onClick={onClick}
       className={cn(
         "inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm transition",
@@ -471,118 +176,6 @@ function Chip({
       {icon}
       {label}
     </button>
-  )
-}
-
-/**
- * @deprecated This component will be deleted in the near future.
- * Use RealTodoCard instead.
- */
-function MockTodoCard({
-  task,
-  density,
-}: {
-  task: Task
-  density: "comfortable" | "compact"
-}) {
-  return (
-    <article
-      className={cn(
-        "flex flex-col gap-3 rounded-2xl border bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:bg-slate-900/70",
-        statusTheme[task.status].card,
-        density === "compact" ? "sm:p-3" : "sm:p-5",
-      )}
-    >
-      <header className="flex items-start justify-between gap-3">
-        <div className="space-y-1">
-          <div className="inline-flex items-center gap-2">
-            <span className="text-xs font-semibold tracking-wide text-slate-400 uppercase dark:text-slate-500">
-              {task.processName}
-            </span>
-            <span
-              className={cn(
-                "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
-                statusTheme[task.status].badge,
-              )}
-            >
-              {task.status}
-            </span>
-            <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-500 dark:border-slate-700 dark:text-slate-300">
-              <span
-                className={cn(
-                  "h-2 w-2 rounded-full",
-                  priorityTheme[task.priority],
-                )}
-              />
-              {task.priority}
-            </span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600 dark:bg-slate-700/60 dark:text-slate-300">
-              {task.role}
-            </span>
-          </div>
-          <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-            {task.stepName}
-          </h3>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            {task.description}
-          </p>
-        </div>
-        <button
-          type="button"
-          className="rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-slate-700 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200"
-        >
-          View details
-        </button>
-      </header>
-      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-        {task.dueDate && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1 dark:bg-slate-800">
-            ⏰ {task.dueDate}
-          </span>
-        )}
-        {task.upcomingIn && (
-          <span className="inline-flex items-center gap-1 rounded-full border border-dashed border-slate-200 px-2 py-1 text-slate-500 dark:border-slate-700 dark:text-slate-300">
-            ⏳ {task.upcomingIn}
-          </span>
-        )}
-        {task.overdueBy && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-1 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">
-            ⚠️ {task.overdueBy}
-          </span>
-        )}
-        {task.draftSavedAt && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2 py-1 text-indigo-600 dark:bg-indigo-500/10 dark:text-indigo-300">
-            💾 {task.draftSavedAt}
-          </span>
-        )}
-        <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-2 py-1 text-slate-500 dark:border-slate-700 dark:text-slate-300">
-          🧭 Assigned {task.assignedDate}
-        </span>
-        <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-2 py-1 text-slate-500 dark:border-slate-700 dark:text-slate-300">
-          📝 {task.formComplexity} form
-        </span>
-      </div>
-      <footer className="mt-auto flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Button className="min-w-20 rounded-full">
-            {task.status === "Draft"
-              ? "Continue"
-              : task.status === "Upcoming"
-                ? "Preview"
-                : "Do"}
-          </Button>
-          <Button variant="outline" className="rounded-full">
-            Delegate
-          </Button>
-        </div>
-        <button
-          type="button"
-          className="text-xs font-semibold text-blue-500 hover:text-blue-600"
-        >
-          Open form preview →
-        </button>
-      </footer>
-    </article>
   )
 }
 
@@ -659,24 +252,14 @@ function RealTodosSectionInner({
   const [density, setDensity] = useState<"comfortable" | "compact">(
     "comfortable",
   )
-  const [selectedView, setSelectedView] = useState<SavedView["id"]>(
-    taskSavedViews[0]?.id ?? "all",
-  )
-  const [statusFilter, setStatusFilter] = useState<TaskStatus[]>(
-    taskSavedViews[0]?.statuses ?? [],
-  )
-  const [priorityFilter, setPriorityFilter] = useState<TaskPriority[]>(
-    taskSavedViews[0]?.priorities ?? [],
-  )
+  const [statusFilter, setStatusFilter] = useState<TaskStatus[]>([])
+  const [priorityFilter, setPriorityFilter] = useState<TaskPriority[]>([])
   const [sortKey, setSortKey] = useState<TaskSortKey>("Due date")
 
   // Single pass: compute status counts, due-within-24h count, filter todos, and collect dueTimes
-  const counts: Record<TaskStatus, number> = {
+  const counts = {
     Active: 0,
-    Completed: 0,
-    "Correction Required": 0,
     Overdue: 0,
-    Draft: 0,
     Upcoming: 0,
   }
   let dueWithin24HoursCount = 0
@@ -685,15 +268,22 @@ function RealTodosSectionInner({
 
   for (const todo of todos) {
     const status = computeTodoStatus(todo.dueAt, todo.status)
-    counts[status]++
+    const queueStatus = status === "Correction Required" ? "Active" : status
+    if (
+      queueStatus === "Active" ||
+      queueStatus === "Overdue" ||
+      queueStatus === "Upcoming"
+    ) {
+      counts[queueStatus]++
+    }
     dueTimes.push(todo.dueAt)
 
-    if (status === "Active" && isDueWithin24Hours(todo.dueAt)) {
+    if (queueStatus === "Active" && isDueWithin24Hours(todo.dueAt)) {
       dueWithin24HoursCount++
     }
 
     const statusMatch =
-      statusFilter.length === 0 || statusFilter.includes(status)
+      statusFilter.length === 0 || statusFilter.includes(queueStatus)
     const priorityMatch =
       priorityFilter.length === 0 || priorityFilter.includes(todo.priority)
 
@@ -718,17 +308,12 @@ function RealTodosSectionInner({
     )
   }
 
-  // Mobile intentionally skips the desktop control bars in this first pass.
-  // Known gap: mobile also ignores the desktop saved-view/filter/sort state.
+  // The mobile queue has its own ordering and does not use desktop filters.
   const mobileTodoList = createMobileTodoList(todos)
 
-  function handleSelectView(viewId: SavedView["id"]) {
-    setSelectedView(viewId)
-    const view = taskSavedViews.find((item) => item.id === viewId)
-    if (view) {
-      setStatusFilter(view.statuses)
-      setPriorityFilter(view.priorities)
-    }
+  function applyUrgentFilter() {
+    setStatusFilter(["Active", "Overdue"])
+    setPriorityFilter(["High"])
   }
 
   function toggleStatusFilter(status: TaskStatus) {
@@ -737,7 +322,6 @@ function RealTodosSectionInner({
         ? previous.filter((item) => item !== status)
         : [...previous, status],
     )
-    setSelectedView("custom")
   }
 
   function togglePriorityFilter(priority: TaskPriority) {
@@ -746,17 +330,14 @@ function RealTodosSectionInner({
         ? previous.filter((item) => item !== priority)
         : [...previous, priority],
     )
-    setSelectedView("custom")
   }
 
   function clearStatusOnly() {
     setStatusFilter([])
-    setSelectedView("custom")
   }
 
   function clearPriorityOnly() {
     setPriorityFilter([])
-    setSelectedView("custom")
   }
 
   function clearAllFilters() {
@@ -787,9 +368,7 @@ function RealTodosSectionInner({
 
   const {
     Active: activeCount,
-    "Correction Required": correctionRequiredCount,
     Overdue: overdueCount,
-    Draft: draftCount,
     Upcoming: upcomingCount,
   } = counts
 
@@ -802,18 +381,12 @@ function RealTodosSectionInner({
         </p>
       )}
       {/* Overview cards */}
-      <div className="hidden gap-4 md:grid md:grid-cols-2 xl:grid-cols-5">
+      <div className="hidden gap-4 md:grid md:grid-cols-3">
         <OverviewCard
           title="Active tasks"
           value={activeCount.toString()}
           subtext={`Due within 24 hours: ${dueWithin24HoursCount}`}
           accent="bg-sky-500"
-        />
-        <OverviewCard
-          title="Corrections"
-          value={correctionRequiredCount.toString()}
-          subtext="Recipient update needed"
-          accent="bg-amber-500"
         />
         <OverviewCard
           title="Overdue"
@@ -822,72 +395,11 @@ function RealTodosSectionInner({
           accent="bg-rose-500"
         />
         <OverviewCard
-          title="Drafts"
-          value={draftCount.toString()}
-          subtext="In progress"
-          accent="bg-indigo-500"
-        />
-        <OverviewCard
           title="Upcoming"
           value={upcomingCount.toString()}
           subtext="Scheduled tasks"
           accent="bg-amber-500"
         />
-      </div>
-
-      {/* Filter bar with saved views and density toggle */}
-      <div className="hidden flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900/60 md:flex">
-        <div className="flex flex-wrap gap-2">
-          {taskSavedViews.map((view) => {
-            const isActive = selectedView === view.id
-            return (
-              <button
-                key={view.id}
-                type="button"
-                onClick={() => handleSelectView(view.id)}
-                className={cn(
-                  "rounded-full border px-4 py-1.5 text-sm font-medium transition",
-                  isActive
-                    ? "border-blue-500 bg-blue-500 text-white shadow-sm"
-                    : "border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:bg-slate-800",
-                )}
-              >
-                {view.name}
-              </button>
-            )
-          })}
-          {selectedView === "custom" && (
-            <span className="rounded-full border border-dashed border-blue-300 px-4 py-1.5 text-sm font-medium text-blue-500">
-              Custom view
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setDensity("comfortable")}
-            className={cn(
-              "rounded-full border px-3 py-1.5 text-sm",
-              density === "comfortable"
-                ? "border-blue-500 text-blue-600 dark:text-blue-300"
-                : "border-slate-200 text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-slate-700 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200",
-            )}
-          >
-            Comfortable
-          </button>
-          <button
-            type="button"
-            onClick={() => setDensity("compact")}
-            className={cn(
-              "rounded-full border px-3 py-1.5 text-sm",
-              density === "compact"
-                ? "border-blue-500 text-blue-600 dark:text-blue-300"
-                : "border-slate-200 text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-slate-700 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200",
-            )}
-          >
-            Compact
-          </button>
-        </div>
       </div>
 
       <div className="space-y-4 md:hidden">
@@ -915,6 +427,7 @@ function RealTodosSectionInner({
                 onClick={() => toggleStatusFilter(status)}
               />
             ))}
+            <Chip label="Urgent" onClick={applyUrgentFilter} />
           </FilterGroup>
           <FilterGroup
             label="Priority"
@@ -938,27 +451,42 @@ function RealTodosSectionInner({
             ))}
           </FilterGroup>
           <div className="ml-auto flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-900">
-              <label
-                htmlFor="real-sort-select"
-                className="text-xs tracking-wide text-slate-400 uppercase"
-              >
-                Sort
-              </label>
-              <select
-                id="real-sort-select"
-                value={sortKey}
-                onChange={(event) =>
-                  setSortKey(event.target.value as TaskSortKey)
+            <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-900">
+                <label
+                  htmlFor="real-sort-select"
+                  className="text-xs tracking-wide text-slate-400 uppercase"
+                >
+                  Sort
+                </label>
+                <select
+                  id="real-sort-select"
+                  value={sortKey}
+                  onChange={(event) =>
+                    setSortKey(event.target.value as TaskSortKey)
+                  }
+                  className="bg-transparent text-sm font-medium text-slate-700 outline-none dark:text-slate-200"
+                >
+                  {sortOptions.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="rounded-full"
+                onClick={() =>
+                  setDensity((current) =>
+                    current === "comfortable" ? "compact" : "comfortable",
+                  )
                 }
-                className="bg-transparent text-sm font-medium text-slate-700 outline-none dark:text-slate-200"
               >
-                {sortOptions.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </select>
+                Density: {density === "comfortable" ? "Comfortable" : "Compact"}
+              </Button>
             </div>
             {(statusFilter.length > 0 || priorityFilter.length > 0) && (
               <button
@@ -1014,6 +542,9 @@ function RealTodosSection() {
 }
 
 function MobileTodoRow({ todo }: { todo: MobileTodoListItem }) {
+  const isOverdue = todo.status === "Overdue"
+  const dueMode = isOverdue ? "relative" : "browser-local"
+
   return (
     <article
       className={cn(
@@ -1045,17 +576,18 @@ function MobileTodoRow({ todo }: { todo: MobileTodoListItem }) {
             {todo.dueAt && (
               <span
                 className={cn(
-                  "inline-flex w-fit items-center rounded-full px-2 py-0.5 text-xs font-medium",
-                  todo.status === "Overdue"
+                  "inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium",
+                  isOverdue
                     ? "bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300"
                     : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
                 )}
               >
-                {todo.status === "Overdue" ? "Overdue" : "Due"}{" "}
+                <span>{isOverdue ? "Overdue" : "Due"}</span>
                 <DateTimeDisplay
+                  key={dueMode}
                   kind="timestamp"
                   value={todo.dueAt}
-                  initialMode="browser-local"
+                  initialMode={dueMode}
                 />
               </span>
             )}
@@ -1128,10 +660,11 @@ function TodoCard({
   density?: "comfortable" | "compact"
 }) {
   const effectiveStatus = computeTodoStatus(todo.dueAt, todo.status)
+  const isOverdue = effectiveStatus === "Overdue"
+  const dueMode = isOverdue ? "relative" : "browser-local"
   const priority = todo.priority
   // Active is implicit, and Overdue is conveyed by the due badge.
-  const showStatusBadge =
-    effectiveStatus !== "Active" && effectiveStatus !== "Overdue"
+  const showStatusBadge = effectiveStatus !== "Active" && !isOverdue
   const correctionHelpId = `${todo.id}-correction-pending-help`
 
   return (
@@ -1165,17 +698,18 @@ function TodoCard({
             {todo.dueAt && (
               <span
                 className={cn(
-                  "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
-                  effectiveStatus === "Overdue"
+                  "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium",
+                  isOverdue
                     ? "bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300"
                     : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
                 )}
               >
-                {effectiveStatus === "Overdue" ? "Overdue" : "Due"}{" "}
+                <span>{isOverdue ? "Overdue" : "Due"}</span>
                 <DateTimeDisplay
+                  key={dueMode}
                   kind="timestamp"
                   value={todo.dueAt}
-                  initialMode="browser-local"
+                  initialMode={dueMode}
                 />
               </span>
             )}
@@ -1270,12 +804,6 @@ function TodoCard({
             {correctionHelp}
           </p>
         )}
-        <button
-          type="button"
-          className="text-xs font-semibold text-blue-500 hover:text-blue-600"
-        >
-          Open form preview
-        </button>
       </footer>
     </article>
   )

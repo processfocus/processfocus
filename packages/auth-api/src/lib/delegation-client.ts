@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { ByteSize, Clock, Effect, Option, Schema } from "effect"
+import { ByteSize, Clock, Effect, Option, Result, Schema } from "effect"
 import {
   HttpIncomingMessage,
   HttpServerRequest,
@@ -15,6 +15,8 @@ import {
   type StorageService,
   authenticateClient,
 } from "@pf/openauth"
+
+const UNAPPROVED_REGISTRATION_TTL_SECONDS = 30 * 86_400
 
 const registration = Schema.Struct({
   client_name: Schema.NonEmptyString.check(Schema.isMaxLength(100)),
@@ -55,6 +57,79 @@ const json = (data: unknown, status = 200) =>
   HttpServerResponse.jsonUnsafe(data, {
     status,
     headers: { "cache-control": "no-store" },
+  })
+
+const authorizeErrors = {
+  client_unknown: {
+    error: "invalid_client",
+    message:
+      "This app's registration has expired or is unknown. Close this tab and reconnect the app so it can register again.",
+    status: 400,
+  },
+  redirect_uri_unregistered: {
+    error: "invalid_request",
+    message:
+      "This app's redirect address is not registered. Reconnect the app.",
+    status: 400,
+  },
+  client_lookup_503: {
+    error: "temporarily_unavailable",
+    message:
+      "The app registration could not be checked. Try again, or reconnect the app.",
+    status: 503,
+  },
+}
+
+const rejectAuthorize = (
+  request: HttpServerRequest.HttpServerRequest,
+  clientId: string | null,
+  reason: keyof typeof authorizeErrors,
+): Effect.Effect<HttpServerResponse.HttpServerResponse> =>
+  Effect.gen(function* () {
+    const requestId = randomUUID()
+    yield* Effect.logWarning("MCP OAuth request rejected", {
+      reason,
+      action: "mcpAuthorize",
+      environment: process.env["PF_ENV"] ?? "local",
+      requestId,
+      ...(isDelegationClientId(clientId) ? { clientId } : {}),
+    })
+    const { error, message, status } = authorizeErrors[reason]
+    const headers = {
+      "cache-control": "no-store",
+      "referrer-policy": "no-referrer",
+      "x-request-id": requestId,
+      vary: "Accept",
+    }
+    // Browser navigation needs a recovery page; direct OAuth clients can request JSON.
+    if (
+      request.headers["accept"]
+        ?.split(",")
+        .some((type) => type.trim() === "application/json")
+    ) {
+      return HttpServerResponse.jsonUnsafe(
+        { error, error_description: message },
+        { status, headers },
+      )
+    }
+    return HttpServerResponse.text(
+      `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="oauth-error" content="${error}">
+  <title>App connection failed</title>
+</head>
+<body>
+  <main>
+    <h1>App connection failed</h1>
+    <p>${message}</p>
+  </main>
+</body>
+</html>`,
+      { status, headers, contentType: "text/html; charset=utf-8" },
+    )
   })
 
 /** OAuth transport for an already authorized Delegation. Never accepts a human token. */
@@ -108,7 +183,11 @@ export const makeDelegationClientHandler = Effect.gen(function* () {
       if (!entry.redirect_uris.every(validRedirect))
         return json({ error: "invalid_redirect_uri" }, 400)
       const id = `mcp-${randomUUID()}`
-      yield* Storage.set(["delegation:client", id], entry, 3600)
+      yield* Storage.set(
+        ["delegation:client", id],
+        entry,
+        UNAPPROVED_REGISTRATION_TTL_SECONDS,
+      )
       return json(
         {
           ...entry,
@@ -123,6 +202,19 @@ export const makeDelegationClientHandler = Effect.gen(function* () {
     if (url.pathname === "/oauth/authorize" && request.method === "GET") {
       const resource = dashboardResource(url.searchParams.get("resource"))
       if (!resource) return json({ error: "invalid_target" }, 400)
+      const clientId = url.searchParams.get("client_id")
+      const entry = yield* Effect.result(lookupDelegationClient(clientId ?? ""))
+      if (Result.isFailure(entry))
+        return yield* rejectAuthorize(request, clientId, "client_lookup_503")
+      if (!entry.success)
+        return yield* rejectAuthorize(request, clientId, "client_unknown")
+      const redirectUri = url.searchParams.get("redirect_uri")
+      if (!redirectUri || !entry.success.redirect_uris.includes(redirectUri))
+        return yield* rejectAuthorize(
+          request,
+          clientId,
+          "redirect_uri_unregistered",
+        )
       const consent = new URL("/act-on-behalf/connect", resource)
       consent.search = url.search
       return HttpServerResponse.redirect(consent.href, { status: 303 })

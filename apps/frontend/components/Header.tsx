@@ -16,7 +16,6 @@ import Image from "next/image"
 import Link from "next/link"
 import { useEffect, useState } from "react"
 import { DelegationExpiryMenuItem } from "./delegation-expiry"
-import { useMocks } from "./mocks-provider"
 import { NotificationBell } from "./notification-bell"
 import { listDelegations } from "@/app/(protected)/act-on-behalf/actions"
 import { listPasskeys } from "@/app/(protected)/passkeys/actions"
@@ -201,7 +200,6 @@ export function Header({
   const session = useSession()
   const runtimeConfig = useRuntimeConfig()
   const [isSwitchingRole, setIsSwitchingRole] = useState(false)
-  const { showMocks, setShowMocks } = useMocks()
   const { theme, setTheme } = useTheme()
 
   // Query key uses endpoint string (stable) rather than client object (recreated each render)
@@ -314,18 +312,6 @@ export function Header({
             <span className="h-2 w-2 rounded-full bg-emerald-500" />
             Real time sync active
           </div>
-        )}
-        {shellPolicy.header.showMocksToggle && (
-          <button
-            type="button"
-            onClick={() => setShowMocks(!showMocks)}
-            className="hidden items-center gap-2 rounded-full border border-slate-200 px-4 py-2 text-sm text-slate-500 shadow-sm transition-colors hover:bg-slate-50 lg:flex dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800"
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${showMocks ? "bg-emerald-500" : "bg-slate-300 dark:bg-slate-600"}`}
-            />
-            Mocks
-          </button>
         )}
       </div>
       <div className="flex min-w-0 items-center gap-2 sm:gap-4">
