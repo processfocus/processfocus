@@ -109,4 +109,10 @@ describe("pfcli init", () => {
     expect(output).toContain("google")
     expect(output).toContain("github")
   })
+
+  it("lists passkey in init help", async () => {
+    const result = await runPfcliInProcess(["init", "--help"])
+    expect(result.status).toBe(0)
+    expect(result.output).toMatch(/--identity-provider[^\n]*\bpasskey\b/)
+  })
 })

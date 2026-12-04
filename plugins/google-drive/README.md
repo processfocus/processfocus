@@ -9,10 +9,10 @@ Enable the Google Drive and Google Picker APIs in Google Cloud. Configure the
 OAuth client for your Dashboard origin and restrict the browser API key to that
 origin and the Picker API.
 
-| Runtime setting | Value |
-| --- | --- |
-| `GOOGLE_DRIVE_PICKER_CLIENT_ID` | Public OAuth client ID |
-| `GOOGLE_DRIVE_PICKER_APP_ID` | Google Cloud project number |
+| Runtime setting                     | Value                             |
+| ----------------------------------- | --------------------------------- |
+| `GOOGLE_DRIVE_PICKER_CLIENT_ID`     | Public OAuth client ID            |
+| `GOOGLE_DRIVE_PICKER_APP_ID`        | Google Cloud project number       |
 | `GOOGLE_DRIVE_PICKER_DEVELOPER_KEY` | Browser-restricted Picker API key |
 
 These settings are browser-visible. Missing configuration leaves the picker

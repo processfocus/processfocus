@@ -25,7 +25,7 @@
     "@pf/request-time": "workspace:*",
     "@pf/service-drizzle-sqlite": "*",
     "drizzle-orm": "^1.0.0-rc.6",
-    "effect": "4.1.4"
+    "effect": "4.1.7"
   },
   "devDependencies": {
     "@pf/auth-local-cedar": "workspace:*",
@@ -38,8 +38,8 @@
     "@pf/openauth": "workspace:*",
     "@pf/org-to-db": "*",
     "@pf/process": "*",
-    "@tursodatabase/database": "0.8.3",
-    "jose": "^6.2.18"
+    "@tursodatabase/database": "0.8.4",
+    "jose": "^6.2.19"
   },
   "license": "SEE LICENSE IN LICENSE.md"
 }

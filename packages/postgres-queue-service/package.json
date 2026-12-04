@@ -21,10 +21,10 @@
     "@pf/service-drizzle-postgres": "workspace:*",
     "@processfocus/runtime": "workspace:*",
     "drizzle-orm": "^1.0.0-rc.6",
-    "effect": "4.1.4"
+    "effect": "4.1.7"
   },
   "devDependencies": {
-    "@effect/vitest": "4.1.4"
+    "@effect/vitest": "4.1.7"
   },
   "license": "SEE LICENSE IN LICENSE.md"
 }

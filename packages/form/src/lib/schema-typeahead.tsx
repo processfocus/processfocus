@@ -407,7 +407,7 @@ export function SchemaTypeahead({
                     )
                 } else if (event.key === "Enter" && open) {
                   event.preventDefault()
-                  const item = items[active < 0 ? 0 : active]
+                  const item = items[Math.max(0, active)]
                   if (item) select(item)
                 }
               }}

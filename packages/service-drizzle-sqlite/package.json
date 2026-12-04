@@ -27,10 +27,10 @@
     "@pf/db-info": "workspace:*",
     "@pf/drizzle-sqlite": "*",
     "drizzle-orm": "^1.0.0-rc.6",
-    "effect": "4.1.4"
+    "effect": "4.1.7"
   },
   "devDependencies": {
-    "@effect/sql-sqlite-bun": "4.1.4",
+    "@effect/sql-sqlite-bun": "4.1.7",
     "@pf/layer-sqlite-bun": "*"
   },
   "license": "SEE LICENSE IN LICENSE.md"

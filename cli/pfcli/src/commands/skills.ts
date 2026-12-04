@@ -27,7 +27,8 @@ Use this guide when operating the Process Focus CLI from an agent.
 pfcli init <org-path> --email <admin-email> --identity-provider <provider>
 \`\`\`
 
-- Repeat \`--identity-provider\` for multiple providers.
+- Choose \`--identity-provider passkey\` for passkey sign-in without OAuth credentials.
+- Repeat \`--identity-provider\` to combine passkeys with OAuth or to select multiple OAuth providers.
 - \`org-path\` may come from \`PF_ORG\`.
 - The command creates the org template, installs released dependencies, imports the org, and creates the local frontend JWT.
 

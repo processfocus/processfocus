@@ -18,10 +18,10 @@
     "@processfocus/plugin-aws-lambda": "workspace:*",
     "@processfocus/plugin-posthog": "workspace:*",
     "@processfocus/runtime": "workspace:*",
-    "@tursodatabase/database": "0.8.3",
+    "@tursodatabase/database": "0.8.4",
     "@tursodatabase/serverless": "1.4.1",
     "drizzle-orm": "^1.0.0-rc.6",
-    "effect": "4.1.4",
+    "effect": "4.1.7",
     "ulidx": "^2.4.1"
   },
   "devDependencies": {

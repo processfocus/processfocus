@@ -17,13 +17,13 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "effect": "4.1.4"
+    "effect": "4.1.7"
   },
   "devDependencies": {
-    "@graphql-codegen/add": "^7.1.1",
-    "@graphql-codegen/cli": "^7.4.6",
-    "@graphql-codegen/typescript": "^6.1.2",
-    "@graphql-codegen/typescript-resolvers": "^6.1.1"
+    "@graphql-codegen/add": "^8.0.0",
+    "@graphql-codegen/cli": "^8.0.0",
+    "@graphql-codegen/typescript": "^7.0.1",
+    "@graphql-codegen/typescript-resolvers": "^7.0.1"
   },
   "license": "SEE LICENSE IN LICENSE.md"
 }

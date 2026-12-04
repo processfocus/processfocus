@@ -23,10 +23,10 @@
     "@pf/request-time": "workspace:*",
     "@pf/service-drizzle-postgres": "*",
     "drizzle-orm": "^1.0.0-rc.6",
-    "effect": "4.1.4"
+    "effect": "4.1.7"
   },
   "devDependencies": {
-    "@effect/vitest": "4.1.4",
+    "@effect/vitest": "4.1.7",
     "@pf/business-calendar": "*",
     "@pf/form-schema": "workspace:*",
     "@pf/org-to-db": "*",

@@ -58,6 +58,7 @@ GRAPHQL_ENDPOINT=http://localhost:4001/graphql bun scripts/nx-quiet.ts run @pf/f
 ## Local graphql server and AppSync Events
 
 Using local graphql instance, but using AppSync Events:
+
 ```sh
 GRAPHQL_ENDPOINT=http://localhost:4000/graphql \
   APPSYNC_EVENTS_HTTP_HOST=example.appsync-api.ap-southeast-2.amazonaws.com \

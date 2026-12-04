@@ -15,10 +15,10 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@effect/platform-node": "4.1.4",
+    "@effect/platform-node": "4.1.7",
     "@pf/process": "workspace:*",
     "constructs": "^10.8.1",
-    "effect": "4.1.4"
+    "effect": "4.1.7"
   },
   "license": "SEE LICENSE IN LICENSE.md"
 }

@@ -13,7 +13,12 @@ import {
 } from "../package-metadata"
 import { runImport } from "./import"
 
-export const SUPPORTED_PROVIDERS = OAUTH_PROVIDER_NAMES
+export const SUPPORTED_PROVIDERS = [...OAUTH_PROVIDER_NAMES, "passkey"] as const
+
+const isSupportedProvider = (
+  provider: string,
+): provider is (typeof SUPPORTED_PROVIDERS)[number] =>
+  SUPPORTED_PROVIDERS.some((supported) => supported === provider)
 
 /**
  * Template content for src/index.ts
@@ -80,6 +85,52 @@ const makeIdentityProviderComment = (
  * In this example, the configured identity providers confirm who each person
  * is and share basic profile information such as their email address.
  */`
+}
+
+const makeAuthenticationConfig = (
+  orgName: string,
+  oauthProviders: readonly OAuthProviderName[],
+  passkeyEnabled: boolean,
+) => {
+  const passkey = `passkey: { rpName: ${toLiteral(orgName)} },`
+  if (oauthProviders.length === 0) {
+    return `export const Configuration = { version: 1, groups: [] } as const
+
+export const configureOrg = Effect.sync(() => {
+  new AuthenticationConfig(org, "auth", {
+    inviteOnly: true,
+    ${passkey}
+  })
+  return org
+})`
+  }
+
+  return `const authenticationConfiguration = {
+  owner: ${toLiteral(orgName)}, target: "authentication", rules: [],
+  fields: {
+${oauthProviders
+  .flatMap((provider) =>
+    ["CLIENT_ID", "CLIENT_SECRET"].map((suffix) => {
+      const key = toLiteral(providerEnvVar(provider, suffix))
+      return `    ${key}: configurationField(${key}, Config.String(${key}), { secret: ${suffix === "CLIENT_SECRET"} }),`
+    }),
+  )
+  .join("\n")}
+  },
+}
+export const Configuration = { version: 1, groups: [authenticationConfiguration] } satisfies ConfigurationContract
+
+${makeIdentityProviderComment(oauthProviders)}
+export const configureOrg: Effect.Effect<Organisation, Config.ConfigError> = Effect.gen(function* () {
+const identityProviders: AuthenticationConfigProps["identityProviders"] = ${makeProviderConfig(oauthProviders)}
+
+new AuthenticationConfig(org, "auth", {
+  inviteOnly: true,
+  identityProviders,${passkeyEnabled ? `\n  ${passkey}` : ""}
+  secretClients: {},
+})
+return org
+})`
 }
 
 const makePackageJson = (packageName: string) =>
@@ -164,13 +215,17 @@ const ORG_TS = (
   orgName: string,
   orgAcronym: string,
   timeZone: string,
-  providers: readonly OAuthProviderName[],
+  oauthProviders: readonly OAuthProviderName[],
+  passkeyEnabled: boolean,
   adminEmail: string,
-) => `import { Config, Effect } from "effect"
-import { configurationField, type ConfigurationContract } from "@processfocus/runtime"
-import {
-  AuthenticationConfig,
-  type AuthenticationConfigProps,
+) => {
+  const hasOAuth = oauthProviders.length > 0
+  const configurationImport = hasOAuth
+    ? 'import { configurationField, type ConfigurationContract } from "@processfocus/runtime"\n'
+    : ""
+  return `import { ${hasOAuth ? "Config, " : ""}Effect } from "effect"
+${configurationImport}import {
+  AuthenticationConfig,${hasOAuth ? "\n  type AuthenticationConfigProps," : ""}
   PoliciesConfig,
 } from "processfocus/auth"
 import {
@@ -250,32 +305,7 @@ const operations_manager = new Role(operations, "Manager", {
  */
 new Todo(operations, "todo", employee, operations_manager)
 
-const authenticationConfiguration = {
-  owner: ${toLiteral(orgName)}, target: "authentication", rules: [],
-  fields: {
-${providers
-  .flatMap((provider) =>
-    ["CLIENT_ID", "CLIENT_SECRET"].map((suffix) => {
-      const key = toLiteral(providerEnvVar(provider, suffix))
-      return `    ${key}: configurationField(${key}, Config.String(${key}), { secret: ${suffix === "CLIENT_SECRET"} }),`
-    }),
-  )
-  .join("\n")}
-  },
-}
-export const Configuration = { version: 1, groups: [authenticationConfiguration] } satisfies ConfigurationContract
-
-${makeIdentityProviderComment(providers)}
-export const configureOrg: Effect.Effect<Organisation, Config.ConfigError> = Effect.gen(function* () {
-const identityProviders: AuthenticationConfigProps["identityProviders"] = ${makeProviderConfig(providers)}
-
-new AuthenticationConfig(org, "auth", {
-  inviteOnly: true,
-  identityProviders,
-  secretClients: {},
-})
-return org
-})
+${makeAuthenticationConfig(orgName, oauthProviders, passkeyEnabled)}
 
 /*
  * Policies control authorisation: what people are allowed to do after they
@@ -291,10 +321,7 @@ new PoliciesConfig(org, "policies", {
 /*
  * An invitation allows the person with this email address to log in.
  *
- * Their identity is validated by the identity provider. Process Focus relies
- * on that identity provider and does not validate identities itself.
- *
- * When this person logs in for the first time, Process Focus assigns them the
+ * When this person accepts the invitation, Process Focus assigns them the
  * Employee and Administrator roles.
  */
 new Invitation(org, "admin", {
@@ -302,6 +329,7 @@ new Invitation(org, "admin", {
   roles: [employee, administrator],
 })
 `
+}
 
 /**
  * Template content for drizzle.config.ts
@@ -514,18 +542,16 @@ export const runInit = (
       })
     }
 
-    const unsupportedProviders = providers.filter(
-      (provider): provider is string =>
-        !SUPPORTED_PROVIDERS.includes(provider as OAuthProviderName),
-    )
-
-    if (unsupportedProviders.length > 0) {
+    if (!providers.every(isSupportedProvider)) {
       return yield* new InitError({
-        message: `Unsupported provider(s): ${unsupportedProviders.join(", ")}`,
+        message: `Unsupported provider(s): ${providers.filter((provider) => !isSupportedProvider(provider)).join(", ")}`,
       })
     }
 
-    const requestedProviders = providers as readonly OAuthProviderName[]
+    const oauthProviders = providers.filter(
+      (provider) => provider !== "passkey",
+    )
+    const passkeyEnabled = providers.includes("passkey")
 
     const absolutePath = path.resolve(process.cwd(), orgPath)
     const dirName = path.basename(absolutePath)
@@ -594,7 +620,14 @@ export const runInit = (
 
     yield* fs.writeFileString(
       path.join(absolutePath, "src", "org.ts"),
-      ORG_TS(orgName, orgAcronym, timeZone, requestedProviders, adminEmail),
+      ORG_TS(
+        orgName,
+        orgAcronym,
+        timeZone,
+        oauthProviders,
+        passkeyEnabled,
+        adminEmail,
+      ),
     )
     yield* Console.log("  ✅ src/org.ts")
 

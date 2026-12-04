@@ -14,7 +14,7 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "effect": "4.1.4"
+    "effect": "4.1.7"
   },
   "license": "SEE LICENSE IN LICENSE.md"
 }

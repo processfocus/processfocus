@@ -12,9 +12,9 @@ bun scripts/nx-quiet.ts run @processfocus/plugin-xero:conformance
 
 Prepare two sold Items in that company:
 
-| Item code | Sales tax |
-| --- | --- |
-| `PF-ZERO` | No Tax (`NONE`) |
+| Item code  | Sales tax                     |
+| ---------- | ----------------------------- |
+| `PF-ZERO`  | No Tax (`NONE`)               |
 | `PF-GST15` | GST on Income 15% (`OUTPUT2`) |
 
 Both need valid sales accounts. After resetting the test company, reconnect the

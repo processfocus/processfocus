@@ -77,6 +77,7 @@ describe("organisation frontend manifest", () => {
     const process = new Process(unit, "enrolment", {
       name: "Enrolment Enquiry",
       purpose: "Capture enquiries",
+      showAsRecentOutcome: false,
     })
 
     new FakeFrontendClientPlugin(
@@ -157,6 +158,7 @@ describe("organisation frontend manifest", () => {
       },
       processes: {
         documentation: [],
+        hiddenCompletedOutcomePaths: ["/school/enrolment"],
       },
       plugins: {
         analytics: [

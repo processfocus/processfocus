@@ -7,11 +7,17 @@ an organisation.
 ## Local development
 
 ```bash
-pfcli init ./my-org --email admin@example.com --identity-provider google
+pfcli init ./my-org --email admin@example.com --identity-provider passkey
 ```
 
-This creates an organisation, installs its dependencies and imports it into a
-local database. Configure the selected identity provider before signing in.
+This creates an invite-only organisation, installs its dependencies, and imports
+it into a local database. Passkeys require no OAuth credentials. Start the local
+runtime, then run `pfcli invitation registration-link ./my-org --email admin@example.com`
+to register the invited administrator's passkey.
+
+To use OAuth, choose a provider such as `google` and set its client ID and
+secret before running `init`. Repeat `--identity-provider` to combine passkeys
+and OAuth or to configure multiple OAuth providers.
 
 Edit the organisation's source, then import again to update the local database,
 or build to produce deployment artifacts:

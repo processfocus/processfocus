@@ -14,7 +14,7 @@
     "@processfocus/runtime": "0.1.0-next.0",
     "processfocus": "0.1.0-next.0",
     "constructs": "^10.8.1",
-    "effect": "4.1.4",
+    "effect": "4.1.7",
     "react": "^19.2.7",
     "validator": "^13.15.35"
   },

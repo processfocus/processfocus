@@ -1,6 +1,6 @@
 {
   "name": "@processfocus/plugin-posthog",
-  "version": "0.1.0-next.7",
+  "version": "0.1.0-next.8",
   "private": true,
   "type": "module",
   "license": "SEE LICENSE IN LICENSE.md",
@@ -56,7 +56,7 @@
     "@pf/frontend-plugin-host": "workspace:*",
     "@pf/process": "workspace:*",
     "@processfocus/runtime": "workspace:*",
-    "effect": "4.1.4",
+    "effect": "4.1.7",
     "constructs": "^10.8.1",
     "posthog-js": "^1.455.4"
   },

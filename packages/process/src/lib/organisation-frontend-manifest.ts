@@ -368,6 +368,12 @@ export const buildOrganisationFrontendManifest = (
       },
       processes: {
         documentation: buildProcessDocumentation(org),
+        hiddenCompletedOutcomePaths: org.node
+          .findAll()
+          .filter(isProcess)
+          .filter((process) => process.props.showAsRecentOutcome === false)
+          .map((process) => normalizePath(process.node.path))
+          .sort(),
       },
       plugins: {
         analytics: analyticsPlugins,

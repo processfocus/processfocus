@@ -35,6 +35,59 @@ const cleanupDir = (dir: string) => {
   rmSync(dir, { force: true, recursive: true })
 }
 
+const adminEmail = "admin@example.com"
+const googleCredentials = {
+  GOOGLE_CLIENT_ID: "test-google-client",
+  GOOGLE_CLIENT_SECRET: "test-google-secret",
+}
+
+const scaffoldOrg = (
+  providers: readonly string[],
+  credentials: Record<string, string>,
+) => {
+  const parentDir = mkdtempSync(join(tmpdir(), "test-pfcli-init-"))
+  tempDirs.push(parentDir)
+
+  const orgPath = join(parentDir, "my-org")
+  const packedRuntime = findPackedTarball(
+    "processfocus-runtime",
+    "processfocus-runtime",
+  )
+  const packedSdk = findPackedTarball("processfocus", "processfocus")
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([name]) => !/_(CLIENT_ID|CLIENT_SECRET)$/.test(name),
+    ),
+  )
+
+  const result = spawnSync(
+    "bun",
+    [
+      PFCLI,
+      "init",
+      orgPath,
+      ...providers.flatMap((provider) => ["--identity-provider", provider]),
+      "--email",
+      adminEmail,
+    ],
+    {
+      cwd: WORKSPACE_ROOT,
+      env: {
+        ...env,
+        PFCLI_INIT_RUNTIME_OVERRIDE: `file:${packedRuntime}`,
+        PFCLI_INIT_SDK_OVERRIDE: `file:${packedSdk}`,
+        SQLITE_DATABASE_PATH: "",
+        ...credentials,
+      },
+      encoding: "utf8",
+      timeout: 30_000,
+    },
+  )
+
+  expect(result.status, result.stdout + result.stderr).toBe(0)
+  return { orgPath, output: result.stdout + result.stderr }
+}
+
 describe("pfcli init slow smoke", () => {
   afterEach(() => {
     for (const dir of tempDirs) cleanupDir(dir)
@@ -42,57 +95,16 @@ describe("pfcli init slow smoke", () => {
   })
 
   it("imports the org during init so the db and frontend JWT exist", () => {
-    const parentDir = mkdtempSync(join(tmpdir(), "test-pfcli-init-"))
-    tempDirs.push(parentDir)
-
-    const orgPath = join(parentDir, "my-org")
+    const { orgPath, output } = scaffoldOrg(["google", "github"], {
+      ...googleCredentials,
+      GITHUB_CLIENT_ID: "test-github-client",
+      GITHUB_CLIENT_SECRET: "test-github-secret",
+    })
     const dbPath = join(orgPath, "db", "pf.db")
     const orgFilePath = join(orgPath, "src", "org.ts")
     const customCedarPath = join(orgPath, "cedar", "custom.cedar")
     const packageJsonPath = join(orgPath, "package.json")
-    const adminEmail = "admin@example.com"
-    const packedRuntime = findPackedTarball(
-      "processfocus-runtime",
-      "processfocus-runtime",
-    )
-    const packedSdk = findPackedTarball("processfocus", "processfocus")
 
-    const result = spawnSync(
-      "bun",
-      [
-        PFCLI,
-        "init",
-        orgPath,
-        "--identity-provider",
-        "google",
-        "--identity-provider",
-        "github",
-        "--email",
-        adminEmail,
-      ],
-      {
-        cwd: WORKSPACE_ROOT,
-        env: {
-          ...process.env,
-          PFCLI_INIT_RUNTIME_OVERRIDE: `file:${packedRuntime}`,
-          PFCLI_INIT_SDK_OVERRIDE: `file:${packedSdk}`,
-          SQLITE_DATABASE_PATH: "",
-          GOOGLE_CLIENT_ID: "test-google-client",
-          GOOGLE_CLIENT_SECRET: "test-google-secret",
-          GITHUB_CLIENT_ID: "test-github-client",
-          GITHUB_CLIENT_SECRET: "test-github-secret",
-        },
-        encoding: "utf8",
-        timeout: 30_000,
-      },
-    )
-
-    if (result.status !== 0) {
-      console.error("stdout:", result.stdout)
-      console.error("stderr:", result.stderr)
-    }
-
-    expect(result.status).toBe(0)
     expect(existsSync(dbPath)).toBe(true)
     expect(existsSync(packageJsonPath)).toBe(true)
     expect(existsSync(orgFilePath)).toBe(true)
@@ -134,7 +146,6 @@ describe("pfcli init slow smoke", () => {
     })
     expect(build.status, build.stdout + build.stderr).toBe(0)
 
-    const output = result.stdout + result.stderr
     expect(output).toContain("System migrations completed")
     expect(output).toContain("Database import completed")
     expect(output).toContain("Frontend JWT stored in database")
@@ -177,4 +188,50 @@ describe("pfcli init slow smoke", () => {
     expect(jwtResult.status).toBe(0)
     expect(jwtResult.stdout.trim().split(".")).toHaveLength(3)
   }, 60_000)
+
+  it.each([
+    {
+      providers: ["passkey"],
+      credentials: {},
+      storedProviders: ["passkey"],
+    },
+    {
+      providers: ["passkey", "google"],
+      credentials: googleCredentials,
+      storedProviders: ["google", "passkey"],
+    },
+  ])(
+    "imports an invite-only org with $providers",
+    ({ providers, credentials, storedProviders }) => {
+      const { orgPath } = scaffoldOrg(providers, credentials)
+      const db = new Database(join(orgPath, "db", "pf.db"), { readonly: true })
+      try {
+        const activeProviders = db
+          .query<{ name: string }, []>(
+            "SELECT provider_name AS name FROM pf_oauth_provider WHERE _deleted = 0 ORDER BY provider_name",
+          )
+          .all()
+        expect<readonly string[]>(
+          activeProviders.map(({ name }) => name),
+        ).toEqual(storedProviders)
+        const passkey = db
+          .query(
+            `SELECT json_extract(provider_config, '$.rpName') AS rpName,
+                json_extract(provider_config, '$.inviteOnly') AS inviteOnly
+         FROM pf_oauth_provider WHERE provider_name = 'passkey' AND _deleted = 0`,
+          )
+          .get()
+        expect(passkey).toEqual({ rpName: "My Org", inviteOnly: 1 })
+        const invitation = db
+          .query(
+            "SELECT email FROM pf_invitation WHERE invitation_id = 'admin' AND _deleted = 0",
+          )
+          .get()
+        expect(invitation).toEqual({ email: adminEmail })
+      } finally {
+        db.close()
+      }
+    },
+    60_000,
+  )
 })
