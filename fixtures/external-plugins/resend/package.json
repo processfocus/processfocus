@@ -9,7 +9,7 @@
   "dependencies": {
     "@processfocus/plugin-resend": "0.1.0-next.0",
     "@processfocus/runtime": "0.1.0-next.1",
-    "effect": "4.1.4",
+    "effect": "4.1.7",
     "processfocus": "0.1.0-next.0"
   },
   "devDependencies": {

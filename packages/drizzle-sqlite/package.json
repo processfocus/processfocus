@@ -30,7 +30,7 @@
   },
   "dependencies": {
     "drizzle-orm": "^1.0.0-rc.6",
-    "effect": "4.1.4",
+    "effect": "4.1.7",
     "ulidx": "^2.4.1"
   },
   "license": "SEE LICENSE IN LICENSE.md"

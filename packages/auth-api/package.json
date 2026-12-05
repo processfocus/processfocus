@@ -25,8 +25,8 @@
     "@pf/delegation": "workspace:*",
     "@pf/openauth": "workspace:*",
     "@pf/request-time": "workspace:*",
-    "effect": "4.1.4",
-    "jose": "^6.2.18"
+    "effect": "4.1.7",
+    "jose": "^6.2.19"
   },
   "devDependencies": {},
   "license": "SEE LICENSE IN LICENSE.md"

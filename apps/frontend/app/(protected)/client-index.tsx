@@ -1,6 +1,6 @@
 "use client"
 
-import { type Collection, eq, or } from "@tanstack/db"
+import type { Collection } from "@tanstack/db"
 import { useLiveQuery } from "@tanstack/react-db"
 import { Suspense, use, useMemo } from "react"
 import {
@@ -29,6 +29,7 @@ import {
   useTodoCollection,
 } from "@/lib/collections/todo-collection-provider"
 import { getMobileHomeViewModel } from "@/lib/mobile-home-view-model"
+import { type OutcomeSettings, recentOutcomes } from "@/lib/recent-outcomes"
 import { computeTodoStatus } from "@/lib/todo-utils"
 
 /** Type guard to check if a value is a non-null string */
@@ -36,10 +37,12 @@ const isString = (value: string | null | undefined): value is string =>
   typeof value === "string"
 
 function DashboardInner({
+  hiddenCompletedOutcomePaths,
   processCollectionPromise,
   executionCollectionPromise,
   todoCollectionPromise,
 }: {
+  hiddenCompletedOutcomePaths: readonly string[]
   processCollectionPromise: Promise<Collection<ProcessDocType, string>>
   executionCollectionPromise: Promise<Collection<ExecutionDocType, string>>
   todoCollectionPromise: Promise<Collection<TodoDocType, string>>
@@ -75,25 +78,7 @@ function DashboardInner({
   )
 
   const liveExecutionsQuery = useLiveQuery((q) =>
-    q
-      .from({ execution: executionsCollection })
-      .where(({ execution }) =>
-        or(
-          eq(execution.status, "Completed"),
-          eq(execution.status, "Abandoned"),
-          eq(execution.status, "Failed"),
-        ),
-      )
-      .orderBy(({ execution }) => execution.finishedAt, "desc")
-      .limit(5)
-      .select(({ execution }) => ({
-        id: execution.id,
-        processName: execution.processName,
-        status: execution.status,
-        durationMs: execution.durationMs,
-        finishedAt: execution.finishedAt,
-        slaTargetAt: execution.slaTargetAt,
-      })),
+    recentOutcomes(q, executionsCollection, hiddenCompletedOutcomePaths),
   )
 
   // Fetch all executions for metrics (including SLA fields for running executions)
@@ -329,7 +314,7 @@ function MobileHomeInner({
   )
 }
 
-function IndexContent() {
+function IndexContent({ hiddenCompletedOutcomePaths }: OutcomeSettings) {
   const isMobile = useIsMobile()
   const { collectionPromise: processCollectionPromise } = useProcessCollection()
   const { collectionPromise: executionCollectionPromise } =
@@ -342,6 +327,7 @@ function IndexContent() {
         <MobileHomeInner todoCollectionPromise={todoCollectionPromise} />
       ) : (
         <DashboardInner
+          hiddenCompletedOutcomePaths={hiddenCompletedOutcomePaths}
           processCollectionPromise={processCollectionPromise}
           executionCollectionPromise={executionCollectionPromise}
           todoCollectionPromise={todoCollectionPromise}
@@ -351,10 +337,10 @@ function IndexContent() {
   )
 }
 
-export default function Index() {
+export default function Index(props: OutcomeSettings) {
   return (
     <TodoCollectionProvider>
-      <IndexContent />
+      <IndexContent {...props} />
     </TodoCollectionProvider>
   )
 }

@@ -87,6 +87,7 @@ export interface OrganisationFrontendManifest {
     readonly entries: ReadonlyArray<OrganisationFrontendManifestEmbedEntry>
   }
   readonly processes: {
+    readonly hiddenCompletedOutcomePaths?: readonly string[]
     readonly documentation: ReadonlyArray<OrganisationFrontendManifestProcessDocumentation>
   }
   readonly plugins: {
@@ -354,6 +355,14 @@ export const parseOrganisationFrontendManifest = (
       : (() => {
           const processRecord = ensureRecord(processesValue, "processes")
           return {
+            ...(processRecord["hiddenCompletedOutcomePaths"] !== undefined
+              ? {
+                  hiddenCompletedOutcomePaths: ensureStringArray(
+                    processRecord["hiddenCompletedOutcomePaths"],
+                    "processes.hiddenCompletedOutcomePaths",
+                  ).map(normalizePath),
+                }
+              : {}),
             documentation: ensureArray(
               processRecord["documentation"],
               "processes.documentation",

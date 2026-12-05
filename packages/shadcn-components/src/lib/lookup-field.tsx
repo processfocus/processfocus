@@ -146,7 +146,7 @@ export function LookupField(props: {
                         : Math.max(index - 1, 0),
                     )
                 } else if (event.key === "Enter" && open) {
-                  const item = items[activeIndex < 0 ? 0 : activeIndex]
+                  const item = items[Math.max(0, activeIndex)]
                   if (allowFreeText && (!selectable || !item)) return
                   event.preventDefault()
                   if (item) select(item)

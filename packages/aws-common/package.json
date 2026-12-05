@@ -34,11 +34,11 @@
     }
   },
   "dependencies": {
-    "@aws-sdk/client-acm": "^3.1179.0",
-    "@effect/opentelemetry": "4.1.4",
+    "@aws-sdk/client-acm": "^3.1183.0",
+    "@effect/opentelemetry": "4.1.7",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/core": "2.12.0",
-    "effect": "4.1.4"
+    "effect": "4.1.7"
   },
   "license": "SEE LICENSE IN LICENSE.md"
 }

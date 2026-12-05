@@ -22,7 +22,7 @@
     "@pf/sqlite-operations": "workspace:*",
     "@processfocus/runtime": "workspace:*",
     "drizzle-orm": "^1.0.0-rc.6",
-    "effect": "4.1.4"
+    "effect": "4.1.7"
   },
   "devDependencies": {
     "@pf/layer-turso-local": "workspace:*",

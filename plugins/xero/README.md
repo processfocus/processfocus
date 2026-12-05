@@ -6,11 +6,11 @@ Connects Process Focus processes to Xero sales invoicing.
 
 Use a single-organisation Xero Custom Connection:
 
-| Setting | Purpose |
-| --- | --- |
-| `XERO_CLIENT_ID` | Custom Connection client ID |
-| `XERO_CLIENT_SECRET` | Secret client credential |
-| `XERO_SCOPES` | Defaults to `accounting.invoices accounting.contacts` |
+| Setting              | Purpose                                               |
+| -------------------- | ----------------------------------------------------- |
+| `XERO_CLIENT_ID`     | Custom Connection client ID                           |
+| `XERO_CLIENT_SECRET` | Secret client credential                              |
+| `XERO_SCOPES`        | Defaults to `accounting.invoices accounting.contacts` |
 
 Provide the live services from `@processfocus/plugin-xero/runtime` through the
 organisation's custom job layer, with `XeroInvoiceConfigFromEnv` and an HTTP
@@ -22,13 +22,13 @@ Xero Items must have the sales account and tax settings needed by your invoices.
 
 ## Choose an operation
 
-| API | Use |
-| --- | --- |
-| `XeroInvoiceStep` | Issue an authorised sales invoice from a process |
-| `XeroInvoiceCancellationStep` | Void an invoice using its stored Xero identity |
-| `XeroInvoiceLookup` | Read contacts and invoice references for planning |
-| `XeroInvoicePreparation` | Read contacts and current sales-item details |
-| `XeroDraftInvoice.createIfAbsent` | Create a draft only when its contact/reference is absent |
+| API                               | Use                                                       |
+| --------------------------------- | --------------------------------------------------------- |
+| `XeroInvoiceStep`                 | Issue an authorised sales invoice from a process          |
+| `XeroInvoiceCancellationStep`     | Void an invoice using its stored Xero identity            |
+| `XeroInvoiceLookup`               | Read contacts and invoice references for planning         |
+| `XeroInvoicePreparation`          | Read contacts and current sales-item details              |
+| `XeroDraftInvoice.createIfAbsent` | Create a draft only when its contact/reference is absent  |
 | `XeroRepeatedDraftInvoice.create` | Intentionally allow another draft with the same reference |
 
 Read-only preparation does not issue an invoice. Item preparation also requires

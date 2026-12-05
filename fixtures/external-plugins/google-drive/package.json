@@ -8,7 +8,7 @@
   },
   "dependencies": {
     "@processfocus/plugin-google-drive": "0.1.0-next.0",
-    "effect": "4.1.4",
+    "effect": "4.1.7",
     "processfocus": "0.1.0-next.0",
     "react": "^19.2.7"
   },

@@ -1,6 +1,6 @@
 {
   "name": "processfocus",
-  "version": "0.1.0-next.7",
+  "version": "0.1.0-next.8",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE.md",
   "repository": {
@@ -47,7 +47,7 @@
   "dependencies": {
     "@processfocus/runtime": "workspace:*",
     "constructs": "^10.8.1",
-    "effect": "4.1.4",
+    "effect": "4.1.7",
     "graphology": "^0.26.0",
     "validator": "^13.15.35"
   },

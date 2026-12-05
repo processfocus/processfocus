@@ -15,8 +15,8 @@
   },
   "dependencies": {
     "@pf/db-info": "workspace:*",
-    "@tursodatabase/database": "0.8.3",
-    "effect": "4.1.4"
+    "@tursodatabase/database": "0.8.4",
+    "effect": "4.1.7"
   },
   "license": "SEE LICENSE IN LICENSE.md"
 }

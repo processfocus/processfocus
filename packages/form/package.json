@@ -35,7 +35,7 @@
     "@pf/shadcn-components": "workspace:*",
     "@standard-schema/spec": "^1.1.0",
     "@tanstack/react-form": "^1.33.6",
-    "effect": "4.1.4"
+    "effect": "4.1.7"
   },
   "devDependencies": {
     "react": "^19.3.1",

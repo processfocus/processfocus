@@ -14,9 +14,9 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@effect/platform-node": "4.1.4",
+    "@effect/platform-node": "4.1.7",
     "@envelop/core": "^6.0.1",
-    "@graphql-tools/executor": "^4.1.9",
+    "@graphql-tools/executor": "^4.1.10",
     "@graphql-tools/merge": "^10.0.10",
     "@graphql-tools/utils": "^13.2.3",
     "@graphql-yoga/plugin-jwt": "^4.1.1",
@@ -45,11 +45,11 @@
     "@pf/todo-summary": "workspace:*",
     "@processfocus/runtime": "workspace:*",
     "@whatwg-node/promise-helpers": "^2.0.2",
-    "effect": "4.1.4",
-    "graphql": "^17.0.2",
+    "effect": "4.1.7",
+    "graphql": "^17.1.0",
     "graphql-scalars": "^2.0.1",
     "graphql-yoga": "^6.1.1",
-    "jose": "^6.2.18"
+    "jose": "^6.2.19"
   },
   "devDependencies": {
     "@pf/drizzle-sqlite": "workspace:*",

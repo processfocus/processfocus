@@ -87,6 +87,9 @@ export interface ProcessProps {
    */
   readonly purpose: string
 
+  /** Show completed executions in Dashboard Recent outcomes. Defaults to true. */
+  readonly showAsRecentOutcome?: boolean
+
   /**
    * Optional path to a Markdown document that explains how to operate this process.
    * Relative paths are resolved from the organisation root.

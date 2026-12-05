@@ -16,13 +16,13 @@ export const ServerPlugins = [ResendServerPlugin]
 
 Configure these runtime values:
 
-| Setting | Purpose |
-| --- | --- |
-| `RESEND_API_KEY` | Secret Resend sending key |
-| `RESEND_ENABLED` | `true` sends to intended recipients; defaults to `false` |
-| `RESEND_REROUTE_EMAIL` | Required destination when delivery is rerouted |
-| `RESEND_WAIT_FOR_DELIVERY` | Wait for delivery confirmation; defaults to `true` |
-| `RESEND_WEBHOOK_SECRET` | Secret signing key, required when waiting for delivery |
+| Setting                    | Purpose                                                  |
+| -------------------------- | -------------------------------------------------------- |
+| `RESEND_API_KEY`           | Secret Resend sending key                                |
+| `RESEND_ENABLED`           | `true` sends to intended recipients; defaults to `false` |
+| `RESEND_REROUTE_EMAIL`     | Required destination when delivery is rerouted           |
+| `RESEND_WAIT_FOR_DELIVERY` | Wait for delivery confirmation; defaults to `true`       |
+| `RESEND_WEBHOOK_SECRET`    | Secret signing key, required when waiting for delivery   |
 
 Rerouted delivery still sends real email, but sends it to the configured inbox
 and omits CC/BCC. Store hosted secrets with `pfcli config set --secret` and

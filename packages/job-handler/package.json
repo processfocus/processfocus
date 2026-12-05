@@ -23,7 +23,7 @@
     "@pf/request-time": "workspace:*",
     "@pf/todo-summary": "workspace:*",
     "@processfocus/runtime": "workspace:*",
-    "effect": "4.1.4"
+    "effect": "4.1.7"
   },
   "devDependencies": {
     "@pf/drizzle-sqlite": "workspace:*",

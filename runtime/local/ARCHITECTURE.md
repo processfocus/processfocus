@@ -31,13 +31,13 @@ In repository development, Bun watches backend code and Next.js provides
 Dashboard fast refresh. The installed runtime instead serves a built Dashboard;
 frontend changes require rebuilding it.
 
-| Change | How it becomes visible during repository development |
-| --- | --- |
-| Runtime code | The affected backend process restarts. |
-| Process definitions and form metadata | Import watch refreshes database state and notifies connected views. |
+| Change                                            | How it becomes visible during repository development                                                                                                                                                                                                                                                                                    |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Runtime code                                      | The affected backend process restarts.                                                                                                                                                                                                                                                                                                  |
+| Process definitions and form metadata             | Import watch refreshes database state and notifies connected views.                                                                                                                                                                                                                                                                     |
 | Lists, their queries and generated GraphQL fields | `serve` publishes the imported organisation bundle and SDL together. Once GraphQL restarts, the open Dashboard refetches the Lists available to the current role and refreshes the open table's rows and columns. A List dialog defers the table refresh until it closes. A failed import leaves the previous GraphQL revision running. |
-| Custom Cedar policies | Policies reload in place; frontend permission caches are invalidated. |
-| Cedar schema | Restart GraphQL and the worker. |
+| Custom Cedar policies                             | Policies reload in place; frontend permission caches are invalidated.                                                                                                                                                                                                                                                                   |
+| Cedar schema                                      | Restart GraphQL and the worker.                                                                                                                                                                                                                                                                                                         |
 
 The importer alternates between two directories under `.processfocus/local-graphql/`
 in the organisation project. Bun watches the active-directory pointer. The

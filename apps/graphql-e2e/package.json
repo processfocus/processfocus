@@ -12,10 +12,10 @@
     "@pf/graphql-schema": "workspace:*",
     "@pf/realtime-client": "workspace:*",
     "@types/ws": "^8.18.2",
-    "effect": "4.1.4",
-    "graphql": "^17.0.2",
+    "effect": "4.1.7",
+    "graphql": "^17.1.0",
     "graphql-ws": "^6.4.3",
-    "jose": "^6.2.18",
+    "jose": "^6.2.19",
     "ws": "^8.23.1"
   },
   "license": "SEE LICENSE IN LICENSE.md"
