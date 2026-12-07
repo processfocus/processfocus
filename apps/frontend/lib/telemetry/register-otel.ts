@@ -27,7 +27,11 @@ import {
   type ReadableSpan,
   type SpanExporter,
 } from "@opentelemetry/sdk-trace-base"
-import { otlpSignalUrls } from "@pf/aws-common"
+import {
+  LAMBDA_TRACE_FLUSH_TIMEOUT_MS,
+  otlpSignalUrls,
+  registerLambdaTraceFlush,
+} from "@pf/aws-common"
 import { SERVICE_NAME } from "./constants"
 import { resolveOtlpConfig } from "./otlp-config"
 
@@ -75,6 +79,7 @@ const createLoggingTraceExporter = (
     readonly pfProject: string
     readonly pfEnv: string
     readonly pfScope: string
+    readonly logEverySuccess: boolean
   },
 ): SpanExporter => {
   let loggedSuccess = false
@@ -84,7 +89,7 @@ const createLoggingTraceExporter = (
     export: (spans: ReadableSpan[], resultCallback) => {
       delegate.export(spans, (result) => {
         if (result.code === ExportResultCode.SUCCESS) {
-          if (!loggedSuccess) {
+          if (options.logEverySuccess || !loggedSuccess) {
             loggedSuccess = true
             console.log(
               `[OTEL] Trace export succeeded: endpoint=${options.tracesUrl} pfProject=${options.pfProject} pfEnv=${options.pfEnv} pfScope=${options.pfScope} spanCount=${spans.length}`,
@@ -223,26 +228,28 @@ async function registerOtelOnce(): Promise<void> {
     ? { url: tracesUrl, headers }
     : { url: tracesUrl }
 
-  const traceExporter = createLoggingTraceExporter(
-    new OTLPTraceExporter(exporterConfig),
-    {
-      tracesUrl,
-      pfProject,
-      pfEnv,
-      pfScope,
-    },
-  )
+  const traceExporter = new OTLPTraceExporter({
+    ...exporterConfig,
+    // Give the processor time to settle after the exporter's own timeout.
+    ...(isLambda && { timeoutMillis: LAMBDA_TRACE_FLUSH_TIMEOUT_MS - 1_000 }),
+  })
 
   // Keep OTLP export out of Next's render/prerender path. SimpleSpanProcessor
   // exports synchronously on span end, and the OTLP exporter touches timers and
   // current time, which Next 16 can treat as a prerender bailout and surface as
   // a 500. Losing a serverless span is better than failing the page render.
   const spanProcessor = new BatchSpanProcessor(
-    traceExporter,
+    createLoggingTraceExporter(traceExporter, {
+      tracesUrl,
+      pfProject,
+      pfEnv,
+      pfScope,
+      logEverySuccess: isLambda,
+    }),
     isLambda
       ? {
           scheduledDelayMillis: 1_000,
-          exportTimeoutMillis: 5_000,
+          exportTimeoutMillis: LAMBDA_TRACE_FLUSH_TIMEOUT_MS,
         }
       : undefined,
   )
@@ -252,6 +259,18 @@ async function registerOtelOnce(): Promise<void> {
     spanProcessors: [spanProcessor],
   })
   trace.setGlobalTracerProvider(tracerProvider)
+
+  if (isLambda) {
+    registerLambdaTraceFlush(async () => {
+      try {
+        await spanProcessor.forceFlush()
+      } finally {
+        // The processor flushes queued spans; the exporter also waits for
+        // batches a scheduled flush has already taken off the queue.
+        await traceExporter.forceFlush()
+      }
+    })
+  }
 
   console.log(
     `[OTEL] TracerProvider registered: processor=Batch, tracesUrl=${tracesUrl}`,

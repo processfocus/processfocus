@@ -51,7 +51,7 @@
     "@tanstack/react-db": "1.0.0-rc.1.6",
     "@tanstack/react-query": "^5.108.4",
     "@tanstack/rxdb-db-collection": "1.0.0-rc.1.6",
-    "@xyflow/react": "^12.12.1",
+    "@xyflow/react": "^13.0.3",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",

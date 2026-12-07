@@ -472,7 +472,8 @@ const main = Effect.gen(function* () {
         if (formRevision) {
           const moduleName = "organisation-form-loaders.ts"
           const output = resolve(
-            process.env["NX_WORKSPACE_ROOT"] ??
+            process.env["PF_DASHBOARD_SOURCE_ROOT"] ??
+              process.env["NX_WORKSPACE_ROOT"] ??
               resolve(import.meta.dir, "../../../.."),
             "apps/frontend/lib/generated",
             moduleName,

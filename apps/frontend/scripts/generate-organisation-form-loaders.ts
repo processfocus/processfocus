@@ -5,7 +5,7 @@ import {
   BROWSER_PLUGIN_ARTIFACT_MANIFEST_FILE,
   parseBrowserPluginArtifactManifest,
 } from "@pf/frontend-manifest"
-import { stageVerifiedBrowserPluginArtifact } from "./generate-organisation-plugin-composition"
+import { stageVerifiedBrowserPluginArtifact } from "./stage-browser-plugin-artifact"
 
 export const generateOrganisationFormLoaders = (
   artifactRoot: string,

@@ -1,10 +1,12 @@
-import { writeFileSync } from "node:fs"
+import { renameSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 
 const FRONTEND_PORT_FILE = ".frontend-port.json"
 
 const getWorkspaceRoot = (): string =>
-  process.env["NX_WORKSPACE_ROOT"] ?? resolve(process.cwd(), "../..")
+  process.env["PF_RUNTIME_ROOT"] ??
+  process.env["NX_WORKSPACE_ROOT"] ??
+  resolve(process.cwd(), "../..")
 
 const parsePort = (value: string | undefined): number | undefined => {
   if (value === undefined) {
@@ -26,7 +28,9 @@ const writeFrontendPortFile = (
 ): void => {
   const filePath = resolve(workspaceRoot, FRONTEND_PORT_FILE)
 
-  writeFileSync(filePath, `${JSON.stringify({ port })}\n`, "utf-8")
+  const temporaryPath = `${filePath}.tmp`
+  writeFileSync(temporaryPath, `${JSON.stringify({ port })}\n`, "utf-8")
+  renameSync(temporaryPath, filePath)
 }
 
 export const writeFrontendPortFileFromEnv = (): number | undefined => {

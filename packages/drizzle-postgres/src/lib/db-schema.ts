@@ -485,6 +485,7 @@ export const providerUserRole = pgTable("pf_provider_user_role", {
   updatedBy: text("updated_by").notNull().default("SYSTEM"),
   _deleted: boolean("_deleted").notNull().default(false),
 }, (table) => ({
+  roleidxIdx: index("pf_provider_user_role_roleidx_idx").on(table.roleId).where(sql`_deleted = false`),
   provideruserroleidxIdx: uniqueIndex("pf_provider_user_role_provideruserroleidx_idx").on(table.providerUserId, table.roleId).where(sql`_deleted = false`),
   updatedAtIdIdx: index("pf_provider_user_role_updated_at_id_idx").on(table.updatedAt, table.id),
 }))

@@ -30,6 +30,7 @@ afterEach(() => {
 test("prior Google identity can start revalidation only at or after its SSO deadline", () => {
   const identity = sealGoogleIdentity({
     subject: "google-user",
+    googleConfiguration: "workspace",
     expiresAt: now,
   })
   clock.mockReturnValue(now - 1)
@@ -37,12 +38,14 @@ test("prior Google identity can start revalidation only at or after its SSO dead
   clock.mockReturnValue(now)
   expect(expiredGoogleIdentity(identity)).toMatchObject({
     subject: "google-user",
+    configuration: "workspace",
   })
 })
 
 test("only a fresh, untampered Google attempt can supply callback context", () => {
   const context = {
     subject: "google-user",
+    configuration: "workspace",
     state: "oauth-state",
     destination: "/processes?view=all",
   }

@@ -10,8 +10,10 @@ import {
   assertDashboardBuild,
   dashboardDirectory,
   dashboardEnvironment,
-  prepareDashboardBuild,
+  dashboardNext,
+  prepareDashboardInputs,
   recordDashboardBuild,
+  stageDashboardSource,
 } from "./dashboard-build"
 
 export interface LocalRuntimeOptions {
@@ -22,6 +24,7 @@ export interface LocalRuntimeOptions {
   readonly dashboardPort?: number
   readonly dashboard?: boolean
   readonly build?: boolean
+  readonly dev?: boolean
 }
 
 const CliPackageJson = Schema.Struct({
@@ -95,14 +98,18 @@ export const startLocalRuntime = async (
   const orgPath = resolve(runtimeRoot, options.orgPath)
   const authPort = options.authPort ?? 4020
   const graphqlPort = options.graphqlPort ?? 4000
+  const dev = options.dev === true
+  if (dev && (options.build || options.dashboard === false)) {
+    throw new Error("--dev cannot be used with --build or --no-dashboard")
+  }
   const dashboardPort = options.dashboardPort ?? 3000
   let authUrl = `http://localhost:${authPort}`
   let graphqlUrl = `http://localhost:${graphqlPort}/graphql`
-  const dashboardUrl = `http://localhost:${dashboardPort}`
+  let dashboardUrl = `http://localhost:${dashboardPort}`
   const cli = resolveCli()
   const env: RuntimeEnvironment = {
     ...process.env,
-    NODE_ENV: process.env["NODE_ENV"] ?? "development",
+    NODE_ENV: dev ? "development" : (process.env["NODE_ENV"] ?? "development"),
     PF_ORG: orgPath,
     PF_RUNTIME_ROOT: runtimeRoot,
     PF_CEDAR_ROOT: fileURLToPath(new URL("./resources/cedar", import.meta.url)),
@@ -112,6 +119,13 @@ export const startLocalRuntime = async (
     BASE_URL: undefined,
     FRONTEND_BASE_URL: dashboardUrl,
     PF_LOCAL_FRONTEND_ORIGIN: dashboardUrl,
+    ...(dev && {
+      PORT: undefined,
+      PF_LOCAL_GRAPHQL_IMPORT: "1",
+      PF_DASHBOARD_FORM_GENERATOR: fileURLToPath(
+        new URL("./generate-organisation-form-loaders.mjs", import.meta.url),
+      ),
+    }),
     AUTH_URL: authUrl,
     GRAPHQL_ENDPOINT: graphqlUrl,
     OAUTH_ISSUER_URL: authUrl,
@@ -120,22 +134,35 @@ export const startLocalRuntime = async (
       process.env["INTERNAL_API_SECRET"] ?? randomBytes(32).toString("hex"),
   }
 
+  const devApp = dev
+    ? stageDashboardSource(runtimeRoot, "development")
+    : undefined
+  if (devApp) {
+    env["PF_DASHBOARD_SOURCE_ROOT"] = resolve(devApp, "../..")
+    rmSync(resolve(runtimeRoot, ".frontend-port.json"), { force: true })
+  }
   console.log(`Importing ${orgPath}`)
-  runCli(cli, ["import", orgPath], env)
+  runCli(
+    cli,
+    ["import", orgPath],
+    dev ? { ...env, PF_LOCAL_GRAPHQL_BOOTSTRAP: "1" } : env,
+  )
 
   const children: Bun.Subprocess[] = []
   const spawn = ({
     command,
+    bunArgs = [],
     args = [],
     cwd = runtimeRoot,
     childEnv = env,
   }: {
     readonly command: string
+    readonly bunArgs?: readonly string[]
     readonly args?: readonly string[]
     readonly cwd?: string
     readonly childEnv?: NodeJS.ProcessEnv
   }) => {
-    const child = Bun.spawn([process.execPath, command, ...args], {
+    const child = Bun.spawn([process.execPath, ...bunArgs, command, ...args], {
       cwd,
       env: childEnv,
       stdin: "inherit",
@@ -154,6 +181,7 @@ export const startLocalRuntime = async (
   const waitForPort = async (
     file: string,
     child: Bun.Subprocess,
+    attempts = 150,
   ): Promise<number> => {
     const schema = Schema.Struct({
       port: Schema.Number.pipe(
@@ -163,7 +191,7 @@ export const startLocalRuntime = async (
         ),
       ),
     })
-    for (let attempt = 0; attempt < 150; attempt += 1) {
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
       if (stopping || child.exitCode !== null)
         throw new Error(`Service exited before writing ${file}`)
       const path = resolve(runtimeRoot, file)
@@ -200,37 +228,45 @@ export const startLocalRuntime = async (
     env["FRONTEND_JWT_TOKEN"] = runCli(cli, ["get-frontend-jwt", orgPath], env)
 
     rmSync(resolve(runtimeRoot, ".graphql-port.json"), { force: true })
-    const graphql = spawn({
-      command: fileURLToPath(new URL("./graphql-server.mjs", import.meta.url)),
-      args: [
-        ...(options.graphqlPort === undefined
-          ? []
-          : ["--port", String(graphqlPort)]),
-        "--org",
-        orgPath,
-      ],
-    })
-    graphqlUrl = `http://localhost:${options.graphqlPort ?? (await waitForPort(".graphql-port.json", graphql))}/graphql`
+    const startGraphql = (port: number | undefined) =>
+      spawn({
+        command: fileURLToPath(
+          new URL("./graphql-server.mjs", import.meta.url),
+        ),
+        bunArgs: dev ? ["--watch"] : [],
+        args: [
+          ...(port === undefined ? [] : ["--port", String(port)]),
+          "--org",
+          orgPath,
+        ],
+      })
+    const graphqlIndex = children.length
+    const graphql = startGraphql(options.graphqlPort)
+    const boundGraphqlPort =
+      options.graphqlPort ?? (await waitForPort(".graphql-port.json", graphql))
+    graphqlUrl = `http://localhost:${boundGraphqlPort}/graphql`
     env["GRAPHQL_ENDPOINT"] = graphqlUrl
-    await waitForHttp(graphqlUrl, {
+    const graphqlReadiness: RequestInit = {
       method: "POST",
       headers: {
         authorization: `Bearer ${env["FRONTEND_JWT_TOKEN"]}`,
         "content-type": "application/json",
       },
       body: JSON.stringify({ query: "query RuntimeReadiness { __typename }" }),
-    })
+    }
+    await waitForHttp(graphqlUrl, graphqlReadiness)
 
     writeFileSync(
       resolve(runtimeRoot, ".graphql-port.json"),
-      JSON.stringify({ port: Number(new URL(graphqlUrl).port) }),
+      JSON.stringify({ port: boundGraphqlPort }),
     )
 
     if (options.build) {
-      const app = prepareDashboardBuild(env)
+      const app = stageDashboardSource(runtimeRoot, "production")
+      prepareDashboardInputs(app, env)
       const build = spawn({
-        command: "run",
-        args: ["--bun", "next", "build"],
+        command: dashboardNext(),
+        args: ["build"],
         cwd: app,
         childEnv: dashboardEnvironment(env),
       })
@@ -246,6 +282,62 @@ export const startLocalRuntime = async (
       return 0
     }
 
+    if (devApp) {
+      prepareDashboardInputs(devApp, env)
+      const dashboard = spawn({
+        command: dashboardNext(),
+        args: [
+          "dev",
+          "--hostname",
+          "127.0.0.1",
+          ...(options.dashboardPort === undefined
+            ? []
+            : ["--port", String(dashboardPort)]),
+        ],
+        cwd: devApp,
+        childEnv: dashboardEnvironment(
+          {
+            ...env,
+            FRONTEND_BASE_URL: undefined,
+            PF_LOCAL_FRONTEND_ORIGIN: undefined,
+          },
+          "development",
+        ),
+      })
+      const port = await waitForPort(".frontend-port.json", dashboard, 600)
+      if (port !== dashboardPort) {
+        // The already-running GraphQL process inherited the provisional origin.
+        // Set the real origin before re-importing and starting its replacement.
+        graphql.kill("SIGTERM")
+        await graphql.exited
+        children.splice(graphqlIndex, 1)
+        if (stopping) throw new Error("Local runtime stopped during startup")
+        dashboardUrl = `http://localhost:${port}`
+        env["FRONTEND_BASE_URL"] = dashboardUrl
+        env["PF_LOCAL_FRONTEND_ORIGIN"] = dashboardUrl
+        runCli(cli, ["import", orgPath], {
+          ...env,
+          PF_IMPORT_SKIP_MIGRATIONS: "1",
+          PF_IMPORT_SKIP_FRONTEND_JWT: "1",
+        })
+        const restartedGraphql = startGraphql(boundGraphqlPort)
+        await Promise.race([
+          waitForHttp(graphqlUrl, graphqlReadiness),
+          restartedGraphql.exited.then(() => {
+            throw new Error("GraphQL server exited before readiness")
+          }),
+        ])
+      }
+      await Promise.race([
+        waitForHttp(`${dashboardUrl}/_pf/health`),
+        dashboard.exited.then(() => {
+          throw new Error(
+            "Dashboard development server exited before readiness",
+          )
+        }),
+      ])
+    }
+
     const workerStateFile =
       env["PF_LOCAL_QUEUE_STATE_FILE"] ||
       resolve(runtimeRoot, ".queue-worker-state.json")
@@ -255,7 +347,7 @@ export const startLocalRuntime = async (
       command: fileURLToPath(
         new URL("./job-worker-supervisor.mjs", import.meta.url),
       ),
-      args: ["--org", orgPath],
+      args: [...(dev ? ["--watch-worker"] : []), "--org", orgPath],
     })
     await (async () => {
       for (let attempt = 0; attempt < 650; attempt += 1) {
@@ -280,19 +372,14 @@ export const startLocalRuntime = async (
       args: ["import", "--watch", "--watch-skip-initial", orgPath],
     })
 
-    if (options.dashboard !== false) {
+    if (!dev && options.dashboard !== false) {
       await assertDashboardBuild(env)
       env["PORT"] = String(dashboardPort)
       env["HOSTNAME"] = "127.0.0.1"
-      writeFileSync(
-        resolve(runtimeRoot, ".frontend-port.json"),
-        `${JSON.stringify({ port: dashboardPort })}\n`,
-      )
-      spawn({
-        command: "run",
+      rmSync(resolve(runtimeRoot, ".frontend-port.json"), { force: true })
+      const dashboard = spawn({
+        command: dashboardNext(),
         args: [
-          "--bun",
-          "next",
           "start",
           "--port",
           String(dashboardPort),
@@ -300,8 +387,12 @@ export const startLocalRuntime = async (
           "127.0.0.1",
         ],
         cwd: dashboardDirectory(runtimeRoot),
-        childEnv: dashboardEnvironment(env),
+        childEnv: dashboardEnvironment({
+          ...env,
+          PF_DASHBOARD_PUBLISH_PORT: "1",
+        }),
       })
+      await waitForPort(".frontend-port.json", dashboard)
       await waitForHttp(`${dashboardUrl}/_pf/health`)
     }
 
@@ -335,6 +426,7 @@ if (import.meta.main) {
         "dashboard-port": { type: "string" },
         "no-dashboard": { type: "boolean" },
         build: { type: "boolean" },
+        dev: { type: "boolean" },
       },
       strict: true,
       allowPositionals: false,
@@ -342,7 +434,11 @@ if (import.meta.main) {
     const orgPath = parsed.values.org ?? process.env["PF_ORG"]
     if (!orgPath) throw new Error("--org is required (or set PF_ORG)")
     const port = (name: "auth-port" | "graphql-port" | "dashboard-port") => {
-      const value = parsed.values[name]
+      const value =
+        parsed.values[name] ??
+        (name === "dashboard-port" && parsed.values.dev
+          ? process.env["FRONTEND_PORT"] || process.env["PORT"] || undefined
+          : undefined)
       if (value === undefined) return undefined
       const parsedPort = Number(value)
       if (
@@ -363,6 +459,7 @@ if (import.meta.main) {
       ...(graphqlPort === undefined ? {} : { graphqlPort }),
       ...(dashboardPort === undefined ? {} : { dashboardPort }),
       build: parsed.values.build === true,
+      dev: parsed.values.dev === true,
       dashboard: parsed.values["no-dashboard"] !== true,
     })
   } catch (error) {

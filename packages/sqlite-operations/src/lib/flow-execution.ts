@@ -57,7 +57,7 @@ export const SqliteFlowExecutionOperationsLive = Layer.effect(
             .innerJoin(sourceStep, eq(schema.flow.sourceStepId, sourceStep.id))
             .innerJoin(targetStep, eq(schema.flow.targetStepId, targetStep.id))
             .where(
-              and(eq(schema.flow.id, flowId), eq(schema.flow._deleted, false)),
+              and(eq(schema.flow.id, flowId), eq(schema.flow._deleted, sql`0`)),
             )
             .limit(1)
 
@@ -151,10 +151,10 @@ export const SqliteFlowExecutionOperationsLive = Layer.effect(
             .where(
               and(
                 inArray(schema.toDo.id, todoIds),
-                eq(schema.toDo._deleted, false),
-                eq(schema.flow._deleted, false),
-                eq(schema.step._deleted, false),
-                eq(schema.process._deleted, false),
+                eq(schema.toDo._deleted, sql`0`),
+                eq(schema.flow._deleted, sql`0`),
+                eq(schema.step._deleted, sql`0`),
+                eq(schema.process._deleted, sql`0`),
               ),
             )
         }),
@@ -246,7 +246,7 @@ export const SqliteFlowExecutionOperationsLive = Layer.effect(
             .where(
               and(
                 eq(schema.flow.sourceStepId, sourceStepId),
-                eq(schema.flow._deleted, false),
+                eq(schema.flow._deleted, sql`0`),
               ),
             )
 
@@ -264,7 +264,7 @@ export const SqliteFlowExecutionOperationsLive = Layer.effect(
             .where(
               and(
                 eq(schema.toDo.processExecutionId, processExecutionId),
-                eq(schema.toDo._deleted, false),
+                eq(schema.toDo._deleted, sql`0`),
               ),
             )
           return Number(result[0]?.count ?? 0)
@@ -278,7 +278,7 @@ export const SqliteFlowExecutionOperationsLive = Layer.effect(
             .where(
               and(
                 eq(schema.jobQueue.queue, queueName),
-                eq(schema.jobQueue._deleted, false),
+                eq(schema.jobQueue._deleted, sql`0`),
                 sql`(
                   (
                     json_extract(${schema.jobQueue.jobPayload}, '$.sourceScheduledFlowId') IS NULL
@@ -342,7 +342,7 @@ export const SqliteFlowExecutionOperationsLive = Layer.effect(
             .from(schema.jobQueue)
             .where(
               and(
-                eq(schema.jobQueue._deleted, false),
+                eq(schema.jobQueue._deleted, sql`0`),
                 sql`json_extract(${schema.jobQueue.jobPayload}, '$.sourceScheduledFlowId') = ${sourceScheduledFlowId}`,
               ),
             )
@@ -362,7 +362,7 @@ export const SqliteFlowExecutionOperationsLive = Layer.effect(
             .from(schema.jobQueue)
             .where(
               and(
-                eq(schema.jobQueue._deleted, false),
+                eq(schema.jobQueue._deleted, sql`0`),
                 eq(schema.jobQueue.queue, storageQueue),
                 or(
                   isNull(schema.jobQueue.lockedUntil),
@@ -405,7 +405,7 @@ export const SqliteFlowExecutionOperationsLive = Layer.effect(
             .set({ lockedUntil, claimReceipt: receipt })
             .where(
               and(
-                eq(schema.jobQueue._deleted, false),
+                eq(schema.jobQueue._deleted, sql`0`),
                 inArray(
                   sql<string>`json_extract(${schema.jobQueue.jobPayload}, '$.sourceScheduledFlowId')`,
                   [...sourceScheduledFlowIds],
@@ -454,13 +454,21 @@ export const SqliteFlowExecutionOperationsLive = Layer.effect(
           return rows.map((row) => row.id)
         }),
 
+      deleteFlowDispatchJobsById: (ids) =>
+        ids.length === 0
+          ? Effect.void
+          : db
+              .delete(schema.jobQueue)
+              .where(inArray(schema.jobQueue.id, ids))
+              .pipe(Effect.asVoid),
+
       releaseFlowDispatchJobs: (sourceScheduledFlowId, receipt) =>
         db
           .update(schema.jobQueue)
           .set({ lockedUntil: null, claimReceipt: null })
           .where(
             and(
-              eq(schema.jobQueue._deleted, false),
+              eq(schema.jobQueue._deleted, sql`0`),
               eq(schema.jobQueue.claimReceipt, receipt),
               sql`json_extract(${schema.jobQueue.jobPayload}, '$.sourceScheduledFlowId') = ${sourceScheduledFlowId}`,
             ),
@@ -473,7 +481,7 @@ export const SqliteFlowExecutionOperationsLive = Layer.effect(
             .set({ lockedUntil })
             .where(
               and(
-                eq(schema.jobQueue._deleted, false),
+                eq(schema.jobQueue._deleted, sql`0`),
                 eq(schema.jobQueue.claimReceipt, receipt),
                 sql`json_extract(${schema.jobQueue.jobPayload}, '$.sourceScheduledFlowId') = ${sourceScheduledFlowId}`,
               ),
@@ -490,7 +498,7 @@ export const SqliteFlowExecutionOperationsLive = Layer.effect(
             .where(
               and(
                 eq(schema.jobQueue.id, id),
-                eq(schema.jobQueue._deleted, false),
+                eq(schema.jobQueue._deleted, sql`0`),
                 eq(schema.jobQueue.claimReceipt, receipt),
                 gt(schema.jobQueue.lockedUntil, now),
               ),
@@ -627,7 +635,7 @@ export const SqliteFlowExecutionOperationsLive = Layer.effect(
               eq(targetStep.processId, schema.process.id),
             )
             .where(
-              and(eq(schema.flow.id, flowId), eq(schema.flow._deleted, false)),
+              and(eq(schema.flow.id, flowId), eq(schema.flow._deleted, sql`0`)),
             )
             .limit(1)
 
@@ -643,7 +651,7 @@ export const SqliteFlowExecutionOperationsLive = Layer.effect(
             .from(schema.flow)
             .innerJoin(targetStep, eq(schema.flow.targetStepId, targetStep.id))
             .where(
-              and(eq(schema.flow.id, flowId), eq(schema.flow._deleted, false)),
+              and(eq(schema.flow.id, flowId), eq(schema.flow._deleted, sql`0`)),
             )
             .limit(1)
 
@@ -663,7 +671,7 @@ export const SqliteFlowExecutionOperationsLive = Layer.effect(
             .from(schema.flow)
             .innerJoin(targetStep, eq(schema.flow.targetStepId, targetStep.id))
             .where(
-              and(eq(schema.flow.id, flowId), eq(schema.flow._deleted, false)),
+              and(eq(schema.flow.id, flowId), eq(schema.flow._deleted, sql`0`)),
             )
             .limit(1)
 
@@ -687,7 +695,7 @@ export const SqliteFlowExecutionOperationsLive = Layer.effect(
               and(
                 eq(schema.toDo.processExecutionId, processExecutionId),
                 eq(schema.flow.targetStepId, targetStepId),
-                eq(schema.toDo._deleted, false),
+                eq(schema.toDo._deleted, sql`0`),
               ),
             )
           return Number(result[0]?.count ?? 0)
@@ -701,7 +709,7 @@ export const SqliteFlowExecutionOperationsLive = Layer.effect(
             .where(
               and(
                 eq(schema.step.path, stepPath),
-                eq(schema.step._deleted, false),
+                eq(schema.step._deleted, sql`0`),
               ),
             )
             .limit(1)
@@ -737,13 +745,13 @@ export const SqliteFlowExecutionOperationsLive = Layer.effect(
               schema.userSettings,
               and(
                 eq(schema.userSettings.userId, schema.providerUser.userId),
-                eq(schema.userSettings._deleted, false),
+                eq(schema.userSettings._deleted, sql`0`),
               ),
             )
             .where(
               and(
                 eq(schema.providerUser.id, providerUserId),
-                eq(schema.providerUser._deleted, false),
+                eq(schema.providerUser._deleted, sql`0`),
               ),
             )
             .limit(1)
@@ -777,14 +785,14 @@ export const SqliteFlowExecutionOperationsLive = Layer.effect(
               schema.userSettings,
               and(
                 eq(schema.userSettings.userId, schema.providerUser.userId),
-                eq(schema.userSettings._deleted, false),
+                eq(schema.userSettings._deleted, sql`0`),
               ),
             )
             .where(
               and(
                 eq(schema.providerUserRole.roleId, roleId),
-                eq(schema.providerUserRole._deleted, false),
-                eq(schema.providerUser._deleted, false),
+                eq(schema.providerUserRole._deleted, sql`0`),
+                eq(schema.providerUser._deleted, sql`0`),
               ),
             )
 
@@ -820,15 +828,15 @@ export const SqliteFlowExecutionOperationsLive = Layer.effect(
               schema.userSettings,
               and(
                 eq(schema.userSettings.userId, schema.providerUser.userId),
-                eq(schema.userSettings._deleted, false),
+                eq(schema.userSettings._deleted, sql`0`),
               ),
             )
             .where(
               and(
                 eq(schema.role.path, rolePath),
-                eq(schema.providerUserRole._deleted, false),
-                eq(schema.providerUser._deleted, false),
-                eq(schema.role._deleted, false),
+                eq(schema.providerUserRole._deleted, sql`0`),
+                eq(schema.providerUser._deleted, sql`0`),
+                eq(schema.role._deleted, sql`0`),
               ),
             )
 

@@ -39,9 +39,21 @@ import type { OidcWrappedConfig } from "./oidc"
 import { OidcProvider } from "./oidc"
 import { verifiedOidcIdentity } from "./provider"
 
+export const defaultGoogleConfiguration = "external"
+
+export const googleConfigurationRoute = (configuration: string): string =>
+  configuration === defaultGoogleConfiguration ? "google" : `google-${configuration}`
+
+export const googleConfigurationFromRoute = (route: string): string | undefined =>
+  route === "google"
+    ? defaultGoogleConfiguration
+    : /^google-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(route)
+      ? route.slice("google-".length)
+      : undefined
+
 export interface GoogleConfig extends Oauth2WrappedConfig {
   /** Require a signed hd claim from one of these Google Workspace domains. */
-  allowedWorkspaceDomains?: string[]
+  allowedWorkspaceDomains?: readonly string[]
 }
 export interface GoogleOidcConfig extends OidcWrappedConfig {}
 
@@ -58,13 +70,14 @@ export interface GoogleOidcConfig extends OidcWrappedConfig {}
  * })
  * ```
  */
-export function GoogleProvider(config: GoogleConfig) {
+export function GoogleProvider(config: GoogleConfig, configurationId?: string) {
   // Existing single-domain hd configuration is enforced, not merely hinted.
   const domains = config.allowedWorkspaceDomains ??
     (config.query?.["hd"] && config.query["hd"] !== "*" ? [config.query["hd"]] : undefined)
   return Oauth2Provider({
     ...config,
     type: "google",
+    googleConfiguration: configurationId,
     endpoint: {
       authorization: "https://accounts.google.com/o/oauth2/v2/auth",
       token: "https://oauth2.googleapis.com/token",

@@ -172,6 +172,8 @@ export const OAuthProviderNameSchema = Schema.Literals(OAUTH_PROVIDER_NAMES)
  * with Google Workspace organizational unit (OU) invitation support.
  */
 export interface GoogleOAuthProviderConfig extends OAuthProviderConfig {
+  /** Require a signature-verified Google Workspace domain. */
+  readonly allowedWorkspaceDomains?: readonly string[]
   /**
    * Google Workspace organizational unit paths that are automatically invited.
    * Users authenticating via Google whose OU matches one of these paths
@@ -202,12 +204,34 @@ export interface GoogleOAuthProviderConfig extends OAuthProviderConfig {
  */
 export const GoogleOAuthProviderConfigSchema = OAuthProviderConfigSchema.pipe(
   Schema.fieldsAssign({
+    allowedWorkspaceDomains: Schema.optional(
+      Schema.Array(Schema.NonEmptyString),
+    ),
     invitedOrgUnits: Schema.optional(Schema.Array(Schema.String)),
     orgUnitAsRole: Schema.optional(Schema.Boolean),
     serviceAccountKey: Schema.optional(Schema.String),
     adminEmail: Schema.optional(Schema.String),
   }),
 )
+
+export const GoogleOAuthConfigurationsSchema = Schema.Struct({
+  configurations: Schema.Record(
+    Schema.String.check(Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)),
+    GoogleOAuthProviderConfigSchema.pipe(
+      Schema.fieldsAssign({
+        clients: Schema.Array(
+          Schema.Struct({
+            clientId: Schema.NonEmptyString,
+            redirectUri: Schema.NonEmptyString,
+          }),
+        ).check(Schema.isMinLength(1)),
+      }),
+    ),
+  ),
+})
+
+export type GoogleOAuthConfigurations =
+  typeof GoogleOAuthConfigurationsSchema.Type
 
 /**
  * Secret client configuration for M2M (machine-to-machine) authentication

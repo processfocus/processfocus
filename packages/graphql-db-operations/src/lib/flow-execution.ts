@@ -250,6 +250,11 @@ export class FlowExecutionOperations extends Context.Service<
       claims: readonly { readonly id: string; readonly receipt: string }[],
     ) => Effect.Effect<readonly string[], SqlError>
 
+    /** Delete sent rows from an external dispatch that does not use leases. */
+    readonly deleteFlowDispatchJobsById: (
+      ids: readonly string[],
+    ) => Effect.Effect<void, SqlError>
+
     /** Release the remaining rows owned by a failed dispatch drain. */
     readonly releaseFlowDispatchJobs: (
       sourceScheduledFlowId: string,

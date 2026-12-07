@@ -67,7 +67,7 @@ export const runMigrateCustom = (
       yield* Console.log(
         `Migrations folder not found: ${migrationsFolder}. Run 'bunx drizzle-kit generate' first.`,
       )
-      return
+      return false
     }
 
     yield* Console.log(`Running custom migrations from: ${migrationsFolder}`)
@@ -82,4 +82,5 @@ export const runMigrateCustom = (
       Effect.tap(() => Console.log("✅ Custom schema migrations completed")),
       Effect.provide(appLayer),
     )
+    return true
   })

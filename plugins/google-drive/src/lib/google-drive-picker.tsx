@@ -64,7 +64,7 @@ function getGIS(): Google {
 
 // --- Component ---
 
-export interface GoogleDrivePickerField {
+interface GoogleDrivePickerField {
   readonly state: { readonly value: string }
   readonly handleChange: (value: string) => void
 }

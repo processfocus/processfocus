@@ -44,6 +44,12 @@ import {
   transactionMode,
   withTransactionCommitCallbacks,
 } from "@pf/db-info"
+import {
+  type TursoStatementStats,
+  recordTursoStatement,
+  sqlForTelemetry,
+  withTursoBatchTelemetry,
+} from "./statement-telemetry"
 
 const ATTR_DB_SYSTEM_NAME = "db.system.name"
 const TURSO_LOCK_MAX_RETRIES = 5
@@ -116,15 +122,15 @@ interface TursoRow {
   readonly [index: number]: TursoValue
 }
 
-interface ServerlessResultSet {
-  readonly columns: ReadonlyArray<string>
+interface ServerlessResultSet extends TursoStatementStats {
+  readonly columns: string[]
   readonly columnTypes?: ReadonlyArray<string>
-  readonly rows: ReadonlyArray<TursoRow>
+  readonly rows: ReadonlyArray<TursoValue[]>
   readonly rowsAffected?: number
   readonly lastInsertRowid?: number | bigint
 }
 
-interface TursoResultSet {
+interface TursoResultSet extends TursoStatementStats {
   readonly columns: ReadonlyArray<string>
   readonly columnTypes: ReadonlyArray<string>
   readonly rows: ReadonlyArray<TursoRow>
@@ -153,7 +159,10 @@ const resultRows = (result: TursoResultSet) =>
 
 const resultValues = (result: TursoResultSet) => result.rows
 
-const normalizeResultSet = (result: ServerlessResultSet): TursoResultSet => {
+const normalizeResultSet = (
+  result: ServerlessResultSet,
+  sessionWithNamedRows?: TursoSession,
+): TursoResultSet => {
   const lastInsertRowid =
     result.lastInsertRowid === undefined
       ? undefined
@@ -164,9 +173,18 @@ const normalizeResultSet = (result: ServerlessResultSet): TursoResultSet => {
   return {
     columns: Array.from(result.columns),
     columnTypes: Array.from(result.columnTypes ?? []),
-    rows: Array.from(result.rows),
+    // The warm cursor path exposed names alongside positional array entries.
+    rows: sessionWithNamedRows
+      ? result.rows.map(
+          (row): TursoRow =>
+            sessionWithNamedRows.createRowObject(row, result.columns),
+        )
+      : Array.from(result.rows),
     rowsAffected: result.rowsAffected ?? 0,
     lastInsertRowid,
+    rowsRead: result.rowsRead,
+    rowsWritten: result.rowsWritten,
+    queryDurationMs: result.queryDurationMs,
   }
 }
 
@@ -735,45 +753,46 @@ const makeClient = (
       }
 
       runRaw(sql: string, params: ReadonlyArray<unknown> = []) {
-        return this.runWithTokenRefresh(
-          this.withStatementSdkEffect((session, sdk) => {
-            if (sdk.pragmasExecuted || !this.runPragmas) {
-              return tursoRequest("execute", {
-                try: () =>
-                  session
-                    .execute(sql, Array.from(params))
-                    .then(normalizeResultSet),
-                catch: (cause) =>
-                  makeSqlError("Failed to execute statement", cause),
-              })
-            }
-            return this.initialization(
-              "statement",
-              tursoRequest("execute", {
+        return Effect.gen({ self: this }, function* () {
+          const current = Option.getOrUndefined(
+            yield* Effect.option(Effect.currentSpan),
+          )
+          // The statement span is propagated by Effect SQL. Internal
+          // statements (such as savepoints) may run under a transaction span.
+          const span =
+            current?.kind === "client" &&
+            current.attributes.get("db.query.text") === sql
+              ? current
+              : undefined
+          const query = sqlForTelemetry(sql)
+          span?.attribute("db.query.text", query)
+          const result = yield* this.runWithTokenRefresh(
+            this.withStatementSdkEffect((session, sdk) => {
+              const initialize = this.runPragmas && !sdk.pragmasExecuted
+              const input = { sql, args: Array.from(params) }
+              const execute = tursoRequest("execute", {
                 try: async () => {
-                  // No implicit transaction: FK enforcement must precede BEGIN.
-                  // The SDK gates each step on the previous step's success.
+                  // Session.execute uses a cursor decoder that drops stats.
+                  // A pipeline batch without a mode uses the current
+                  // transaction (or autocommit) without issuing BEGIN/COMMIT.
                   const results: ServerlessResultSet[] = await session.batch(
-                    [
-                      "PRAGMA foreign_keys = ON",
-                      { sql, args: Array.from(params) },
-                    ],
+                    initialize ? ["PRAGMA foreign_keys = ON", input] : [input],
                     undefined,
                     undefined,
                     false,
                     true,
                   )
-                  sdk.pragmasExecuted = true
-                  const result = results[1]
-                  if (!result)
-                    throw new Error("Missing initialized statement result")
-                  return normalizeResultSet(result)
+                  if (initialize) sdk.pragmasExecuted = true
+                  const result = results[initialize ? 1 : 0]
+                  if (!result) throw new Error("Missing statement result")
+                  return normalizeResultSet(
+                    result,
+                    initialize ? undefined : session,
+                  )
                 },
                 catch: (cause) => {
-                  // A failed application statement can follow a successful PRAGMA.
-                  // There is only one application step, so no completed write is
-                  // replayed when the existing lock retry handles that failure.
                   if (
+                    initialize &&
                     cause instanceof Error &&
                     "batchResults" in cause &&
                     Array.isArray(cause.batchResults) &&
@@ -783,10 +802,15 @@ const makeClient = (
                   }
                   return makeSqlError("Failed to execute statement", cause)
                 },
-              }),
-            )
-          }),
-        )
+              })
+              return initialize
+                ? this.initialization("statement", execute)
+                : execute
+            }),
+          )
+          yield* recordTursoStatement(result, query, "execute", span)
+          return result
+        })
       }
 
       executeReadBatch(
@@ -813,10 +837,20 @@ const makeClient = (
               )
               if (initialize) sdk.pragmasExecuted = true
               return results
-                .slice(offset)
-                .map((result) => result.rows.map((row) => Array.from(row)))
             },
-            catch: (cause) => {
+            catch: (cause) => cause,
+          }).pipe(
+            withTursoBatchTelemetry(
+              "read_batch",
+              input.map(({ sql }) => sql),
+              offset,
+            ),
+            Effect.map((results) =>
+              results
+                .slice(offset)
+                .map((result) => result.rows.map((row) => Array.from(row))),
+            ),
+            Effect.mapError((cause) => {
               const partial =
                 Schema.decodeUnknownOption(partialReadBatch)(cause)
               if (Option.isSome(partial)) {
@@ -845,8 +879,8 @@ const makeClient = (
                 }
               }
               return makeSqlError("Failed to execute read batch", cause)
-            },
-          })
+            }),
+          )
           return initialize
             ? this.initialization("statement", execute)
             : execute
@@ -880,17 +914,27 @@ const makeClient = (
           readonly foreignKeys: "enforced" | "disabled-during-batch"
         },
       ) {
+        const statements = Array.from(input.statements)
+        const executeBatch = (
+          session: TursoSession,
+        ): Promise<ServerlessResultSet[]> =>
+          session.batch(statements, "immediate", undefined, false, true)
+        const observeBatch = withTursoBatchTelemetry("batch", statements)
+
         if (input.foreignKeys === "enforced") {
           yield* this.retryTursoLock(
             this.withStatementSdkEffect((session, sdk) =>
               Effect.gen({ self: this }, function* () {
                 yield* this.ensurePragmas(sdk)
                 yield* tursoRequest("batch", {
-                  try: () =>
-                    session.batch(Array.from(input.statements), "immediate"),
-                  catch: (cause) =>
+                  try: () => executeBatch(session),
+                  catch: (cause) => cause,
+                }).pipe(
+                  observeBatch,
+                  Effect.mapError((cause) =>
                     makeSqlError("Failed to execute batch", cause),
-                })
+                  ),
+                )
               }),
             ),
             isRetryableSqlLockError,
@@ -900,21 +944,24 @@ const makeClient = (
 
         yield* this.withStatementSdkEffect((session, sdk) =>
           Effect.gen({ self: this }, function* () {
+            const context = yield* Effect.context<never>()
             sdk.pragmasExecuted = false
             const batchAttempt = yield* this.retryTursoLock(
-              Effect.contextWith((context) =>
-                Effect.tryPromise({
-                  try: async () => {
-                    await trackRequest(context, "execute", () =>
-                      session.execute("PRAGMA foreign_keys = OFF", []),
-                    )
-                    await trackRequest(context, "batch", () =>
-                      session.batch(Array.from(input.statements), "immediate"),
-                    )
-                  },
-                  catch: (cause) =>
-                    makeSqlError("Failed to execute batch", cause),
-                }),
+              Effect.tryPromise({
+                try: async () => {
+                  await trackRequest(context, "execute", () =>
+                    session.execute("PRAGMA foreign_keys = OFF", []),
+                  )
+                  return trackRequest(context, "batch", () =>
+                    executeBatch(session),
+                  )
+                },
+                catch: (cause) => cause,
+              }).pipe(
+                observeBatch,
+                Effect.mapError((cause) =>
+                  makeSqlError("Failed to execute batch", cause),
+                ),
               ),
               isRetryableSqlLockError,
             ).pipe(
@@ -1268,6 +1315,7 @@ const makeBaseTursoCloudLive = (options?: TursoCloudClientOptions) =>
       return Context.make(Client.SqlClient, client).pipe(
         Context.add(TursoCloudBatch, batch),
         Context.add(SqlReadBatch, readBatch),
+        Context.add(Statement.SpanPropagationEnabled, true),
       )
     }),
   ).pipe(Layer.provide(Reactivity.layer))

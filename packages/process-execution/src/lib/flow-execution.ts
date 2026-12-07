@@ -1239,29 +1239,39 @@ const drainExternalFlowDispatch = (sourceScheduledFlowId: string) =>
     const jobs = yield* flowExecutionOps.queryFlowDispatchJobs(
       sourceScheduledFlowId,
     )
+    const sentIds: string[] = []
 
-    for (const job of jobs) {
-      const options = {
-        logicalJobId: job.logicalJobId,
-        ...(job.retryLimit === null ? {} : { retryLimit: job.retryLimit }),
+    yield* Effect.gen(function* () {
+      for (const job of jobs) {
+        const options = {
+          logicalJobId: job.logicalJobId,
+          ...(job.retryLimit === null ? {} : { retryLimit: job.retryLimit }),
+        }
+        if (job.scheduledAt === null) {
+          yield* queueService.enqueue(job.queue, job.payload, options)
+        } else {
+          const now = yield* DateTime.now
+          const scheduledAt = DateTime.makeUnsafe(job.scheduledAt)
+          const delay = DateTime.isLessThanOrEqualTo(scheduledAt, now)
+            ? Duration.zero
+            : Duration.abs(DateTime.distance(now, scheduledAt))
+          yield* queueService.enqueueWithDelay(
+            job.queue,
+            job.payload,
+            delay,
+            options,
+          )
+        }
+        sentIds.push(job.id)
       }
-      if (job.scheduledAt === null) {
-        yield* queueService.enqueue(job.queue, job.payload, options)
-      } else {
-        const now = yield* DateTime.now
-        const scheduledAt = DateTime.makeUnsafe(job.scheduledAt)
-        const delay = DateTime.isLessThanOrEqualTo(scheduledAt, now)
-          ? Duration.zero
-          : Duration.abs(DateTime.distance(now, scheduledAt))
-        yield* queueService.enqueueWithDelay(
-          job.queue,
-          job.payload,
-          delay,
-          options,
-        )
-      }
-      yield* flowExecutionOps.deleteFlowDispatchJob(job.id)
-    }
+    }).pipe(
+      // If a send fails, retire only the confirmed prefix so retry can resume.
+      Effect.onExit(() =>
+        flowExecutionOps
+          .deleteFlowDispatchJobsById(sentIds)
+          .pipe(Effect.interruptible),
+      ),
+    )
 
     return jobs.length
   })

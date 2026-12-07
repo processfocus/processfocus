@@ -452,6 +452,14 @@ export const PostgresFlowExecutionOperationsLive = Layer.effect(
           return rows.map((row) => row.id)
         }),
 
+      deleteFlowDispatchJobsById: (ids) =>
+        ids.length === 0
+          ? Effect.void
+          : db
+              .delete(schema.jobQueue)
+              .where(inArray(schema.jobQueue.id, ids))
+              .pipe(Effect.asVoid),
+
       releaseFlowDispatchJobs: (sourceScheduledFlowId, receipt) =>
         db
           .update(schema.jobQueue)

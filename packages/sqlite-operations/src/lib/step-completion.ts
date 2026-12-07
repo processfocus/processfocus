@@ -86,7 +86,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
                 )
               : and(
                   eq(schema.toDo.id, todoId),
-                  eq(schema.toDo._deleted, false),
+                  eq(schema.toDo._deleted, sql`0`),
                 ),
           )
           .limit(1)
@@ -306,7 +306,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
                       ),
                       eq(
                         schema.publicCompletionInvitationAttempt._deleted,
-                        false,
+                        sql`0`,
                       ),
                     ),
                   )
@@ -340,7 +340,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
             .where(
               and(
                 eq(schema.publicCompletionInvitationAttempt.toDoId, todoId),
-                eq(schema.publicCompletionInvitationAttempt._deleted, false),
+                eq(schema.publicCompletionInvitationAttempt._deleted, sql`0`),
               ),
             )
             .orderBy(
@@ -388,7 +388,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
             .where(
               and(
                 eq(schema.publicCompletionInvitationAttempt.id, attemptId),
-                eq(schema.publicCompletionInvitationAttempt._deleted, false),
+                eq(schema.publicCompletionInvitationAttempt._deleted, sql`0`),
               ),
             )
             .returning({ id: schema.publicCompletionInvitationAttempt.id })
@@ -407,7 +407,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
             .where(
               and(
                 eq(schema.publicCompletionInvitationAttempt.toDoId, todoId),
-                eq(schema.publicCompletionInvitationAttempt._deleted, false),
+                eq(schema.publicCompletionInvitationAttempt._deleted, sql`0`),
               ),
             )
             .orderBy(
@@ -456,16 +456,16 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
               and(
                 eq(schema.publicCompletionInvitationAttempt.id, attemptId),
                 eq(schema.publicCompletionInvitationAttempt.toDoId, todoId),
-                eq(schema.publicCompletionInvitationAttempt._deleted, false),
-                eq(schema.toDo._deleted, false),
+                eq(schema.publicCompletionInvitationAttempt._deleted, sql`0`),
+                eq(schema.toDo._deleted, sql`0`),
                 isNull(schema.toDo.completedByUserId),
                 isNull(schema.toDo.completedByExternalParticipantId),
                 isNull(schema.toDo.completedByRoleId),
                 isNull(schema.toDo.failureReason),
                 isNull(schema.toDo.correctionRequiredAt),
-                eq(schema.flow._deleted, false),
-                eq(schema.step._deleted, false),
-                eq(schema.process._deleted, false),
+                eq(schema.flow._deleted, sql`0`),
+                eq(schema.step._deleted, sql`0`),
+                eq(schema.process._deleted, sql`0`),
               ),
             )
             .limit(1)
@@ -503,7 +503,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
             .where(
               and(
                 eq(schema.publicCompletionInvitationAttempt.id, attemptId),
-                eq(schema.publicCompletionInvitationAttempt._deleted, false),
+                eq(schema.publicCompletionInvitationAttempt._deleted, sql`0`),
               ),
             )
             .returning({ id: schema.publicCompletionInvitationAttempt.id })
@@ -530,7 +530,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
             .where(
               and(
                 eq(schema.toDo.id, input.todoId),
-                eq(schema.toDo._deleted, false),
+                eq(schema.toDo._deleted, sql`0`),
                 isNull(schema.toDo.completedByUserId),
                 isNull(schema.toDo.completedByExternalParticipantId),
                 isNull(schema.toDo.completedByRoleId),
@@ -575,13 +575,13 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
             .where(
               and(
                 eq(schema.toDo.id, todoId),
-                eq(schema.toDo._deleted, false),
+                eq(schema.toDo._deleted, sql`0`),
                 isNull(schema.toDo.completedByUserId),
                 isNull(schema.toDo.completedByExternalParticipantId),
                 isNull(schema.toDo.completedByRoleId),
                 isNull(schema.toDo.failureReason),
                 isNotNull(schema.toDo.correctionRequiredAt),
-                eq(schema.publicCompletionInvitationAttempt._deleted, false),
+                eq(schema.publicCompletionInvitationAttempt._deleted, sql`0`),
               ),
             )
             .limit(1)
@@ -606,7 +606,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
             .where(
               and(
                 eq(schema.toDo.id, todoId),
-                eq(schema.toDo._deleted, false),
+                eq(schema.toDo._deleted, sql`0`),
                 isNull(schema.toDo.completedByUserId),
                 isNull(schema.toDo.completedByExternalParticipantId),
                 isNull(schema.toDo.completedByRoleId),
@@ -911,7 +911,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
             .where(
               and(
                 eq(schema.toDo.id, input.todoId),
-                eq(schema.toDo._deleted, false),
+                eq(schema.toDo._deleted, sql`0`),
               ),
             )
             .returning({ id: schema.toDo.id })
@@ -984,7 +984,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
               updatedBy: userDetails.by,
             })
             .where(
-              and(eq(schema.toDo.id, todoId), eq(schema.toDo._deleted, false)),
+              and(eq(schema.toDo.id, todoId), eq(schema.toDo._deleted, sql`0`)),
             )
             .returning({ id: schema.toDo.id })
 
@@ -1011,7 +1011,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
               updatedBy: userDetails.by,
             })
             .where(
-              and(eq(schema.toDo.id, todoId), eq(schema.toDo._deleted, false)),
+              and(eq(schema.toDo.id, todoId), eq(schema.toDo._deleted, sql`0`)),
             )
         }),
 
@@ -1031,7 +1031,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
             .where(
               and(
                 eq(schema.toDo.id, todoId),
-                eq(schema.toDo._deleted, false),
+                eq(schema.toDo._deleted, sql`0`),
                 isNull(schema.toDo.failureReason),
                 isNull(schema.toDo.correctionRequiredAt),
               ),
@@ -1068,7 +1068,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
               ),
             )
             .where(
-              and(eq(schema.toDo.id, todoId), eq(schema.toDo._deleted, false)),
+              and(eq(schema.toDo.id, todoId), eq(schema.toDo._deleted, sql`0`)),
             )
             .limit(1)
 
@@ -1115,7 +1115,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
             .where(
               and(
                 eq(schema.toDo.processExecutionId, processExecutionId),
-                eq(schema.toDo._deleted, false),
+                eq(schema.toDo._deleted, sql`0`),
               ),
             )
           return Number(result[0]?.count ?? 0)
@@ -1129,7 +1129,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
             .where(
               and(
                 eq(schema.jobQueue.queue, queueName),
-                eq(schema.jobQueue._deleted, false),
+                eq(schema.jobQueue._deleted, sql`0`),
                 sql`json_extract(${schema.jobQueue.jobPayload}, '$.processExecutionId') = ${processExecutionId}`,
               ),
             )
@@ -1259,7 +1259,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
             .where(
               and(
                 eq(schema.toDo.processExecutionId, executionId),
-                eq(schema.toDo._deleted, false),
+                eq(schema.toDo._deleted, sql`0`),
                 isNotNull(schema.toDo.failureReason),
               ),
             )
@@ -1293,7 +1293,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
             .where(
               and(
                 eq(schema.toDo.id, todoId),
-                eq(schema.toDo._deleted, false),
+                eq(schema.toDo._deleted, sql`0`),
                 isNull(schema.toDo.failureReason),
                 expectedRestartAttemptId === null
                   ? isNull(schema.toDo.restartAttemptId)
@@ -1331,7 +1331,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
               and(
                 inArray(schema.toDo.id, todoIds),
                 isNotNull(schema.toDo.failureReason),
-                eq(schema.toDo._deleted, false),
+                eq(schema.toDo._deleted, sql`0`),
               ),
             )
         }),
@@ -1404,7 +1404,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
             .where(
               and(
                 eq(schema.toDo.processExecutionId, executionId),
-                eq(schema.toDo._deleted, false),
+                eq(schema.toDo._deleted, sql`0`),
                 isNull(schema.toDo.failureReason),
               ),
             )
@@ -1445,7 +1445,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
             .where(
               and(
                 eq(schema.toDo.processExecutionId, executionId),
-                eq(schema.toDo._deleted, false),
+                eq(schema.toDo._deleted, sql`0`),
               ),
             )
             .returning({ id: schema.toDo.id })

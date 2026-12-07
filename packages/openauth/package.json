@@ -148,7 +148,7 @@
     "validator": "^13.15.35"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20260702.1",
+    "@cloudflare/workers-types": "^5.20261201.1",
     "@types/bun": "1.4.5",
     "@types/validator": "^13.15.11",
     "arctic": "^3.7.0",

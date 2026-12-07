@@ -112,6 +112,9 @@ export const handleOauth2Success = (
               sso: {
                 provider: value.provider,
                 subject: value.subject,
+                ...(value.googleConfiguration
+                  ? { googleConfiguration: value.googleConfiguration }
+                  : {}),
                 verifiedAt,
                 expiresAt: verifiedAt + SSO_REVALIDATION_INTERVAL_MS,
               },

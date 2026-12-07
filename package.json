@@ -84,14 +84,14 @@
   ],
   "dependencies": {
     "@berenddeboer/nx-knip": "^1.1.0",
-    "@cloudflare/workers-types": "5.20261024.1",
+    "@cloudflare/workers-types": "5.20261201.1",
     "aws-cdk-lib": "^2.278.0",
     "constructs": "^10.8.1",
     "drizzle-orm": "^1.0.0-rc.6",
     "effect": "4.1.7",
     "graphology": "^0.26.0",
     "graphology-types": "^0.24.8",
-    "knip": "6.43.0"
+    "knip": "6.49.0"
   },
   "resolutions": {
     "@radix-ui/react-slot": "1.5.0"

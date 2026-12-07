@@ -1,0 +1,1 @@
+CREATE INDEX `pf_provider_user_role_roleidx_idx` ON `pf_provider_user_role` (`role_id`) WHERE _deleted = 0;

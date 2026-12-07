@@ -12,7 +12,10 @@ import {
   Schema,
 } from "effect"
 import { SqlClient } from "effect/sql"
-import { recordDeploymentAudit } from "@pf/audit/deployment"
+import {
+  DeploymentAuditTarget,
+  recordDeploymentAudit,
+} from "@pf/audit/deployment"
 import { recordSuccessfulStepCompletion } from "@pf/business-metrics"
 import { withReadSnapshot } from "@pf/db-info"
 import {
@@ -696,10 +699,20 @@ const handleTodoSystemStepExecution = (job: Job<SystemStepTodoPayload>) =>
             errorTag,
           )
 
-        const logFailure =
-          isTerminal && !hasMatchingOnError
-            ? Effect.logError
-            : Effect.logWarning
+        const isUnhandledTerminalFailure = isTerminal && !hasMatchingOnError
+        const target = isUnhandledTerminalFailure
+          ? yield* Effect.serviceOption(DeploymentAuditTarget)
+          : Option.none()
+        // A failed lookup must not suppress the original step failure.
+        const deployment = Option.isSome(target)
+          ? yield* target.value
+              .resolve(todoInfo.processExecutionId)
+              .pipe(Effect.catchCause(() => Effect.succeed(undefined)))
+          : undefined
+
+        const logFailure = isUnhandledTerminalFailure
+          ? Effect.logError
+          : Effect.logWarning
         yield* logFailure("System step execution failed", {
           stepPath,
           processExecutionId: todoInfo.processExecutionId,
@@ -711,6 +724,11 @@ const handleTodoSystemStepExecution = (job: Job<SystemStepTodoPayload>) =>
           failureReason: displayFailureReason,
           fullFailureReason,
           innerError: innerErrorText,
+          ...(deployment && {
+            initiatorUserId: deployment.initiatorUserId,
+            projectNumber: deployment.projectNumber,
+            environmentName: deployment.environmentName,
+          }),
         })
 
         if (isTerminal) {

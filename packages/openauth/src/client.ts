@@ -267,6 +267,8 @@ export interface AuthorizeOptions {
   provider?: string | undefined
   /** Expected Google subject for a non-interactive revalidation request. */
   googleRevalidationSubject?: string | undefined
+  /** Prior Google configuration; checked against the current client binding. */
+  googleRevalidationConfiguration?: string | undefined
   /**
    * The audience for the access token. This specifies which API/service the token is intended for.
    *
@@ -788,6 +790,12 @@ export function createClient(input: ClientInput): Client {
           "google_revalidation_sub",
           opts.googleRevalidationSubject,
         )
+        if (opts.googleRevalidationConfiguration) {
+          result.searchParams.set(
+            "google_revalidation_config",
+            opts.googleRevalidationConfiguration,
+          )
+        }
       }
       const requestedAudience = opts?.audience ?? audience
       if (requestedAudience) result.searchParams.set("audience", requestedAudience)

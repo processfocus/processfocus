@@ -349,7 +349,8 @@ describe("cloud concurrent transactions", () => {
       }
       const normalSpan = telemetry.spans.find(
         (span) =>
-          span.attributes.get("db.query.text") === "SELECT 1 AS normal_probe",
+          span.attributes.get("db.query.text") ===
+          (propagate ? "SELECT ? AS normal_probe" : "SELECT 1 AS normal_probe"),
       )!
       expect(normalSpan.attributes.has("turso.retry.attempt_count")).toBe(false)
       expect(telemetry.logs).toHaveLength(expectedRetries === 5 ? 1 : 0)

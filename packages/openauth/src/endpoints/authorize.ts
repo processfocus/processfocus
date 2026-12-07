@@ -7,6 +7,7 @@
 import { Effect } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { serializeCookie } from "../http-middleware/cookies"
+import { googleConfigurationRoute } from "../provider/google"
 import { isValidRedirectUri, normalizeRedirectUri } from "../redirect-uri"
 import { getProtocol } from "../request"
 import { errorJson } from "../response"
@@ -91,10 +92,8 @@ export const handleAuthorize: Effect.Effect<
   const responseType = searchParams.get("response_type") ?? undefined
   const redirectUriParam = searchParams.get("redirect_uri") ?? undefined
   const state = searchParams.get("state") ?? undefined
-  const googleRevalidationSubject =
-    provider === "google" && state
-      ? searchParams.get("google_revalidation_sub") || undefined
-      : undefined
+  const googleRevalidationSubject = searchParams.get("google_revalidation_sub")
+  const googleRevalidationConfiguration = searchParams.get("google_revalidation_config")
   const clientIdParam = searchParams.get("client_id") ?? undefined
   const audience = searchParams.get("audience") ?? undefined
   const codeChallenge = searchParams.get("code_challenge") ?? undefined
@@ -181,20 +180,46 @@ export const handleAuthorize: Effect.Effect<
     yield* callbacks.start(request)
   }
 
-  const allowed = yield* callbacks.allow(
-    {
-      clientID: clientId,
-      redirectURI: normalizedRedirect,
-      audience,
-    },
-    request,
-  )
+  const input = { clientID: clientId, redirectURI: normalizedRedirect, audience }
+  const allowed = yield* callbacks.allow(input, request)
 
   if (!allowed) {
     return yield* errorJson(
       "unauthorized_client",
       `Client not allowed: ${clientId}`,
       400,
+    )
+  }
+
+  const staticProviderNames = [...providerRegistry.staticProviders.keys()]
+  const hasDummyProvider = staticProviderNames.includes("dummy")
+  const allProviders = yield* providerRegistry.listProviders
+  const selectedProvider =
+    provider ?? (staticProviderNames.length === 1 ? staticProviderNames[0] : undefined)
+  const usesGoogle = selectedProvider === "google" && allProviders.includes("google")
+  const selectGoogleConfiguration = usesGoogle ? callbacks.selectGoogleConfiguration : undefined
+  const googleConfiguration = selectGoogleConfiguration
+    ? yield* selectGoogleConfiguration(input)
+    : undefined
+
+  if (googleRevalidationSubject !== null || googleRevalidationConfiguration !== null) {
+    if (!googleRevalidationSubject || !state || !usesGoogle ||
+      (googleConfiguration ?? null) !== googleRevalidationConfiguration) {
+      return yield* errorRedirect(
+        normalizedRedirect,
+        "invalid_request",
+        "Invalid Google revalidation context",
+        state,
+      )
+    }
+  }
+
+  if (selectGoogleConfiguration && !googleConfiguration) {
+    return yield* errorRedirect(
+      normalizedRedirect,
+      "unauthorized_client",
+      "Google sign-in is not configured for this callback",
+      state,
     )
   }
 
@@ -205,6 +230,9 @@ export const handleAuthorize: Effect.Effect<
     client_id: clientId,
     audience,
     ...(googleRevalidationSubject ? { googleRevalidationSubject } : {}),
+    ...(googleConfiguration
+      ? { google: { configuration: googleConfiguration, transactionId: crypto.randomUUID() } }
+      : {}),
     pkce:
       codeChallenge && codeChallengeMethod
         ? {
@@ -214,20 +242,15 @@ export const handleAuthorize: Effect.Effect<
         : undefined,
   }
 
-  // Determine redirect URL to provider
-  const staticProviderNames = [...providerRegistry.staticProviders.keys()]
-  const hasDummyProvider = staticProviderNames.includes("dummy")
-  const allProviders = yield* providerRegistry.listProviders
-
   let redirectUrl: string
 
-  if (provider) {
-    if (staticProviderNames.includes(provider)) {
-      redirectUrl = `/oauth/${provider}/authorize`
-    } else if (allProviders.includes(provider)) {
-      // Dynamic provider - catch-all route will handle it
-      redirectUrl = `/oauth/${provider}/authorize`
-    } else if (hasDummyProvider && !googleRevalidationSubject) {
+  if (selectedProvider && allProviders.includes(selectedProvider)) {
+    const route = googleConfiguration
+      ? googleConfigurationRoute(googleConfiguration)
+      : selectedProvider
+    redirectUrl = `/oauth/${route}/authorize`
+  } else if (provider) {
+    if (hasDummyProvider) {
       yield* Effect.logWarning(
         `Provider '${provider}' not found, falling back to dummy provider`,
       )
@@ -240,8 +263,6 @@ export const handleAuthorize: Effect.Effect<
         state,
       )
     }
-  } else if (staticProviderNames.length === 1) {
-    redirectUrl = `/oauth/${staticProviderNames[0]}/authorize`
   } else {
     return yield* errorRedirect(
       normalizedRedirect,

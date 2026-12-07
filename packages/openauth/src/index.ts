@@ -16,7 +16,12 @@ export {
   issuer,
   resolveIssuerClients,
 } from "./issuer"
-export { GoogleProvider } from "./provider/google"
+export {
+  GoogleProvider,
+  defaultGoogleConfiguration,
+  googleConfigurationFromRoute,
+  googleConfigurationRoute,
+} from "./provider/google"
 export {
   type PasskeyAuthenticationProperties,
   type PasskeyConfig,

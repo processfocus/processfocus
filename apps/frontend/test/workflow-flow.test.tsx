@@ -92,8 +92,12 @@ async function measureSteps(height: number) {
   await act(async () => {
     // Queue an update before measurements so Strict Mode replays the updater
     // during render instead of using React's eager state-update optimization.
-    onNodesChange([{ id: "source", type: "select", selected: true }])
-    onNodesChange(measurements)
+    onNodesChange(
+      new ReactFlowModule.NodeChangeset([
+        { id: "source", type: "select", selected: true },
+      ]),
+    )
+    onNodesChange(new ReactFlowModule.NodeChangeset(measurements))
   })
 }
 

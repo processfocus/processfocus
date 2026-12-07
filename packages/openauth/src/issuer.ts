@@ -39,6 +39,7 @@ import {
 } from "./endpoints"
 import { cors } from "./http-middleware/cors"
 import { securityHeaders } from "./http-middleware/security-headers"
+import { googleConfigurationRoute } from "./provider/google"
 import type {
   Provider,
   ProviderCallbackError,
@@ -266,6 +267,11 @@ const buildProviderOptions = <Properties>(
           "Missing authorization state",
           400,
         )
+      }
+
+      if (authorization.google &&
+        googleConfigurationRoute(authorization.google.configuration) !== providerName) {
+        return yield* errorJson("invalid_request", "Provider does not match authorization", 400)
       }
 
       // Call the user's success callback to get subject info

@@ -58,6 +58,7 @@ export interface VerifiedHumanIdentity {
   readonly type: "verified-human-identity"
   readonly provider: string
   readonly subject: string
+  readonly googleConfiguration?: string
   readonly email: NormalizedEmail
   readonly profile: {
     readonly name: string
@@ -81,6 +82,7 @@ export interface ProviderSubjectIdentity {
   readonly type: "provider-subject-identity"
   readonly provider: string
   readonly subject: string
+  readonly googleConfiguration?: string
   readonly picture?: string
 }
 

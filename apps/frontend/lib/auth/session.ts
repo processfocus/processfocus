@@ -269,10 +269,13 @@ export const setSessionCookies = async (
   const cookieStore = await cookies()
   const names = await getCookieNames()
   const sso = googleSso(session)
-  if (sso) {
+  if (sso?.googleConfiguration) {
     cookieStore.set(
       names.googleRevalidation,
-      sealGoogleIdentity(sso),
+      sealGoogleIdentity({
+        ...sso,
+        googleConfiguration: sso.googleConfiguration,
+      }),
       getRefreshTokenCookieOptions(googleRevalidationMaxAge),
     )
   } else {

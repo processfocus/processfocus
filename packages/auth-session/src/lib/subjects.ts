@@ -53,6 +53,7 @@ const providerUser = Schema.Struct({
     Schema.Struct({
       provider: Schema.NonEmptyString,
       subject: Schema.NonEmptyString,
+      googleConfiguration: Schema.optional(Schema.NonEmptyString),
       verifiedAt: Schema.Number.pipe(Schema.check(Schema.isInt())),
       expiresAt: Schema.Number.pipe(Schema.check(Schema.isInt())),
     }),

@@ -494,6 +494,7 @@ export const providerUserRole = sqliteTable("pf_provider_user_role", {
   updatedBy: text("updated_by", { length: 256 }).notNull().default("SYSTEM"),
   _deleted: integer("_deleted", { mode: "boolean" }).notNull().default(false),
 }, (table) => ({
+  roleidxIdx: index("pf_provider_user_role_roleidx_idx").on(table.roleId).where(sql`_deleted = 0`),
   provideruserroleidxIdx: uniqueIndex("pf_provider_user_role_provideruserroleidx_idx").on(table.providerUserId, table.roleId).where(sql`_deleted = 0`),
   updatedAtIdIdx: index("pf_provider_user_role_updated_at_id_idx").on(table.updatedAt, table.id),
 }))

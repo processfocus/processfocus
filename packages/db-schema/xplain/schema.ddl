@@ -266,6 +266,7 @@ type delegation history "dgh" = delegation, secret generation, actor_provider us
 # A provider user can have zero or more roles
 type provider user role "pur" = provider user, role.
 unique index provider user role its provideruserroleidx = provider user, role.
+index provider user role its roleidx = role.
 
 # User settings for notification preferences and other per-user configuration
 base notification preference (J).

@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import * as path from "node:path"
-import { Console, Effect, FileSystem, Schema } from "effect"
+import { Cause, Console, Effect, FileSystem, Schema } from "effect"
 import {
   DEFAULT_OAUTH_PROVIDER_SCOPES,
   OAUTH_PROVIDER_NAMES,
@@ -140,8 +140,14 @@ const makePackageJson = (packageName: string) =>
       version: "0.0.1",
       private: true,
       type: "module",
+      scripts: {
+        dev: "pf-runtime-local --dev --org .",
+        build: "pf-runtime-local --build --org .",
+        start: "pf-runtime-local --org .",
+      },
       dependencies: {
         ...CLI_ORGANISATION_RUNTIME_DEPENDENCIES,
+        "@processfocus/runtime-local": CLI_ORGANISATION_SDK_VERSION,
         effect: EFFECT_VERSION,
         processfocus: CLI_ORGANISATION_SDK_VERSION,
       },
@@ -455,8 +461,18 @@ const installDependencies = (orgPath: string) =>
     const originalPackageJson = readFileSync(packageJsonPath, "utf8")
     const sdkOverride = process.env["PFCLI_INIT_SDK_OVERRIDE"]
     const runtimeOverride = process.env["PFCLI_INIT_RUNTIME_OVERRIDE"]
-    const hasPackageOverrides =
-      sdkOverride !== undefined || runtimeOverride !== undefined
+    const overrides = Object.fromEntries(
+      [
+        ["processfocus", sdkOverride],
+        ["@processfocus/runtime", runtimeOverride],
+        [
+          "@processfocus/runtime-local",
+          process.env["PFCLI_INIT_LOCAL_RUNTIME_OVERRIDE"],
+        ],
+        ["@processfocus/cli", process.env["PFCLI_INIT_CLI_OVERRIDE"]],
+      ].filter(([, value]) => value !== undefined),
+    )
+    const hasPackageOverrides = Object.keys(overrides).length > 0
 
     const result = yield* Effect.try({
       try: () => {
@@ -467,14 +483,7 @@ const installDependencies = (orgPath: string) =>
             )
             const packageJsonWithOverride = {
               ...packageJson,
-              overrides: {
-                ...(sdkOverride === undefined
-                  ? {}
-                  : { processfocus: sdkOverride }),
-                ...(runtimeOverride === undefined
-                  ? {}
-                  : { "@processfocus/runtime": runtimeOverride }),
-              },
+              overrides,
             }
             writeFileSync(
               packageJsonPath,
@@ -569,8 +578,6 @@ export const runInit = (
 
     const timeZone = getSystemTimeZone()
 
-    yield* Console.log(`Initialising organisation at: ${absolutePath}`)
-
     const exists = yield* fs.exists(absolutePath)
 
     if (exists) {
@@ -591,70 +598,74 @@ export const runInit = (
       }
     }
 
-    yield* Console.log("\n[1/3] Creating directory structure...")
+    yield* Console.log(`Initialising ${orgName} in ${absolutePath}\n`)
+    let phase = "Creating project files"
+    yield* Effect.gen(function* () {
+      yield* Console.log(`[1/4] ${phase}...`)
+      yield* fs.makeDirectory(path.join(absolutePath, "src"), {
+        recursive: true,
+      })
+      yield* fs.makeDirectory(path.join(absolutePath, "cedar"), {
+        recursive: true,
+      })
 
-    yield* fs.makeDirectory(absolutePath, { recursive: true })
-    yield* fs.makeDirectory(path.join(absolutePath, "src"), { recursive: true })
-    yield* fs.makeDirectory(path.join(absolutePath, "cedar"), {
-      recursive: true,
-    })
+      const orgSource = "src/org.ts"
+      for (const [file, content] of [
+        ["src/index.ts", INDEX_TS],
+        ["src/todo.ts", TODO_TS],
+        ["src/todo-forms.ts", TODO_FORMS_TS],
+        [
+          orgSource,
+          ORG_TS(
+            orgName,
+            orgAcronym,
+            timeZone,
+            oauthProviders,
+            passkeyEnabled,
+            adminEmail,
+          ),
+        ],
+        ["cedar/custom.cedar", CUSTOM_CEDAR(adminEmail)],
+        ["drizzle.config.ts", DRIZZLE_CONFIG_TS],
+        ["package.json", makePackageJson(packageName)],
+      ] as const) {
+        yield* fs.writeFileString(path.join(absolutePath, file), content)
+      }
 
-    yield* Console.log("[2/3] Writing template files...")
+      phase = "Installing dependencies with Bun"
+      yield* Console.log(`[2/4] ${phase}...`)
+      yield* installDependencies(absolutePath)
 
-    yield* fs.writeFileString(
-      path.join(absolutePath, "src", "index.ts"),
-      INDEX_TS,
-    )
-    yield* Console.log("  ✅ src/index.ts")
+      phase = "Building organisation"
+      yield* Console.log(`[3/4] ${phase}...`)
+      yield* runImport(absolutePath, {
+        onInitImportStart: (databasePath) => {
+          phase = "Importing organisation"
+          const displayPath = path.isAbsolute(databasePath)
+            ? path.relative(absolutePath, databasePath)
+            : databasePath
+          return Console.log(`[4/4] ${phase} into ${displayPath}...`)
+        },
+      })
 
-    yield* fs.writeFileString(
-      path.join(absolutePath, "src", "todo.ts"),
-      TODO_TS,
-    )
-    yield* Console.log("  ✅ src/todo.ts")
-    yield* fs.writeFileString(
-      path.join(absolutePath, "src", "todo-forms.ts"),
-      TODO_FORMS_TS,
-    )
-    yield* Console.log("  ✅ src/todo-forms.ts")
-
-    yield* fs.writeFileString(
-      path.join(absolutePath, "src", "org.ts"),
-      ORG_TS(
-        orgName,
-        orgAcronym,
-        timeZone,
-        oauthProviders,
-        passkeyEnabled,
-        adminEmail,
+      const signInMethods = [
+        ...(passkeyEnabled ? ["Passkey"] : []),
+        ...oauthProviders.map(providerDisplayName),
+      ]
+      yield* Console.log(
+        `      ${signInMethods.join(" and ")} sign-in configured for local development.`,
+      )
+      yield* Console.log(
+        `\n✅ ${orgName} is ready.\n   Start editing in ${orgSource}.`,
+      )
+    }).pipe(
+      Effect.catchCauseIf(
+        (cause) => !Cause.hasInterruptsOnly(cause),
+        (cause) =>
+          new InitError({
+            message: `${phase} failed`,
+            cause: Cause.squash(cause),
+          }),
       ),
-    )
-    yield* Console.log("  ✅ src/org.ts")
-
-    yield* fs.writeFileString(
-      path.join(absolutePath, "cedar", "custom.cedar"),
-      CUSTOM_CEDAR(adminEmail),
-    )
-    yield* Console.log("  ✅ cedar/custom.cedar")
-
-    yield* fs.writeFileString(
-      path.join(absolutePath, "drizzle.config.ts"),
-      DRIZZLE_CONFIG_TS,
-    )
-    yield* Console.log("  ✅ drizzle.config.ts")
-
-    yield* fs.writeFileString(
-      path.join(absolutePath, "package.json"),
-      makePackageJson(packageName),
-    )
-    yield* Console.log("  ✅ package.json")
-
-    yield* Console.log("[3/3] Importing organisation...")
-    yield* Console.log("Installing dependencies with bun...")
-    yield* installDependencies(absolutePath)
-    yield* runImport(absolutePath)
-
-    yield* Console.log(
-      `\n✅ Organisation initialised successfully!\n   Path: ${absolutePath}`,
     )
   })

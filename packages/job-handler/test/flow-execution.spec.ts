@@ -2,7 +2,7 @@ import { EnqueueError, QueueService } from "@processfocus/runtime"
 import { eq } from "drizzle-orm"
 import type { Context } from "effect"
 import { DateTime, Duration, Effect, Layer, Option, Schema } from "effect"
-import { SqlClient } from "effect/sql"
+import { SqlClient, Statement } from "effect/sql"
 import * as schema from "@pf/drizzle-sqlite"
 import {
   CompletedJobOperations,
@@ -2958,7 +2958,7 @@ describe("Todo notification fanout", () => {
     await runProvidedTestProgram(testProgram, TestLayers)
   })
 
-  it("resumes external fanout after failure at every enqueue index", async () => {
+  it("cleans up external fanout in one write per attempt and resumes after a failed enqueue", async () => {
     const expectedQueues = [
       TODO_EVENT_QUEUE,
       SYSTEM_STEP_EXECUTION_QUEUE,
@@ -3025,28 +3025,39 @@ describe("Todo notification fanout", () => {
           flow.sourceStepId,
         )
         const now = yield* DateTime.now
-        const firstResult = yield* Effect.exit(
-          flowExecutionHandler.handle({
-            jobId: `job-fanout-recovery-${suffix}-first`,
-            queue: FLOW_EXECUTION_QUEUE,
-            payload: { scheduledFlowId },
-            attempts: 5,
-            maxAttempts: 5,
-            availableAt: now,
-            lockedUntil: now,
-          }),
-        )
+        let cleanupWrites = 0
+        const handle = (attempt: string) =>
+          flowExecutionHandler
+            .handle({
+              jobId: `job-fanout-recovery-${suffix}-${attempt}`,
+              queue: FLOW_EXECUTION_QUEUE,
+              payload: { scheduledFlowId },
+              attempts: 5,
+              maxAttempts: 5,
+              availableAt: now,
+              lockedUntil: now,
+            })
+            .pipe(
+              Effect.provideService(Statement.CurrentTransformer, (statement) =>
+                Effect.sync(() => {
+                  if (
+                    statement
+                      .compile()[0]
+                      .startsWith('delete from "pf_job_queue"')
+                  ) {
+                    cleanupWrites += 1
+                  }
+                  return statement
+                }),
+              ),
+            )
+        const firstResult = yield* Effect.exit(handle("first"))
         expect(firstResult._tag).toBe("Failure")
+        expect(cleanupWrites).toBe(failureIndex === 0 ? 0 : 1)
 
-        yield* flowExecutionHandler.handle({
-          jobId: `job-fanout-recovery-${suffix}-retry`,
-          queue: FLOW_EXECUTION_QUEUE,
-          payload: { scheduledFlowId },
-          attempts: 5,
-          maxAttempts: 5,
-          availableAt: now,
-          lockedUntil: now,
-        })
+        cleanupWrites = 0
+        yield* handle("retry")
+        expect(cleanupWrites).toBe(1)
 
         expect(yield* db.select().from(schema.toDo)).toHaveLength(1)
         expect(yield* db.select().from(schema.jobQueue)).toEqual(importJobs)

@@ -34,23 +34,21 @@ const depthColors = [
 
 const DEFAULT_COLOR = "#64748b"
 
+// XYFlow 12's 0.2 meant 20% extra total space, or 8.33% of the viewport per side.
+const FIT_VIEW_PADDING = "8.33%"
+
 export function OrgChartClient({ nodes, edges }: OrgChartClientProps) {
   const { resolvedTheme } = useTheme()
-  const colorMode: ColorMode | undefined =
-    resolvedTheme === "dark"
-      ? "dark"
-      : resolvedTheme === "light"
-        ? "light"
-        : undefined
+  const colorMode: ColorMode = resolvedTheme === "dark" ? "dark" : "light"
 
   return (
     <ReactFlow
       nodes={nodes}
       edges={edges}
-      {...(colorMode ? { colorMode } : {})}
+      forceColorMode={colorMode}
       nodeTypes={nodeTypes}
       fitView
-      fitViewOptions={{ padding: 0.2 }}
+      fitViewOptions={{ padding: FIT_VIEW_PADDING }}
       minZoom={0.1}
       maxZoom={1.5}
       defaultViewport={{ x: 0, y: 0, zoom: 0.8 }}

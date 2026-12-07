@@ -101,6 +101,10 @@ export interface IssuerCallbacksInterface<Success = unknown> {
     input: AllowCallbackInput,
     req: HttpServerRequest.HttpServerRequest,
   ) => Effect.Effect<boolean>
+  /** Select Google credentials from a registered client and validated callback. */
+  readonly selectGoogleConfiguration?: (
+    input: AllowCallbackInput,
+  ) => Effect.Effect<string | undefined>
   /**
    * Optional callback at the start of authorization flow.
    */

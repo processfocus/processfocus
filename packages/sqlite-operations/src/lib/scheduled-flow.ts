@@ -1,4 +1,4 @@
-import { aliasedTable, and, eq, isNull } from "drizzle-orm"
+import { aliasedTable, and, eq, isNull, sql } from "drizzle-orm"
 import { Effect, Layer, Option } from "effect"
 import * as schema from "@pf/drizzle-sqlite"
 import {
@@ -46,7 +46,7 @@ export const SqliteScheduledFlowOperationsLive = Layer.effect(
           .where(
             and(
               eq(schema.toDo.processExecutionId, processExecutionId),
-              eq(schema.toDo._deleted, false),
+              eq(schema.toDo._deleted, sql`0`),
               isNull(schema.taskDeadline.triggeredAt),
               isNull(schema.taskDeadline.disarmedAt),
             ),
@@ -112,7 +112,7 @@ export const SqliteScheduledFlowOperationsLive = Layer.effect(
             .where(
               and(
                 eq(schema.toDo.id, ownerTodoId),
-                eq(schema.toDo._deleted, false),
+                eq(schema.toDo._deleted, sql`0`),
                 isNull(schema.toDo.failureReason),
               ),
             )
@@ -307,7 +307,7 @@ export const SqliteScheduledFlowOperationsLive = Layer.effect(
                 eq(schema.toDo.processExecutionId, processExecutionId),
                 isNull(schema.toDo.businessDuration),
                 isNull(schema.toDo.failureReason),
-                eq(schema.toDo._deleted, false),
+                eq(schema.toDo._deleted, sql`0`),
                 isNull(schema.step.roleId),
               ),
             )
@@ -353,20 +353,20 @@ export const SqliteScheduledFlowOperationsLive = Layer.effect(
               sourceStep,
               and(
                 eq(schema.scheduledFlow.sourceStepId, sourceStep.id),
-                eq(sourceStep._deleted, false),
+                eq(sourceStep._deleted, sql`0`),
               ),
             )
             .leftJoin(
               targetStep,
               and(
                 eq(schema.scheduledFlow.targetStepId, targetStep.id),
-                eq(targetStep._deleted, false),
+                eq(targetStep._deleted, sql`0`),
               ),
             )
             .where(
               and(
                 eq(schema.scheduledFlow.processExecutionId, processExecutionId),
-                eq(schema.scheduledFlow._deleted, false),
+                eq(schema.scheduledFlow._deleted, sql`0`),
               ),
             )
 

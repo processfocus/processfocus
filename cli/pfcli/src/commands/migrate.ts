@@ -79,7 +79,7 @@ export const runMigrate = (orgPath: string, options: DatabaseOptions = {}) =>
     )
 
     // Run org custom migrations (silently skip if no drizzle config)
-    yield* runMigrateCustom(orgPath, options).pipe(
-      Effect.catchTag("NoDrizzleConfigError", () => Effect.void),
+    return yield* runMigrateCustom(orgPath, options).pipe(
+      Effect.catchTag("NoDrizzleConfigError", () => Effect.succeed(false)),
     )
   })

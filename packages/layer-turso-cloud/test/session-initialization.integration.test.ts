@@ -8,6 +8,7 @@ import {
   Effect,
   Fiber,
   Layer,
+  Logger,
   Metric,
   Redacted,
   Tracer,
@@ -19,7 +20,11 @@ import {
   SqlReadBatchError,
   getTursoHttpStatus,
 } from "@pf/db-info"
-import { makeTursoCloudLive } from "../src/index"
+import {
+  TursoCloudBatch,
+  TursoTelemetryServiceName,
+  makeTursoCloudLive,
+} from "../src/index"
 import { afterAll, beforeAll, beforeEach, expect, it } from "bun:test"
 
 let directory: string
@@ -39,6 +44,14 @@ let heldResponse:
   | undefined
 let truncateBatchResponse = false
 let onSessionClosed: (() => void) | undefined
+const reportedStats = new Map<
+  string,
+  {
+    readonly rows_read: number
+    readonly rows_written: number
+    readonly query_duration_ms: number
+  }
+>()
 const spans: Tracer.NativeSpan[] = []
 const tracer = Tracer.make({
   span(options) {
@@ -163,12 +176,28 @@ beforeAll(async () => {
         partial.results[0].response.result.step_results.pop()
         return Response.json(partial)
       }
+      // Inject deterministic stats into real result steps to exercise the
+      // pinned SDK's decoding and the driver's statement index alignment.
+      if (!body.batch && batches.length && reportedStats.size) {
+        const pipeline = await response.json()
+        let batchIndex = 0
+        for (const result of pipeline.results) {
+          if (result.response?.type !== "batch") continue
+          const steps = batches[batchIndex++]?.steps ?? []
+          for (const [index, step] of steps.entries()) {
+            const stats = reportedStats.get(step.stmt.sql)
+            const statementResult = result.response.result.step_results[index]
+            if (stats && statementResult) Object.assign(statementResult, stats)
+          }
+        }
+        return Response.json(pipeline)
+      }
       return response
     },
   })
   const setup = new Session({ url: backend })
   await setup.sequence(
-    "CREATE TABLE parent (id INTEGER PRIMARY KEY); CREATE TABLE child (id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES parent(id));",
+    "CREATE TABLE parent (id INTEGER PRIMARY KEY); CREATE TABLE child (id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES parent(id)); CREATE TABLE usage_probe (id INTEGER PRIMARY KEY);",
   )
   await setup.close()
 })
@@ -188,6 +217,7 @@ beforeEach(() => {
   heldResponse = undefined
   truncateBatchResponse = false
   onSessionClosed = undefined
+  reportedStats.clear()
 })
 
 const cloudLayer = (options?: Parameters<typeof makeTursoCloudLive>[0]) =>
@@ -202,7 +232,11 @@ const cloudLayer = (options?: Parameters<typeof makeTursoCloudLive>[0]) =>
   )
 
 const run = <A, E>(
-  effect: Effect.Effect<A, E, SqlClient.SqlClient | SqlReadBatch>,
+  effect: Effect.Effect<
+    A,
+    E,
+    SqlClient.SqlClient | SqlReadBatch | TursoCloudBatch
+  >,
   options?: Parameters<typeof makeTursoCloudLive>[0],
 ) =>
   Effect.runPromise(
@@ -247,6 +281,151 @@ it("counts successful and failed Turso requests with bounded labels", async () =
         "pf.env": "test",
       },
       count: 1,
+    })),
+  )
+})
+
+it("records per-statement Turso usage from direct and batch responses", async () => {
+  const cold = "SELECT id FROM usage_probe WHERE id = ?"
+  const warm = `SELECT id FROM "usage_probe" WHERE id = ? AND 'embedded-secret' IS NOT NULL /* private comment */`
+  const warmTrace = `SELECT id FROM "usage_probe" WHERE id = ? AND ? IS NOT NULL`
+  const boundValue = "private-bound-value"
+  const atThreshold = "SELECT id FROM usage_probe WHERE id IS NULL"
+  const partial = "SELECT id FROM usage_probe WHERE id IS NOT NULL"
+  const atomic = "INSERT INTO usage_probe VALUES (711)"
+  const atomicWithoutForeignKeys =
+    "CREATE TABLE usage_probe_defaults (value TEXT DEFAULT private_default)"
+  const statements = [
+    { sql: cold, trace: cold, rowsRead: 0, rowsWritten: 0, duration: 0 },
+    {
+      sql: warm,
+      trace: warmTrace,
+      rowsRead: 1_801,
+      rowsWritten: 0,
+      duration: 1.5,
+    },
+    {
+      sql: atThreshold,
+      trace: atThreshold,
+      rowsRead: 1_000,
+      rowsWritten: 0,
+      duration: 0.5,
+    },
+    {
+      sql: partial,
+      trace: partial,
+      rowsRead: 1_401,
+      rowsWritten: 0,
+      duration: 1.25,
+    },
+    {
+      sql: atomic,
+      trace: "INSERT INTO usage_probe VALUES (?)",
+      rowsRead: 8,
+      rowsWritten: 1,
+      duration: 1.25,
+    },
+    {
+      sql: atomicWithoutForeignKeys,
+      trace: "CREATE",
+      rowsRead: 9,
+      rowsWritten: 1,
+      duration: 1.75,
+    },
+  ]
+  for (const { sql, rowsRead, rowsWritten, duration } of statements) {
+    reportedStats.set(sql, {
+      rows_read: rowsRead,
+      rows_written: rowsWritten,
+      query_duration_ms: duration,
+    })
+  }
+  reportedStats.set("PRAGMA foreign_keys = ON", {
+    rows_read: 6_000,
+    rows_written: 0,
+    query_duration_ms: 1,
+  })
+
+  const logs: Array<ReturnType<typeof Logger.formatStructured.log>> = []
+  const counters = await run(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const reads = yield* SqlReadBatch
+      const writes = yield* TursoCloudBatch
+      yield* sql.unsafe(cold, [boundValue])
+      expect(yield* sql.unsafe(warm, [boundValue]).raw).toMatchObject({
+        rows: [],
+        rowsRead: 1_801,
+        rowsWritten: 0,
+        queryDurationMs: 1.5,
+      })
+      expect(yield* reads.execute([{ sql: atThreshold, params: [] }])).toEqual([
+        [],
+      ])
+      yield* Effect.flip(
+        reads.execute([
+          { sql: partial, params: [] },
+          { sql: "SELECT * FROM missing_usage_test_table", params: [] },
+        ]),
+      )
+      yield* writes.execute({ statements: [atomic], foreignKeys: "enforced" })
+      yield* writes.execute({
+        statements: [atomicWithoutForeignKeys],
+        foreignKeys: "disabled-during-batch",
+      })
+
+      return (yield* Metric.snapshot)
+        .filter(
+          (snapshot) =>
+            snapshot.type === "Counter" && snapshot.id === "pf.turso.rows_read",
+        )
+        .map(({ attributes, state }) => ({ attributes, count: state.count }))
+    }).pipe(
+      Effect.provideService(Metric.MetricRegistry, new Map()),
+      Effect.provideService(TursoTelemetryServiceName, "test-service"),
+      Effect.provide(
+        Logger.layer([
+          Logger.make((options) =>
+            logs.push(Logger.formatStructured.log(options)),
+          ),
+        ]),
+      ),
+    ),
+  )
+
+  const usageSpans = spans.filter((span) =>
+    span.attributes.has("db.turso.rows_read"),
+  )
+  expect(usageSpans).toHaveLength(statements.length)
+  for (const { trace, rowsRead, rowsWritten, duration } of statements) {
+    const span = usageSpans.find(
+      (span) => span.attributes.get("db.query.text") === trace,
+    )
+    expect(span?.name).toBe("sqlite")
+    expect(span?.attributes.get("db.turso.rows_read")).toBe(rowsRead)
+    expect(span?.attributes.get("db.turso.rows_written")).toBe(rowsWritten)
+    expect(span?.attributes.get("db.turso.server_duration_ms")).toBe(duration)
+  }
+  expect(counters).toEqual([
+    {
+      attributes: { service: "test-service", operation: "execute" },
+      count: 1_801,
+    },
+    {
+      attributes: { service: "test-service", operation: "read_batch" },
+      count: 2_401,
+    },
+    { attributes: { service: "test-service", operation: "batch" }, count: 17 },
+  ])
+  expect(
+    logs.map(({ message, annotations }) => ({ message, annotations })),
+  ).toEqual(
+    [
+      { sql: warmTrace, rowsRead: 1_801 },
+      { sql: partial, rowsRead: 1_401 },
+    ].map((fields) => ({
+      message: "Turso statement read more than 1,000 rows",
+      annotations: { service: "test-service", ...fields },
     })),
   )
 })
@@ -330,7 +509,14 @@ it("preserves RETURNING rows and affected counts in one cold request", async () 
       })
       expect(requests).toEqual([["PRAGMA foreign_keys = ON", statement]])
       const warm = yield* sql.unsafe(statement, [202]).raw
-      expect(warm).toMatchObject({ rows: [[202]], rowsAffected: 1 })
+      expect(warm).toMatchObject({
+        rows: [[202]],
+        rowsAffected: 1,
+        lastInsertRowid: 202n,
+      })
+      expect(warm).toMatchObject({
+        rows: [expect.objectContaining({ id: 202 })],
+      })
       expect(requests).toHaveLength(2)
     }),
   )
