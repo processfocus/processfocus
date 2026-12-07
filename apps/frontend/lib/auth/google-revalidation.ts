@@ -6,10 +6,12 @@ import { DEFAULT_REFRESH_TOKEN_MAX_AGE } from "./config"
 
 const Identity = Schema.Struct({
   subject: Schema.NonEmptyString,
+  configuration: Schema.NonEmptyString,
   deadline: Schema.Number,
 })
 const Attempt = Schema.Struct({
   subject: Schema.NonEmptyString,
+  configuration: Schema.NonEmptyString,
   state: Schema.NonEmptyString,
   destination: Schema.NonEmptyString,
   expiresAt: Schema.Number,
@@ -73,9 +75,14 @@ export function googleSso(session: Session | undefined) {
 
 export function sealGoogleIdentity(sso: {
   subject: string
+  googleConfiguration: string
   expiresAt: number
 }): string {
-  return seal("identity", { subject: sso.subject, deadline: sso.expiresAt })
+  return seal("identity", {
+    subject: sso.subject,
+    configuration: sso.googleConfiguration,
+    deadline: sso.expiresAt,
+  })
 }
 
 export function expiredGoogleIdentity(value: string | undefined) {

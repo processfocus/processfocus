@@ -164,6 +164,8 @@ export interface Oauth2Config {
   validateIdTokenClaims?: (payload: Record<string, unknown>) => boolean
   /** Opt in to a non-interactive, same-subject OIDC authorization. */
   configureRevalidation?: (url: URL, subject: string) => void
+  /** Google credential configuration selected by the issuer's client binding. */
+  googleConfiguration?: string | undefined
   /** Build a verified identity from a protocol-verified OIDC ID token. */
   mapVerifiedHumanIdentity?:
     | ((
@@ -219,6 +221,7 @@ export type Oauth2WrappedConfig = Omit<
   | "validateIssuer"
   | "validateIdTokenClaims"
   | "configureRevalidation"
+  | "googleConfiguration"
   | "mapVerifiedHumanIdentity"
   | "resolveHumanIdentity"
   | "supportsVerifiedHumanIdentity"
@@ -240,6 +243,7 @@ interface ProviderState {
   redirect: string
   codeVerifier?: string
   nonce?: string
+  googleTransactionId?: string
   revalidation?: {
     subject: string
     // Previously validated by /oauth/authorize. For error recovery only;
@@ -327,6 +331,9 @@ export function Oauth2Provider(
     config.mapVerifiedHumanIdentity || config.resolveHumanIdentity,
   )
   const providerName = config.type || "oauth2"
+  const googleEvidence = config.googleConfiguration
+    ? { googleConfiguration: config.googleConfiguration }
+    : {}
 
   const revalidationFailure = (
     options: ProviderOptions<Oauth2Result | Oauth2Properties>,
@@ -487,7 +494,7 @@ export function Oauth2Provider(
       const verifiedIdentity =
         oidcIdentity ?? apiResolution?.verifiedIdentity
       if (verifiedIdentity) {
-        return yield* options.success(verifiedIdentity)
+        return yield* options.success({ ...verifiedIdentity, ...googleEvidence })
       }
 
       const subject =
@@ -511,14 +518,15 @@ export function Oauth2Provider(
         )
       }
 
-      return yield* options.success(
-        subjectIdentity(
+      return yield* options.success({
+        ...subjectIdentity(
           providerName,
           subject,
           claimsPicture(idTokenPayload) ??
             claimsPicture(apiResolution?.claims),
         ),
-      )
+        ...googleEvidence,
+      })
     }).pipe(
       Effect.catch((error) =>
         revalidation
@@ -547,6 +555,11 @@ export function Oauth2Provider(
         const authorizationState = config.configureRevalidation
           ? yield* options.getCookie<AuthorizationState>("authorization")
           : undefined
+        const google = authorizationState?.google
+        if (config.googleConfiguration !== undefined &&
+          google?.configuration !== config.googleConfiguration) {
+          return yield* errorJson("invalid_request", "Invalid Google authorization", 400)
+        }
         const revalidation = authorizationState?.googleRevalidationSubject &&
           authorizationState.state
           ? {
@@ -564,6 +577,7 @@ export function Oauth2Provider(
           redirect: callbackUrl,
           ...(pkce?.verifier && { codeVerifier: pkce.verifier }),
           ...(nonce ? { nonce } : {}),
+          ...(google ? { googleTransactionId: google.transactionId } : {}),
           ...(revalidation ? { revalidation } : {}),
         } satisfies ProviderState)
 
@@ -607,9 +621,17 @@ export function Oauth2Provider(
         const revalidation = authorization?.googleRevalidationSubject
           ? authorization
           : undefined
+        const google = authorization?.google
+        const callbackUrl = config.googleConfiguration === undefined
+          ? undefined
+          : yield* getRelativeUrl(yield* HttpServerRequest.HttpServerRequest, "./callback")
+        const googleMatches = config.googleConfiguration === undefined ||
+          (google?.configuration === config.googleConfiguration &&
+            google.transactionId === provider?.googleTransactionId &&
+            provider?.redirect === callbackUrl)
 
         if (revalidation) {
-          if (!provider?.revalidation || !provider.nonce ||
+          if (!googleMatches || !provider?.revalidation || !provider.nonce ||
             provider.state !== state ||
             provider.revalidation.clientCallback.state !== revalidation.state ||
             provider.revalidation.subject !== revalidation.googleRevalidationSubject) {
@@ -641,7 +663,7 @@ export function Oauth2Provider(
           return yield* Effect.fail(new OauthError(toOauthErrorCode(error), errorDescription ?? ""))
         }
 
-        if (!provider || !code || (provider.state && state !== provider.state)) {
+        if (!googleMatches || !provider || !code || (provider.state && state !== provider.state)) {
           return yield* errorJson("invalid_request", "Invalid authorization response", 400)
         }
 

@@ -1,0 +1,56 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "f8b27d05-cf66-48d1-9afc-98b4ebe3a6fa",
+  "prevIds": [
+    "8b906f36-b63d-4048-92f0-a04e3da92dc5"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "pf_provider_user_role",
+        "pf_provider_user_role_roleidx_idx"
+      ],
+      "writes": [
+        "s|idx|public.pf_provider_user_role_roleidx_idx",
+        "n|idx|public.pf_provider_user_role_roleidx_idx",
+        "e|idx|public.pf_provider_user_role_roleidx_idx",
+        "n|rel|public.pf_provider_user_role_roleidx_idx"
+      ],
+      "reads": [
+        "n|tbl|public.pf_provider_user_role",
+        "n|sch|public",
+        "n|col|public.pf_provider_user_role.role_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pf_provider_user_role",
+        "name": "pf_provider_user_role_roleidx_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "role_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "_deleted = false",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    }
+  ]
+}

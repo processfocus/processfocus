@@ -1,4 +1,4 @@
-import { type Node, type NodeProps, useStore } from "@xyflow/react"
+import { type Node, type NodeProps, useViewportStore } from "@xyflow/react"
 import { Cog, User } from "lucide-react"
 import { ROLE_LABEL_WIDTH } from "@/lib/workflow/constants"
 import type { WorkflowSwimlaneData } from "@/lib/workflow/types"
@@ -16,8 +16,8 @@ export function SwimlaneNode({ data }: NodeProps<LaneNode>) {
 }
 
 export function SwimlaneLabels({ nodes }: { nodes: Node[] }) {
-  const y = useStore((state) => state.transform[1])
-  const zoom = useStore((state) => state.transform[2])
+  const y = useViewportStore((state) => state.transform[1])
+  const zoom = useViewportStore((state) => state.transform[2])
 
   return (
     <section

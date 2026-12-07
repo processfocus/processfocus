@@ -2,9 +2,8 @@ import { Effect, type Schema } from "effect"
 import type * as AST from "effect/SchemaAST"
 import type { DirectedGraph } from "graphology"
 import {
+  type AuthenticationConfig,
   type AwsRoleBinding,
-  type OAuthProviderConfig,
-  type OAuthProviderName,
   type PasskeyProviderConfig,
   type WorkloadClientConfig,
   isAuthenticationConfig,
@@ -516,10 +515,7 @@ export const walkInvitations = (
 export interface ExtractedAuthConfigData {
   readonly delegatedAccess: boolean
   readonly inviteOnly: boolean
-  readonly identityProviders: ReadonlyArray<{
-    readonly name: OAuthProviderName
-    readonly config: OAuthProviderConfig
-  }>
+  readonly identityProviders: AuthenticationConfig["identityProviders"]
   readonly passkey?: PasskeyProviderConfig
 }
 
@@ -541,10 +537,9 @@ export interface ExtractedSecretClientData {
 export const walkAuthenticationConfig = (
   org: Organisation,
 ): ExtractedAuthConfigData => {
-  const identityProviders: Array<{
-    name: OAuthProviderName
-    config: OAuthProviderConfig
-  }> = []
+  const identityProviders: Array<
+    AuthenticationConfig["identityProviders"][number]
+  > = []
   let inviteOnly = true
   let delegatedAccess = false
   let passkey: PasskeyProviderConfig | undefined
@@ -554,12 +549,7 @@ export const walkAuthenticationConfig = (
     if (isAuthenticationConfig(child)) {
       inviteOnly = child.inviteOnly
       delegatedAccess = child.delegatedAccess
-      for (const provider of child.identityProviders) {
-        identityProviders.push({
-          name: provider.name,
-          config: provider.config,
-        })
-      }
+      identityProviders.push(...child.identityProviders)
       // Extract passkey config if present
       if (child.passkey) {
         passkey = child.passkey

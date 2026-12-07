@@ -29,9 +29,21 @@ const BuildManifest = Schema.Struct({
   graphql: Schema.String,
   dashboard: Schema.String,
 })
+const dashboardSourceDirectory = (
+  root: string,
+  mode: "development" | "production",
+): string =>
+  resolve(
+    root,
+    ".processfocus",
+    mode === "development" ? "dashboard-dev" : "dashboard",
+  )
+
 export const dashboardDirectory = (root: string): string =>
-  resolve(root, ".processfocus/dashboard/apps/frontend")
+  resolve(dashboardSourceDirectory(root, "production"), "apps/frontend")
 const distribution = (): string => dirname(fileURLToPath(import.meta.url))
+export const dashboardNext = (): string =>
+  Bun.resolveSync("next/dist/bin/next", distribution())
 const sourceManifest = () =>
   Schema.decodeUnknownSync(SourceManifest)(
     JSON.parse(
@@ -154,23 +166,26 @@ export const assertDashboardBuild = async (
 
 export const dashboardEnvironment = (
   env: NodeJS.ProcessEnv,
+  mode: "development" | "production" = "production",
 ): NodeJS.ProcessEnv => ({
   ...env,
-  NODE_ENV: "production",
+  NODE_ENV: mode,
   PF_RUNTIME_MODE: "local",
-  PF_DASHBOARD_SOURCE_ROOT: resolve(
+  PF_DASHBOARD_SOURCE_ROOT: dashboardSourceDirectory(
     env["PF_RUNTIME_ROOT"] ?? process.cwd(),
-    ".processfocus/dashboard",
+    mode,
   ),
   PF_DASHBOARD_PROJECT_BUILD: "1",
 })
 
-export const prepareDashboardBuild = (env: NodeJS.ProcessEnv): string => {
-  const root = env["PF_RUNTIME_ROOT"] ?? process.cwd()
+export const stageDashboardSource = (
+  root: string,
+  mode: "development" | "production",
+): string => {
   const output = resolve(root, ".processfocus")
   mkdirSync(output, { recursive: true, mode: 0o700 })
   writeFileSync(resolve(output, ".gitignore"), "*\n")
-  const stage = resolve(output, "dashboard")
+  const stage = dashboardSourceDirectory(root, mode)
   rmSync(stage, { recursive: true, force: true })
   cpSync(resolve(distribution(), "dashboard-source"), stage, {
     recursive: true,
@@ -197,15 +212,16 @@ export const prepareDashboardBuild = (env: NodeJS.ProcessEnv): string => {
     }
     const target = resolve(stage, "node_modules", name)
     mkdirSync(dirname(target), { recursive: true })
-    symlinkSync(packageRoot, target, "dir")
+    symlinkSync(packageRoot, target, "junction")
   }
-  const bin = resolve(stage, "node_modules/.bin")
-  mkdirSync(bin, { recursive: true })
-  symlinkSync(
-    Bun.resolveSync("next/dist/bin/next", distribution()),
-    resolve(bin, "next"),
-  )
-  const app = dashboardDirectory(root)
+  return resolve(stage, "apps/frontend")
+}
+
+export const prepareDashboardInputs = (
+  app: string,
+  env: NodeJS.ProcessEnv,
+): void => {
+  const root = env["PF_RUNTIME_ROOT"] ?? process.cwd()
   const orgDist = resolve(env["PF_ORG"] ?? root, "dist")
   for (const [source, target] of [
     ["frontend-manifest.json", "lib/generated/frontend-manifest.json"],
@@ -223,7 +239,7 @@ export const prepareDashboardBuild = (env: NodeJS.ProcessEnv): string => {
   const prepared = Bun.spawnSync(
     [
       process.execPath,
-      resolve(distribution(), "prepare-dashboard.mjs"),
+      resolve(distribution(), "generate-organisation-plugin-composition.mjs"),
       resolve(orgDist, "frontend-manifest.json"),
       resolve(app, "lib/generated/organisation-plugin-loaders.tsx"),
       resolve(app, "lib/generated/organisation-plugin-preparation.ts"),
@@ -233,8 +249,7 @@ export const prepareDashboardBuild = (env: NodeJS.ProcessEnv): string => {
   )
   if (prepared.exitCode !== 0)
     throw new Error("Dashboard organisation preparation failed")
-  prepareDashboardStyles(stage)
-  return app
+  prepareDashboardStyles(resolve(app, "../.."))
 }
 export const recordDashboardBuild = async (
   env: NodeJS.ProcessEnv,

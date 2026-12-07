@@ -4,14 +4,13 @@ import {
   type ColorMode,
   Controls,
   MiniMap,
-  type NodeChange,
+  type NodeChangeset,
   type NodeMouseHandler,
   ReactFlow,
   ReactFlowProvider,
   type Viewport,
-  applyNodeChanges,
   useReactFlow,
-  useStore,
+  useViewportStore,
 } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import type { Edge, Node } from "@xyflow/react"
@@ -91,19 +90,14 @@ function WorkflowFlowInner({
   onFormStepSelect,
 }: WorkflowFlowInnerProps) {
   const { resolvedTheme } = useTheme()
-  const colorMode: ColorMode | undefined =
-    resolvedTheme === "dark"
-      ? "dark"
-      : resolvedTheme === "light"
-        ? "light"
-        : undefined
+  const colorMode: ColorMode = resolvedTheme === "dark" ? "dark" : "light"
   const [{ nodes, measuredHeight }, setLayout] = useState<{
     nodes: Node[]
     measuredHeight: number | null
   }>({ nodes: initialNodes, measuredHeight: null })
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null)
   const { setViewport, getViewport } = useReactFlow()
-  const canvasWidth = useStore((state) => state.width)
+  const canvasWidth = useViewportStore((state) => state.width)
   const lane = nodes.find(
     (node): node is Node<WorkflowSwimlaneData> => node.type === "swimlane",
   )
@@ -172,18 +166,15 @@ function WorkflowFlowInner({
     return () => cancelAnimationFrame(frame)
   }, [measuredHeight, onHeightChange, getViewport, setViewport])
 
-  const onNodesChange = useCallback((changes: NodeChange[]) => {
+  const onNodesChange = useCallback((changes: NodeChangeset<Node>) => {
     setLayout((currentLayout) => {
-      const updatedNodes = applyNodeChanges(changes, currentLayout.nodes)
+      const updatedNodes = changes.applyTo(currentLayout.nodes)
 
       if (currentLayout.measuredHeight !== null) {
         return { ...currentLayout, nodes: updatedNodes }
       }
 
-      const hasDimensionChanges = changes.some(
-        (change) => change.type === "dimensions",
-      )
-      if (!hasDimensionChanges) {
+      if (changes.getByType("dimensions").length === 0) {
         return { ...currentLayout, nodes: updatedNodes }
       }
 
@@ -213,7 +204,7 @@ function WorkflowFlowInner({
         <ReactFlow
           nodes={nodes}
           edges={highlightedEdges}
-          {...(colorMode ? { colorMode } : {})}
+          forceColorMode={colorMode}
           onNodesChange={onNodesChange}
           onNodeMouseEnter={onNodeMouseEnter}
           onNodeMouseLeave={onNodeMouseLeave}

@@ -190,7 +190,8 @@ const prepareLocalDashboardForms = (
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const frontend = resolve(
-      process.env["NX_WORKSPACE_ROOT"] ??
+      process.env["PF_DASHBOARD_SOURCE_ROOT"] ??
+        process.env["NX_WORKSPACE_ROOT"] ??
         resolve(import.meta.dir, "../../../.."),
       "apps/frontend",
     )
@@ -203,7 +204,8 @@ const prepareLocalDashboardForms = (
         const result = spawnSync(
           process.execPath,
           [
-            join(frontend, "scripts/generate-organisation-form-loaders.ts"),
+            process.env["PF_DASHBOARD_FORM_GENERATOR"] ??
+              join(frontend, "scripts/generate-organisation-form-loaders.ts"),
             artifactRoot,
             staged,
             generated,
@@ -301,7 +303,18 @@ interface ImportCycleOptions extends FrontendJwtOptions {
   readonly ensureFrontendJwt: boolean
 }
 
-type RunImportOptions = Partial<ImportCycleOptions>
+interface RunImportOptions extends Partial<ImportCycleOptions> {
+  readonly onInitImportStart?: (databasePath: string) => Effect.Effect<void>
+}
+
+const withoutProgress = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Console.consoleWith((current) =>
+    Effect.provideService(
+      effect,
+      Console.Console,
+      Object.assign(Object.create(current), { log: () => {} }),
+    ),
+  )
 
 const isDeployArtifactImport = (): boolean =>
   process.env["PF_IMPORT_MODE"] === DEPLOY_ARTIFACT_IMPORT_MODE
@@ -783,7 +796,7 @@ const readOrganisationDeployManifestFromFile = (manifestPath: string) => {
   }
 }
 
-const loadBuiltOrgImport = (orgPath: string) =>
+const loadBuiltOrgImport = (orgPath: string, init: boolean) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const deployArtifactMode = isDeployArtifactImport()
@@ -829,7 +842,8 @@ const loadBuiltOrgImport = (orgPath: string) =>
     } else {
       const sourceExists = yield* fs.exists(sourcePath)
       if (sourceExists) {
-        yield* runBuild(orgPath)
+        const build = runBuild(orgPath)
+        yield* init ? withoutProgress(build) : build
       }
     }
 
@@ -885,15 +899,20 @@ const loadBuiltOrgImport = (orgPath: string) =>
  */
 export const runImport = (orgPath: string, options: RunImportOptions = {}) =>
   Effect.gen(function* () {
+    const init = options.onInitImportStart !== undefined
+    const log = init ? () => Effect.void : Console.log
     const explicitIssuerUrl =
       options.issuerUrl === undefined
         ? undefined
         : yield* validateUrlOption(options.issuerUrl, "--issuer-url")
     const runMigrations =
-      options.runMigrations ?? process.env["PF_IMPORT_SKIP_MIGRATIONS"] !== "1"
+      init ||
+      (options.runMigrations ??
+        process.env["PF_IMPORT_SKIP_MIGRATIONS"] !== "1")
     const ensureFrontendJwt =
-      options.ensureFrontendJwt ??
-      process.env["PF_IMPORT_SKIP_FRONTEND_JWT"] !== "1"
+      init ||
+      (options.ensureFrontendJwt ??
+        process.env["PF_IMPORT_SKIP_FRONTEND_JWT"] !== "1")
     const databasePath = options.databasePath ?? resolveDatabasePath(orgPath)
 
     if (!databasePath) {
@@ -904,24 +923,28 @@ export const runImport = (orgPath: string, options: RunImportOptions = {}) =>
       })
     }
 
-    yield* ensureDatabaseDirectory(databasePath)
+    if (!init) yield* ensureDatabaseDirectory(databasePath)
 
-    const { bundlePath, dbImport } = yield* loadBuiltOrgImport(orgPath)
+    const { bundlePath, dbImport } = yield* loadBuiltOrgImport(orgPath, init)
+    if (options.onInitImportStart) {
+      yield* options.onInitImportStart(databasePath)
+      yield* withoutProgress(ensureDatabaseDirectory(databasePath))
+    }
     const publishLocalGraphqlImport =
-      process.env["PF_LOCAL_GRAPHQL_IMPORT"] === "1"
+      !init && process.env["PF_LOCAL_GRAPHQL_IMPORT"] === "1"
         ? yield* prepareLocalGraphqlImport(orgPath, bundlePath)
         : undefined
 
-    yield* Console.log(`Using built organisation bundle: ${bundlePath}`)
+    yield* log(`Using built organisation bundle: ${bundlePath}`)
 
     // Run system + org migrations before importing.
-    // MigrationError is caught here for user-friendly output, then
-    // re-thrown so the command exits non-zero. effect/cli treats an
-    // unhandled tagged error as a silent exit(1).
+    // Init reports failures with their phase; ordinary imports keep
+    // their migration-specific diagnostics.
     if (runMigrations) {
-      yield* runMigrate(orgPath, { databasePath }).pipe(
+      const migrate = runMigrate(orgPath, { databasePath }).pipe(
         Effect.catchTag("MigrationError", (error: MigrationError) =>
           Effect.gen(function* () {
+            if (init) return yield* error
             yield* Console.error(`\n❌ Migration failed: ${error.reason}`)
             if (error.statement) {
               yield* Console.error(`   Statement: ${error.statement}`)
@@ -930,23 +953,25 @@ export const runImport = (orgPath: string, options: RunImportOptions = {}) =>
           }),
         ),
       )
+      if (init) {
+        const customMigrations = yield* withoutProgress(migrate)
+        yield* Console.log(
+          `      System migrations applied. ${customMigrations ? "Custom migrations applied." : "No custom migrations to apply."}`,
+        )
+      } else yield* migrate
     } else {
       yield* Console.log("Skipping migrations for import watch fast path")
     }
 
-    yield* Console.log(`Importing to database: ${databasePath}`)
+    yield* log(`Importing to database: ${databasePath}`)
 
     const openAuthLayer = makeFrontendJwtStorageLayer(databasePath)
 
     yield* withImportEnv(
       databasePath,
       dbImport.pipe(
-        Effect.tap(({ orgName }) =>
-          Console.log(`Loaded organisation: ${orgName}`),
-        ),
-        Effect.tap(() =>
-          Console.log(`✅ Database import completed: ${databasePath}`),
-        ),
+        Effect.tap(({ orgName }) => log(`Loaded organisation: ${orgName}`)),
+        Effect.tap(() => log(`✅ Database import completed: ${databasePath}`)),
         // Only create frontend JWT when one does not already exist.
         // This keeps the token stable across imports so that Nx can
         // cache next-build / build-opennext (FRONTEND_JWT_TOKEN is a
@@ -954,7 +979,7 @@ export const runImport = (orgPath: string, options: RunImportOptions = {}) =>
         Effect.tap(() =>
           ensureFrontendJwt
             ? Effect.gen(function* () {
-                const issuerUrl = explicitIssuerUrl ?? resolveIssuerUrl()
+                const issuerUrl = explicitIssuerUrl ?? resolveIssuerUrl(!init)
                 const clientId = getClientId()
                 const audience = getAudience()
                 const existing = yield* readFrontendJwt(clientId)
@@ -966,14 +991,14 @@ export const runImport = (orgPath: string, options: RunImportOptions = {}) =>
                     audience,
                   )
                 ) {
-                  yield* Console.log(
+                  yield* log(
                     "Frontend JWT already exists, skipping creation (run 'pfcli refresh-frontend-jwt' to regenerate)",
                   )
                   return
                 }
 
                 if (existing) {
-                  yield* Console.log(
+                  yield* log(
                     "Frontend JWT issuer or audience changed, refreshing token",
                   )
                 }
@@ -984,21 +1009,24 @@ export const runImport = (orgPath: string, options: RunImportOptions = {}) =>
                   audience,
                 })
                 yield* storeFrontendJwt(clientId, token)
-                yield* Console.log("Frontend JWT stored in database")
+                yield* log("Frontend JWT stored in database")
               }).pipe(
                 Effect.provide(openAuthLayer),
                 Effect.catch((error) =>
-                  Console.warn(
-                    `⚠️  Could not create frontend JWT: ${formatUnknownError(error)}`,
-                  ),
+                  init
+                    ? Effect.fail(error)
+                    : Console.warn(
+                        `⚠️  Could not create frontend JWT: ${formatUnknownError(error)}`,
+                      ),
                 ),
               )
             : Console.log(
                 "Skipping frontend JWT check for import watch fast path",
               ),
         ),
-        Effect.tap(({ processPaths }) =>
-          publishLocalGraphqlImport
+        Effect.tap(({ processPaths }) => {
+          if (init) return Effect.void
+          return publishLocalGraphqlImport
             ? (process.env["INTERNAL_API_SECRET"]
                 ? notifyImportCompleted(processPaths)
                 : Effect.void
@@ -1009,11 +1037,12 @@ export const runImport = (orgPath: string, options: RunImportOptions = {}) =>
                   notifyFrontendDevImportCompleted(processPaths),
                 ],
                 { concurrency: "unbounded" },
-              ),
-        ),
+              )
+        }),
         Effect.catchTags({
           SqlError: (error: SqlError) =>
             Effect.gen(function* () {
+              if (init) return yield* error
               yield* Console.error("\n❌ SQL Error:")
 
               const { cause } = error
@@ -1038,6 +1067,7 @@ export const runImport = (orgPath: string, options: RunImportOptions = {}) =>
         }),
         Effect.tapDefect((defect) =>
           Effect.gen(function* () {
+            if (init) return
             yield* Console.error("\n❌ Unexpected error occurred:")
             yield* Console.error(formatUnexpectedDefect(defect))
           }),
@@ -1046,7 +1076,11 @@ export const runImport = (orgPath: string, options: RunImportOptions = {}) =>
     )
   }).pipe(
     Effect.onExit((exit) => {
-      if (process.env["PF_LOCAL_GRAPHQL_IMPORT"] !== "1") return Effect.void
+      if (
+        options.onInitImportStart ||
+        process.env["PF_LOCAL_GRAPHQL_IMPORT"] !== "1"
+      )
+        return Effect.void
       const watched = process.env["PF_IMPORT_WATCH_CYCLE"] === "1"
       if (Exit.isSuccess(exit)) {
         return publishLocalImportFailure(orgPath, null)

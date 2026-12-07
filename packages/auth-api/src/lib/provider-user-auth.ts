@@ -1,5 +1,5 @@
-import { Data, DateTime, Effect, Option, Result, Schema } from "effect"
-import { GoogleOAuthProviderConfigSchema } from "@pf/auth-config/runtime"
+import { Data, DateTime, Effect, Option, Schema } from "effect"
+import { defaultGoogleConfiguration } from "@pf/openauth"
 import type {
   ProviderSubjectIdentity,
   VerifiedHumanIdentity,
@@ -9,6 +9,7 @@ import {
   type CreateProviderUserInput,
   type ProviderUserRecord,
 } from "./authentication-database.js"
+import { loadGoogleConfigurations } from "./google-configurations.js"
 import { fetchUserOrgUnitPath } from "./google-directory.js"
 import { resolveInviteOnlyForProvider } from "./invite-only.js"
 import { withNonCriticalRetry } from "./non-critical-retry.js"
@@ -154,7 +155,11 @@ export const findOrCreateProviderUserFromVerifiedIdentity = (
     const invitationRoleIds = yield* db.findInvitationRoleIds(identity.email)
     const googleInvite =
       identity.provider === "google"
-        ? yield* resolveGoogleOuInvite(db, identity.email)
+        ? yield* resolveGoogleOuInvite(
+            db,
+            identity.email,
+            identity.googleConfiguration ?? defaultGoogleConfiguration,
+          )
         : { matched: false, roleIds: [] as string[] }
 
     if (inviteOnly && invitationRoleIds.length === 0 && !googleInvite.matched) {
@@ -256,83 +261,53 @@ export const findDummyProviderUser = (idToken: unknown) =>
 const resolveGoogleOuInvite = (
   db: Effect.Success<typeof AuthenticationDatabase>,
   email: string,
+  configurationId: string,
 ) =>
   Effect.gen(function* () {
-    const providerRecord = yield* db.findOAuthProviderByName("google")
-    if (Option.isNone(providerRecord)) {
+    const configurations = yield* loadGoogleConfigurations
+    const config = configurations.get(configurationId)
+    if (!config) {
       return { matched: false, roleIds: [] as string[] }
     }
 
-    const configResult = yield* Schema.decodeUnknownEffect(
-      GoogleOAuthProviderConfigSchema,
-    )(providerRecord.value.config).pipe(Effect.result)
+    const { invitedOrgUnits, orgUnitAsRole, serviceAccountKey, adminEmail } =
+      config
+    if (!invitedOrgUnits?.length || !serviceAccountKey || !adminEmail) {
+      return { matched: false, roleIds: [] as string[] }
+    }
 
-    return yield* Result.match(configResult, {
-      onFailure: () =>
-        Effect.gen(function* () {
-          yield* Effect.logWarning(
-            "Failed to decode Google provider config for OU check",
-          )
-          return { matched: false, roleIds: [] as string[] }
-        }),
-      onSuccess: (config) =>
-        Effect.gen(function* () {
-          const {
-            invitedOrgUnits,
-            orgUnitAsRole,
-            serviceAccountKey,
-            adminEmail,
-          } = config
+    const orgUnitPath = yield* fetchUserOrgUnitPath(
+      email,
+      serviceAccountKey,
+      adminEmail,
+    ).pipe(
+      Effect.catch((e) =>
+        Effect.logWarning(
+          `Google Directory API error for ${email}: ${e.message}`,
+        ).pipe(Effect.as(undefined)),
+      ),
+    )
+    if (!orgUnitPath) {
+      return { matched: false, roleIds: [] as string[] }
+    }
 
-          if (
-            !invitedOrgUnits ||
-            invitedOrgUnits.length === 0 ||
-            !serviceAccountKey ||
-            !adminEmail
-          ) {
-            return { matched: false, roleIds: [] as string[] }
-          }
+    if (!invitedOrgUnits.includes(orgUnitPath)) {
+      yield* Effect.logDebug(
+        `User ${email} OU "${orgUnitPath}" does not match invited OUs`,
+      )
+      return { matched: false, roleIds: [] as string[] }
+    }
 
-          const orgUnitPath = yield* fetchUserOrgUnitPath(
-            email,
-            serviceAccountKey,
-            adminEmail,
-          ).pipe(
-            Effect.catch((e) => {
-              return Effect.logWarning(
-                `Google Directory API error for ${email}: ${e.message}`,
-              ).pipe(Effect.as(undefined))
-            }),
-          )
-
-          if (!orgUnitPath) {
-            return { matched: false, roleIds: [] as string[] }
-          }
-
-          const matched = invitedOrgUnits.some((ou) => orgUnitPath === ou)
-          if (!matched) {
-            yield* Effect.logDebug(
-              `User ${email} OU "${orgUnitPath}" does not match invited OUs`,
-            )
-            return { matched: false, roleIds: [] as string[] }
-          }
-
-          if (orgUnitAsRole) {
-            // Map OU path directly to a role path
-            const roleIds = yield* db.findRoleIdsByPaths([orgUnitPath])
-            if (roleIds.length === 0) {
-              yield* Effect.logWarning(
-                `No role found matching OU path "${orgUnitPath}" for user ${email}`,
-              )
-            }
-            return { matched: true, roleIds }
-          }
-
-          // Matching OU membership still counts as an invite even when role
-          // mapping is handled separately from Google OU paths.
-          return { matched: true, roleIds: [] as string[] }
-        }),
-    })
+    // Matching OU membership counts even when roles do not mirror OU paths.
+    const roleIds = orgUnitAsRole
+      ? yield* db.findRoleIdsByPaths([orgUnitPath])
+      : []
+    if (orgUnitAsRole && roleIds.length === 0) {
+      yield* Effect.logWarning(
+        `No role found matching OU path "${orgUnitPath}" for user ${email}`,
+      )
+    }
+    return { matched: true, roleIds }
   }).pipe(
     Effect.catch((e) =>
       Effect.logWarning(`OU-based role assignment failed: ${e}`).pipe(

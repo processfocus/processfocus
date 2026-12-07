@@ -11,16 +11,19 @@ pfcli init ./my-org --email admin@example.com --identity-provider passkey
 ```
 
 This creates an invite-only organisation, installs its dependencies, and imports
-it into a local database. Passkeys require no OAuth credentials. Start the local
-runtime, then run `pfcli invitation registration-link ./my-org --email admin@example.com`
-to register the invited administrator's passkey.
+it into a local database. From `my-org`, run `bun run dev` and open the Dashboard
+URL printed in the terminal. In a second terminal, run
+`pfcli invitation registration-link . --email admin@example.com` to register the
+invited administrator's passkey. Passkeys require no OAuth credentials.
 
 To use OAuth, choose a provider such as `google` and set its client ID and
 secret before running `init`. Repeat `--identity-provider` to combine passkeys
 and OAuth or to configure multiple OAuth providers.
 
-Edit the organisation's source, then import again to update the local database,
-or build to produce deployment artifacts:
+Development mode watches organisation edits. For a production preview, run
+`bun run build` then `bun run start`.
+
+To update the local database manually or build deployment artifacts:
 
 ```bash
 pfcli import ./my-org

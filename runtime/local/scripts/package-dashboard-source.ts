@@ -304,9 +304,10 @@ export async function packageDashboardSource({
   const result = await Bun.build({
     entrypoints: [
       resolve(frontend, "scripts/generate-organisation-plugin-composition.ts"),
+      resolve(frontend, "scripts/generate-organisation-form-loaders.ts"),
     ],
     outdir: dist,
-    naming: "prepare-dashboard.mjs",
+    naming: "[name].mjs",
     target: "bun",
     minify: true,
   })
@@ -322,8 +323,13 @@ export async function packageDashboardSource({
     }
   }
   hashTree(sourceRoot)
-  hash.update(readFileSync(resolve(dist, "prepare-dashboard.mjs")))
-  hash.update(readFileSync(resolve(dist, "main.mjs")))
+  for (const name of [
+    "generate-organisation-plugin-composition.mjs",
+    "generate-organisation-form-loaders.mjs",
+    "main.mjs",
+  ]) {
+    hash.update(readFileSync(resolve(dist, name)))
+  }
   write(
     resolve(dist, "dashboard-source.json"),
     JSON.stringify(

@@ -152,8 +152,14 @@ export const GET = async (request: NextRequest) => {
     if ("delegation" in session) return returnToLogin("not_authorized")
     // Independently bind the issued session to the signed Dashboard context.
     // Authorization request parameters alone are not identity evidence.
-    if (googleAttempt && googleSso(session)?.subject !== googleAttempt.subject)
-      return returnToLogin("auth_failed")
+    if (googleAttempt) {
+      const sso = googleSso(session)
+      if (
+        sso?.subject !== googleAttempt.subject ||
+        sso.googleConfiguration !== googleAttempt.configuration
+      )
+        return returnToLogin("auth_failed")
+    }
 
     if (reauthentication !== null) {
       const prior = await authClient.verify(

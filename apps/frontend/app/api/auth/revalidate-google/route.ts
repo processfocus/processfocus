@@ -41,6 +41,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         pkce: false,
         provider: "google",
         googleRevalidationSubject: prior.subject,
+        googleRevalidationConfiguration: prior.configuration,
       },
     )
     response = NextResponse.redirect(url, { headers })
@@ -48,6 +49,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       names.oauthState,
       sealGoogleAttempt({
         subject: prior.subject,
+        configuration: prior.configuration,
         state: challenge.state,
         destination,
       }),

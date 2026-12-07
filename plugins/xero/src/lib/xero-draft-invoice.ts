@@ -47,6 +47,8 @@ export const DraftSalesInvoice = Schema.Struct({
       unitAmountCents: cents,
       lineAmountCents: cents,
       taxCents: cents,
+      // Keep expected amounts for reconciliation, but let Xero price this line.
+      useItemPrice: Schema.optional(Schema.Literal(true)),
       taxType: nonBlank,
       // Xero resolves these category and option names to its tenant-owned IDs.
       // Keeping names in the authoring contract avoids leaking a tenant's IDs.

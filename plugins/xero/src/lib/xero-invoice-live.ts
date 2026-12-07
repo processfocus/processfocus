@@ -1601,9 +1601,13 @@ export const XeroDraftInvoiceLive = Layer.effectContext(
                             ItemCode: line.itemCode,
                             Description: line.description,
                             Quantity: line.quantity,
-                            UnitAmount: line.unitAmountCents / 100,
-                            LineAmount: line.lineAmountCents / 100,
-                            TaxAmount: line.taxCents / 100,
+                            ...(!(
+                              "useItemPrice" in line && line.useItemPrice
+                            ) && {
+                              UnitAmount: line.unitAmountCents / 100,
+                              LineAmount: line.lineAmountCents / 100,
+                              TaxAmount: line.taxCents / 100,
+                            }),
                             TaxType: line.taxType,
                             ...("accountCode" in line && {
                               AccountCode: line.accountCode,

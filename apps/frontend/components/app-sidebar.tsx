@@ -1,10 +1,10 @@
 "use client"
 
 import {
-  ChartNetwork,
   LogOut,
   type LucideIcon,
-  Shield,
+  Network,
+  ShieldCheck,
   UserCog,
 } from "lucide-react"
 import dynamic from "next/dynamic"
@@ -93,7 +93,7 @@ const items: Array<{
     title: "Org Chart",
     description: "View organization structure and roles",
     url: "/org-chart",
-    icon: ChartNetwork,
+    icon: Network,
   },
   {
     id: "settings",
@@ -107,7 +107,7 @@ const items: Array<{
     title: "Authorisation",
     description: "Policies, schema, and access",
     url: "/settings/cedar",
-    icon: Shield,
+    icon: ShieldCheck,
   },
 ]
 

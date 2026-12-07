@@ -5,7 +5,15 @@ GraphQL API, background jobs, and an organisation import watcher.
 
 ## Run an organisation project
 
-Install Bun, then add the local runtime to your organisation project.
+For a project created with `pfcli init`, run `bun run dev` from the project
+directory. This starts Next.js in development mode and watches organisation
+edits. Open the Dashboard URL printed in the terminal. By default, Next.js
+starts at port 3000 and tries the next available port if it is busy.
+`--dashboard-port`, `FRONTEND_PORT`, and `PORT` select a specific port in that
+order of precedence. For example, `bun run dev --dashboard-port 3100` requires
+port 3100 to be free.
+
+To add the local runtime to an existing project, install Bun and the packages.
 Use matching releases of the Process Focus packages:
 
 ```bash
@@ -17,13 +25,14 @@ Add these project scripts:
 ```json
 {
   "scripts": {
+    "dev": "pf-runtime-local --dev --org .",
     "build": "pf-runtime-local --build --org .",
     "start": "pf-runtime-local --org ."
   }
 }
 ```
 
-Run `bun run build`, then `bun run start`. The build starts the supporting
+For a production preview, run `bun run build`, then `bun run start`. The build starts the supporting
 services temporarily, so organisation credentials must be available during
 both build and startup.
 
@@ -34,12 +43,13 @@ run backend services alone.
 
 ### Local state and rebuilding
 
-Dashboard builds, keys, and caches live in `.processfocus/dashboard/`. Keep
+Production builds, keys, and caches live in `.processfocus/dashboard/`.
+Development uses `.processfocus/dashboard-dev/`. Keep
 `.processfocus/`, `dist/`, `db/`, and `files/` out of version control and
 published packages. `PF_RUNTIME_ROOT` changes the local state root from the
 current working directory.
 
-Startup reuses the Dashboard build. Rebuild after changing runtime dependencies,
+Production startup reuses the Dashboard build. Rebuild after changing runtime dependencies,
 frontend plugins, branding, login configuration, or service ports; startup
 reports when its build inputs no longer match. The import watcher updates
 organisation data but does not rebuild the Dashboard. Changes to the generated

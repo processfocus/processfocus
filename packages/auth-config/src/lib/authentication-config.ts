@@ -8,6 +8,7 @@ import {
 import type {
   AppleOAuthProviderConfig,
   CognitoOAuthProviderConfig,
+  GoogleOAuthConfigurations,
   GoogleOAuthProviderConfig,
   KeycloakOAuthProviderConfig,
   MicrosoftOAuthProviderConfig,
@@ -21,7 +22,7 @@ import type { WorkloadClientConfig } from "./workload-trust"
 
 interface ProviderEntry {
   readonly name: OAuthProviderName
-  readonly config: OAuthProviderConfig
+  readonly config: OAuthProviderConfig | GoogleOAuthConfigurations
 }
 
 interface SecretClientEntry {
@@ -42,7 +43,7 @@ export type IdentityProvidersConfig = {
 } & {
   apple?: AppleOAuthProviderConfig
   cognito?: CognitoOAuthProviderConfig
-  google?: GoogleOAuthProviderConfig
+  google?: GoogleOAuthProviderConfig | GoogleOAuthConfigurations
   keycloak?: KeycloakOAuthProviderConfig
   microsoft?: MicrosoftOAuthProviderConfig
   slack?: SlackOAuthProviderConfig

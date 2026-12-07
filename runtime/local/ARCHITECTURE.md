@@ -27,9 +27,10 @@ The import watcher takes over after bootstrap.
 
 ## Editing and reloading
 
-In repository development, Bun watches backend code and Next.js provides
-Dashboard fast refresh. The installed runtime instead serves a built Dashboard;
-frontend changes require rebuilding it.
+In development, Bun watches backend code and Next.js provides Dashboard fast
+refresh. This applies to repository `serve` and the installed runtime's `--dev`
+mode. Production startup serves a built Dashboard; frontend changes require
+rebuilding it.
 
 | Change                                            | How it becomes visible during repository development                                                                                                                                                                                                                                                                                    |
 | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -43,7 +44,7 @@ The importer alternates between two directories under `.processfocus/local-graph
 in the organisation project. Bun watches the active-directory pointer. The
 authenticated Dashboard development event stream watches the GraphQL readiness
 file, including on reconnect, so no browser session is needed by the importer.
-The installed runtime still requires a restart for generated schema changes.
+Production preview still requires a restart for generated schema changes.
 
 If a watched import fails, correct the error and save again. Public and embedded
 forms may need rebuilding/importing and reopening to load their updated inputs.

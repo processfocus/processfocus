@@ -46,6 +46,10 @@ export interface AuthorizationState {
   readonly client_id: string
   readonly audience: string | undefined
   readonly googleRevalidationSubject?: string
+  readonly google?: {
+    readonly configuration: string
+    readonly transactionId: string
+  }
   readonly pkce:
     | {
         readonly challenge: string

@@ -54,6 +54,11 @@ const scaffoldOrg = (
     "processfocus-runtime",
   )
   const packedSdk = findPackedTarball("processfocus", "processfocus")
+  const packedLocalRuntime = findPackedTarball(
+    "processfocus-runtime-local",
+    "processfocus-runtime-local",
+  )
+  const packedCli = findPackedTarball("processfocus-cli", "processfocus-cli")
   const env = Object.fromEntries(
     Object.entries(process.env).filter(
       ([name]) => !/_(CLIENT_ID|CLIENT_SECRET)$/.test(name),
@@ -76,6 +81,8 @@ const scaffoldOrg = (
         ...env,
         PFCLI_INIT_RUNTIME_OVERRIDE: `file:${packedRuntime}`,
         PFCLI_INIT_SDK_OVERRIDE: `file:${packedSdk}`,
+        PFCLI_INIT_LOCAL_RUNTIME_OVERRIDE: `file:${packedLocalRuntime}`,
+        PFCLI_INIT_CLI_OVERRIDE: `file:${packedCli}`,
         SQLITE_DATABASE_PATH: "",
         ...credentials,
       },
@@ -84,8 +91,11 @@ const scaffoldOrg = (
     },
   )
 
-  expect(result.status, result.stdout + result.stderr).toBe(0)
-  return { orgPath, output: result.stdout + result.stderr }
+  return {
+    orgPath,
+    status: result.status,
+    output: result.stdout + result.stderr,
+  }
 }
 
 describe("pfcli init slow smoke", () => {
@@ -95,11 +105,12 @@ describe("pfcli init slow smoke", () => {
   })
 
   it("imports the org during init so the db and frontend JWT exist", () => {
-    const { orgPath, output } = scaffoldOrg(["google", "github"], {
+    const { orgPath, status, output } = scaffoldOrg(["google", "github"], {
       ...googleCredentials,
       GITHUB_CLIENT_ID: "test-github-client",
       GITHUB_CLIENT_SECRET: "test-github-secret",
     })
+    expect(status, output).toBe(0)
     const dbPath = join(orgPath, "db", "pf.db")
     const orgFilePath = join(orgPath, "src", "org.ts")
     const customCedarPath = join(orgPath, "cedar", "custom.cedar")
@@ -110,10 +121,6 @@ describe("pfcli init slow smoke", () => {
     expect(existsSync(orgFilePath)).toBe(true)
     expect(existsSync(customCedarPath)).toBe(true)
     expect(existsSync(join(orgPath, "src/cloud-deploy.ts"))).toBe(false)
-    expect(
-      existsSync(join(orgPath, "node_modules/@processfocus/cloud-deploy")),
-    ).toBe(false)
-
     const packageJson: unknown = JSON.parse(
       readFileSync(packageJsonPath, "utf8"),
     )
@@ -134,6 +141,7 @@ describe("pfcli init slow smoke", () => {
           cliPackage.dependencies["@tursodatabase/serverless"],
         "@tursodatabase/sync": cliPackage.dependencies["@tursodatabase/sync"],
         processfocus: cliPackage.dependencies["processfocus"],
+        "@processfocus/runtime-local": cliPackage.dependencies["processfocus"],
       },
     })
     expect(packageJson).not.toHaveProperty(
@@ -146,9 +154,8 @@ describe("pfcli init slow smoke", () => {
     })
     expect(build.status, build.stdout + build.stderr).toBe(0)
 
-    expect(output).toContain("System migrations completed")
-    expect(output).toContain("Database import completed")
-    expect(output).toContain("Frontend JWT stored in database")
+    expect(build.stdout).toContain("[1/6] Preparing output directory...")
+    expect(output).toContain("Google and Github sign-in configured")
 
     const orgFile = readFileSync(orgFilePath, "utf8")
     expect(orgFile).toContain('email: "admin@example.com"')
@@ -194,16 +201,36 @@ describe("pfcli init slow smoke", () => {
       providers: ["passkey"],
       credentials: {},
       storedProviders: ["passkey"],
+      signIn: "Passkey",
     },
     {
       providers: ["passkey", "google"],
       credentials: googleCredentials,
       storedProviders: ["google", "passkey"],
+      signIn: "Passkey and Google",
     },
   ])(
     "imports an invite-only org with $providers",
-    ({ providers, credentials, storedProviders }) => {
-      const { orgPath } = scaffoldOrg(providers, credentials)
+    ({ providers, credentials, storedProviders, signIn }) => {
+      const { orgPath, status, output } = scaffoldOrg(providers, credentials)
+      expect(status, output).toBe(0)
+      expect(output.trim()).toBe(
+        `Initialising My Org in ${orgPath}
+
+[1/4] Creating project files...
+[2/4] Installing dependencies with Bun...
+[3/4] Building organisation...
+[4/4] Importing organisation into ${join("db", "pf.db")}...
+      System migrations applied. No custom migrations to apply.
+      ${signIn} sign-in configured for local development.
+
+✅ My Org is ready.
+   Start editing in src/org.ts.`,
+      )
+      expect(existsSync(join(orgPath, "drizzle"))).toBe(false)
+      expect(
+        existsSync(join(orgPath, "node_modules/@processfocus/runtime-local")),
+      ).toBe(true)
       const db = new Database(join(orgPath, "db", "pf.db"), { readonly: true })
       try {
         const activeProviders = db
@@ -234,4 +261,17 @@ describe("pfcli init slow smoke", () => {
     },
     60_000,
   )
+
+  it("fails init when frontend sign-in setup fails after import", () => {
+    const { status, output } = scaffoldOrg(["google"], {
+      ...googleCredentials,
+      OAUTH_ISSUER_URL: "invalid-issuer",
+    })
+    expect(status, output).toBe(1)
+    expect(output).toContain("System migrations applied.")
+    expect(output).toContain("Importing organisation failed")
+    expect(output.match(/Invalid issuer URL: invalid-issuer/g)).toHaveLength(1)
+    expect(output).not.toContain("sign-in configured")
+    expect(output).not.toContain("My Org is ready")
+  }, 60_000)
 })

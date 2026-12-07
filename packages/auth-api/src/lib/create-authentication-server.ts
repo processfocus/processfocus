@@ -38,6 +38,8 @@ import {
   type StorageService,
   defaultResolveSubject,
   defaultTokenTtl,
+  googleConfigurationFromRoute,
+  googleConfigurationRoute,
   issuer,
   makeClientRegistryService,
   makeIssuerCallbacks,
@@ -52,6 +54,10 @@ import {
   makeDelegationClientHandler,
 } from "./delegation-client.js"
 import { makeDelegationExchangeHandler } from "./delegation-exchange.js"
+import {
+  loadGoogleConfigurations,
+  selectGoogleConfiguration,
+} from "./google-configurations.js"
 import { InvariantViolationError } from "./invariant-violation-error.js"
 import { makeLogoutHandler } from "./logout.js"
 import { makePasskeyManagementHandler } from "./passkey-management.js"
@@ -309,9 +315,6 @@ const Oauth2WrappedConfigSchema = Schema.StructWithRest(
     domain: Schema.optional(Schema.String),
     region: Schema.optional(Schema.String),
     userPoolId: Schema.optional(Schema.String),
-    allowedWorkspaceDomains: Schema.optional(
-      Schema.mutable(Schema.Array(Schema.NonEmptyString)),
-    ),
   }),
   [Schema.Record(Schema.String, Schema.Unknown)],
 )
@@ -356,7 +359,6 @@ type Oauth2ProviderFactory = (config: Oauth2WrappedConfig) => Oauth2Provider
  * cast to the base factory type - the database is expected to provide correct configs.
  */
 const providerFactories: Record<string, Oauth2ProviderFactory> = {
-  google: GoogleProvider,
   github: GithubProvider,
   microsoft: MicrosoftProvider as Oauth2ProviderFactory,
   apple: AppleProvider,
@@ -562,6 +564,30 @@ export const createAuthenticationServer = (
       ? undefined
       : (name: string) =>
           Effect.gen(function* () {
+            const googleConfiguration = googleConfigurationFromRoute(name)
+            if (googleConfiguration !== undefined) {
+              if (googleConfigurationRoute(googleConfiguration) !== name)
+                return undefined
+              const configurations = yield* loadGoogleConfigurations
+              const config = configurations.get(googleConfiguration)
+              return (
+                config &&
+                GoogleProvider(
+                  {
+                    clientID: config.clientID,
+                    clientSecret: config.clientSecret,
+                    scopes: [...config.scopes],
+                    ...(config.pkce !== undefined && { pkce: config.pkce }),
+                    ...(config.query && { query: config.query }),
+                    ...(config.allowedWorkspaceDomains && {
+                      allowedWorkspaceDomains: config.allowedWorkspaceDomains,
+                    }),
+                  },
+                  googleConfiguration,
+                )
+              )
+            }
+
             const maybeRecord = yield* authDb.findOAuthProviderByName(name)
             if (Option.isNone(maybeRecord)) return undefined
 
@@ -956,6 +982,14 @@ export const createAuthenticationServer = (
       exchange,
       resolveSubject: defaultResolveSubject,
       start: undefined,
+      ...(options?.dummyConfig
+        ? {}
+        : {
+            selectGoogleConfiguration: (input: AllowCallbackInput) =>
+              selectGoogleConfiguration(input).pipe(
+                Effect.provide(authenticationDatabaseLayer),
+              ),
+          }),
       onRefresh: ({ type, properties, scope, clientId }) =>
         Effect.gen(function* () {
           if (isDelegationClientId(clientId) && !("delegation" in properties))

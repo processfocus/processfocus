@@ -114,9 +114,9 @@ export const SqliteProviderUserQueriesLive = Layer.effect(
             .where(
               and(
                 sql`lower(${schema.providerUser.email}) = ${normalizedEmail}`,
-                eq(schema.providerUser._deleted, false),
-                eq(schema.user._deleted, false),
-                eq(schema.orgUnit._deleted, false),
+                eq(schema.providerUser._deleted, sql`0`),
+                eq(schema.user._deleted, sql`0`),
+                eq(schema.orgUnit._deleted, sql`0`),
               ),
             )
             .limit(1)
@@ -220,7 +220,7 @@ export const SqliteProviderUserQueriesLive = Layer.effect(
                   inArray(providerUserRole.providerUserId, [
                     ...providerUserIds,
                   ]),
-                  eq(providerUserRole._deleted, false),
+                  eq(providerUserRole._deleted, sql`0`),
                 ) ?? sql`false`,
             },
           })
