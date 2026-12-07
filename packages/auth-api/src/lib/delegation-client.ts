@@ -5,7 +5,6 @@ import {
   HttpServerRequest,
   HttpServerResponse,
 } from "effect/http"
-import { getClientId } from "@pf/auth-session"
 import { DelegationCredentialService } from "@pf/delegation"
 import {
   ClientRegistryService,
@@ -133,8 +132,13 @@ const rejectAuthorize = (
   })
 
 /** OAuth transport for an already authorized Delegation. Never accepts a human token. */
-export const makeDelegationClientHandler = Effect.gen(function* () {
-  const frontendClientId = getClientId()
+export const makeDelegationClientHandler = Effect.fnUntraced(function* ({
+  frontendClientId,
+  dashboardClientIds,
+}: {
+  readonly frontendClientId: string
+  readonly dashboardClientIds: ReadonlySet<string>
+}) {
   const credentials = yield* Effect.serviceOption(DelegationCredentialService)
   const context = yield* Effect.context<
     ClientRegistryService | KeyManagementService | StorageService
@@ -220,7 +224,7 @@ export const makeDelegationClientHandler = Effect.gen(function* () {
       return HttpServerResponse.redirect(consent.href, { status: 303 })
     }
     const { client, method } = yield* authenticateClient(new Map())
-    if (client.id !== dashboard.id || method !== "client_jwt")
+    if (!dashboardClientIds.has(client.id) || method !== "client_jwt")
       return json({ error: "invalid_client" }, 401)
     if (
       url.pathname === "/oauth/delegation/client" &&

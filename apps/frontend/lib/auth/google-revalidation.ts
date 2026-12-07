@@ -1,7 +1,12 @@
 import "server-only"
 import { createHmac, timingSafeEqual } from "node:crypto"
 import { Exit, Schema } from "effect"
-import { type Session, getFrontendJwt } from "@pf/auth-session"
+import {
+  type Session,
+  WORKSPACE_GOOGLE_CONFIGURATION,
+  getFrontendJwt,
+  requiresGoogleWorkspace,
+} from "@pf/auth-session"
 import { DEFAULT_REFRESH_TOKEN_MAX_AGE } from "./config"
 
 const Identity = Schema.Struct({
@@ -93,6 +98,14 @@ export function expiredGoogleIdentity(value: string | undefined) {
     now < result.value.deadline + googleRevalidationMaxAge * 1000
     ? result.value
     : undefined
+}
+
+export function dashboardGoogleRevalidationIdentity(value: string | undefined) {
+  const prior = expiredGoogleIdentity(value)
+  return requiresGoogleWorkspace() &&
+    prior?.configuration !== WORKSPACE_GOOGLE_CONFIGURATION
+    ? undefined
+    : prior
 }
 
 export function sealGoogleAttempt(

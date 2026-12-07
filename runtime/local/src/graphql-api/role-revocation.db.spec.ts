@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { eq } from "drizzle-orm"
 import { DateTime, Effect, Layer, Logger, ManagedRuntime, Schema } from "effect"
 import { FetchHttpClient } from "effect/http"
-import { decodeJwt } from "jose"
+import { SignJWT, decodeJwt } from "jose"
 import { createAuthenticationServer, redeemRoleSwitch } from "@pf/auth-api"
 import {
   LocalCedarAuthorizationLive,
@@ -13,7 +13,7 @@ import {
   makePolicyWatcherLayer,
 } from "@pf/auth-local-cedar"
 import { AuthorizationService, CurrentPrincipal } from "@pf/auth-policy"
-import { subjects } from "@pf/auth-session"
+import { type ProviderUserSession, subjects } from "@pf/auth-session"
 import * as schema from "@pf/drizzle-sqlite"
 import {
   AppSchemaBuilderLive,
@@ -31,7 +31,11 @@ import {
   YogaLive,
 } from "@pf/graphql-api"
 import { UserDetails } from "@pf/graphql-db-operations"
-import { createTestApp } from "@pf/openauth"
+import {
+  KeyManagementService,
+  KeyManagementServiceLive,
+  createTestApp,
+} from "@pf/openauth"
 import { createClient } from "@pf/openauth/client"
 import { storeOrganisation } from "@pf/org-to-db"
 import { buildDynamicSchema } from "@pf/org-to-graphql-schema"
@@ -352,6 +356,22 @@ async function fixture(additionalPolicy = "") {
       token,
       `mutation { requestRole(rolePath: ${JSON.stringify(role)}) { success error } }`,
     )
+  // Historical claim shapes no longer issued by the current login flow.
+  const signHistoricalSession = (properties: ProviderUserSession) =>
+    runtime.runPromise(
+      Effect.gen(function* () {
+        const key = yield* (yield* KeyManagementService).signingKey
+        return yield* Effect.promise(() =>
+          new SignJWT({ mode: "access", type: "providerUser", properties })
+            .setProtectedHeader({ alg: key.alg, kid: key.id })
+            .setIssuer(issuer)
+            .setAudience("graphql-api")
+            .setSubject(`providerUser:${properties.userId}`)
+            .setExpirationTime("60s")
+            .sign(key.private),
+        )
+      }).pipe(Effect.provide(KeyManagementServiceLive)),
+    )
   const switchRole = async (
     tokens: Awaited<ReturnType<typeof login>>,
     role: string,
@@ -395,6 +415,7 @@ async function fixture(additionalPolicy = "") {
     login,
     refresh,
     prepare,
+    signHistoricalSession,
     switchRole,
     removeAdmin,
     withdrawPolicy: () =>
@@ -406,6 +427,73 @@ async function fixture(additionalPolicy = "") {
     },
   }
 }
+
+test("Workspace enforcement reduces legacy Google and Passkey sessions to eligible roles", async () => {
+  const f = await fixture(`
+    forbid(principal, action == PF::Action::"useRoleWithoutWorkspaceSignIn",
+      resource == PF::Role::"/Administrator");
+  `)
+  const saved = process.env["GOOGLE_WORKSPACE_ENABLED"]
+  try {
+    const login = await f.login()
+    const decoded = await subjects.providerUser["~standard"].validate(
+      decodeJwt(login.access_token)["properties"],
+    )
+    if (decoded.issues) throw new Error("Expected a Provider User login")
+    const now = Date.now()
+    const legacyGoogle = await f.signHistoricalSession({
+      ...decoded.value,
+      authenticationMethod: undefined,
+      sso: {
+        provider: "google",
+        subject: decoded.value.email,
+        verifiedAt: now,
+        expiresAt: now + 120_000,
+      },
+    })
+    const verify = async (credential: string) => {
+      process.env["GOOGLE_WORKSPACE_ENABLED"] = "false"
+      expect((await f.query(credential, "{ settingsUserCount }")).data).toEqual(
+        { settingsUserCount: 2 },
+      )
+      process.env["GOOGLE_WORKSPACE_ENABLED"] = "true"
+      expect(
+        (await f.query(credential, "{ settingsUserCount }")).errors?.[0]
+          ?.message,
+      ).toContain("has no permission to use feature administerUsers")
+      expect((await f.prepare(credential, "/Administrator")).data).toEqual({
+        requestRole: {
+          success: false,
+          error: "Not authorized to request role: /Administrator",
+        },
+      })
+      expect((await f.prepare(credential, "/Employee")).data).toEqual({
+        requestRole: { success: true, error: null },
+      })
+    }
+    await verify(legacyGoogle)
+    await f.runtime.runPromise(
+      Effect.gen(function* () {
+        const db = yield* TypedSqliteDrizzle
+        yield* db
+          .update(schema.user)
+          .set({ provider: "passkey" })
+          .where(eq(schema.user.id, decoded.value.userId))
+      }),
+    )
+    await verify(
+      await f.signHistoricalSession({
+        ...decoded.value,
+        authenticationMethod: "passkey",
+        sso: undefined,
+      }),
+    )
+  } finally {
+    if (saved === undefined) delete process.env["GOOGLE_WORKSPACE_ENABLED"]
+    else process.env["GOOGLE_WORKSPACE_ENABLED"] = saved
+    await f.close()
+  }
+})
 
 test("a marked raw write refreshes an authorised List and delivery checks live access", async () => {
   const f = await fixture(

@@ -2,8 +2,8 @@ import { Clock, DateTime, Effect, Option } from "effect"
 import {
   AuthenticationDatabase,
   captureRoleAuthority,
-  checkProviderUserAuthority,
   checkWorkloadDeploymentAuthority,
+  resolveProviderUserAuthority,
 } from "@pf/auth-api"
 import { AuthorizationService } from "@pf/auth-policy"
 import { subjects } from "@pf/auth-session"
@@ -38,7 +38,7 @@ const acceptProviderUserJwt = (
       (parsed.value.sso && jwt.exp * 1000 > parsed.value.sso.expiresAt)
     )
       return yield* unavailable()
-    const valid = yield* checkProviderUserAuthority(parsed.value).pipe(
+    const properties = yield* resolveProviderUserAuthority(parsed.value).pipe(
       Effect.provide(
         yield* captureRoleAuthority.pipe(
           Effect.provideService(AuthenticationDatabase, db.value),
@@ -48,8 +48,8 @@ const acceptProviderUserJwt = (
       Effect.provideService(RequestTime, yield* DateTime.now),
       Effect.mapError(unavailable),
     )
-    if (!valid) return yield* unavailable()
-    return { ...jwt, properties: parsed.value }
+    if (!properties) return yield* unavailable()
+    return { ...jwt, properties }
   })
 
 /** Called after JWT signature, issuer, audience and expiry verification. */

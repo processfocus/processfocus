@@ -1,4 +1,5 @@
 import "../global.css"
+import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 import type { ProviderUserSession } from "@pf/auth-session"
 import { DateTimeDisplayProvider } from "@pf/shadcn-components/date-time-display"
@@ -12,6 +13,7 @@ import { ThemeProvider } from "@/components/theme-provider"
 import { toClientSession } from "@/lib/auth/client-session"
 import { googleSso } from "@/lib/auth/google-revalidation"
 import { matchesRealtimeSessionToken } from "@/lib/auth/realtime-session-token"
+import { getValidRedirect } from "@/lib/auth/redirect"
 import { getSessionWithTokenAndExpiry } from "@/lib/auth/session"
 import { RxDbProvider } from "@/lib/collections/rxdb-provider"
 import { getCurrentProviderUser } from "@/lib/current-provider-user"
@@ -41,7 +43,14 @@ export default async function ProtectedLayout({
   const session = await getSessionWithTokenAndExpiry()
 
   if (!session) {
-    redirect("/login")
+    const destination = getValidRedirect(
+      (await headers()).get("x-dashboard-return-to"),
+    )
+    redirect(
+      destination === "/"
+        ? "/login"
+        : `/login?${new URLSearchParams({ redirect: destination })}`,
+    )
   }
   const clientSession = toClientSession(session)
   if (

@@ -7,6 +7,8 @@ const org = process.env["PF_ORG"]
 if (!org?.includes("pf-temp-org-"))
   throw new Error("Disposable organisation required")
 const cloudMcp = process.argv.includes("--cloud-mcp")
+const workspace = process.argv.includes("--workspace")
+const workspaceClientId = "controlled-workspace-client"
 if (cloudMcp) {
   appendFileSync(
     join(org, "cedar/custom.cedar"),
@@ -27,17 +29,52 @@ forbid (
     throw new Error(
       "Demo Passkey configuration changed; cannot ensure SSO-only",
     )
-  writeFileSync(source, original.replace(passkey, ""))
+  let configured = original.replace(passkey, "")
+  if (workspace) {
+    const google =
+      / {6}google: \{\s*clientID: googleClientId,\s*clientSecret: googleClientSecret,\s*scopes: \["openid", "email", "profile"\],\s*\},/
+    const port = process.env["FRONTEND_PORT"]
+    if (!port || !google.test(configured))
+      throw new Error(
+        "Workspace journey needs a Dashboard port and Google configuration",
+      )
+    configured = configured.replace(
+      google,
+      `      google: {
+        configurations: {
+          workspace: {
+            clientID: ${JSON.stringify(workspaceClientId)},
+            clientSecret: "controlled-workspace-secret",
+            scopes: ["openid", "email", "profile"],
+            allowedWorkspaceDomains: ["processfocus.com"],
+            clients: [{
+              clientId: "frontend",
+              redirectUri: ${JSON.stringify(`http://localhost:${port}/api/auth/callback`)},
+            }],
+          },
+        },
+      },`,
+    )
+  }
+  writeFileSync(source, configured)
 }
 const env: NodeJS.ProcessEnv = {
   ...process.env,
   MY_EMAIL: "test@example.com",
   GOOGLE_CLIENT_ID: "controlled-client",
   GOOGLE_CLIENT_SECRET: "controlled-secret",
-  SSO_ONLY_JOURNEY: "1",
-  SSO_PROVIDER_PORT: "0",
+  SSO_ONLY_JOURNEY: workspace ? "0" : "1",
+  SSO_PROVIDER_PORT: workspace
+    ? (process.env["SSO_PROVIDER_PORT"] ?? "4599")
+    : "0",
   SQLITE_DATABASE_PATH: join(org, "db/pf.db"),
   NODE_ENV: "development",
+  ...(workspace
+    ? {
+        GOOGLE_WORKSPACE_ENABLED: "true",
+        GOOGLE_WORKSPACE_CLIENT_ID: workspaceClientId,
+      }
+    : {}),
   ...(cloudMcp
     ? {
         PF_ENV: "dev",

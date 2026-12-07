@@ -1,5 +1,6 @@
 import { connection } from "next/server"
 import { type ComponentProps, Suspense } from "react"
+import { requiresGoogleWorkspace } from "@pf/auth-session"
 import { LoginForm } from "./login-form"
 import { getLoginAuthProviders } from "@/lib/auth/providers"
 import { isSecretLoginEnabled } from "@/lib/auth/secret-login-presentation"
@@ -47,6 +48,15 @@ export default async function LoginPage() {
 
 async function AvailableLoginForm(props: ComponentProps<typeof LoginForm>) {
   await connection()
+  if (requiresGoogleWorkspace())
+    return (
+      <LoginForm
+        hasPasskey={false}
+        oauthProviders={["google"]}
+        passkeyOpenRegistration={false}
+        secretLoginEnabled={false}
+      />
+    )
   const secretLoginEnabled = await isSecretLoginEnabled()
   return <LoginForm {...props} secretLoginEnabled={secretLoginEnabled} />
 }

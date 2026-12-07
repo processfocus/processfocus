@@ -71,6 +71,7 @@ const frontendJwtMatchesExpectedClaims = (
   token: string,
   expectedIssuerUrl: string,
   expectedAudience: string,
+  expectedClientId: string,
 ): boolean => {
   try {
     const [, payload] = token.split(".")
@@ -81,6 +82,7 @@ const frontendJwtMatchesExpectedClaims = (
     ) as {
       iss?: unknown
       aud?: unknown
+      properties?: { clientId?: unknown }
     }
 
     const issuerMatches =
@@ -91,7 +93,11 @@ const frontendJwtMatchesExpectedClaims = (
       claims.aud === expectedAudience ||
       (Array.isArray(claims.aud) && claims.aud.includes(expectedAudience))
 
-    return issuerMatches && audienceMatches
+    return (
+      issuerMatches &&
+      audienceMatches &&
+      claims.properties?.clientId === expectedClientId
+    )
   } catch {
     return false
   }
@@ -913,6 +919,7 @@ export const runImport = (orgPath: string, options: RunImportOptions = {}) =>
       init ||
       (options.ensureFrontendJwt ??
         process.env["PF_IMPORT_SKIP_FRONTEND_JWT"] !== "1")
+    const cloudAppJwts = process.env["PF_IMPORT_CLOUD_APP_JWTS"] === "true"
     const databasePath = options.databasePath ?? resolveDatabasePath(orgPath)
 
     if (!databasePath) {
@@ -980,40 +987,42 @@ export const runImport = (orgPath: string, options: RunImportOptions = {}) =>
           ensureFrontendJwt
             ? Effect.gen(function* () {
                 const issuerUrl = explicitIssuerUrl ?? resolveIssuerUrl(!init)
-                const clientId = getClientId()
-                const audience = getAudience()
-                const existing = yield* readFrontendJwt(clientId)
-                if (
-                  existing &&
-                  frontendJwtMatchesExpectedClaims(
-                    existing,
+                const clientIds = cloudAppJwts
+                  ? ["frontend", "dashboard", "console"]
+                  : [getClientId()]
+                const audience = cloudAppJwts ? "graphql-api" : getAudience()
+                for (const clientId of clientIds) {
+                  const existing = yield* readFrontendJwt(clientId)
+                  if (
+                    existing &&
+                    frontendJwtMatchesExpectedClaims(
+                      existing,
+                      issuerUrl,
+                      audience,
+                      clientId,
+                    )
+                  ) {
+                    yield* log(
+                      `Frontend JWT already exists for ${clientId} (run 'pfcli refresh-frontend-jwt' to regenerate)`,
+                    )
+                    continue
+                  }
+                  const token = yield* createClientJwt({
+                    clientId,
                     issuerUrl,
                     audience,
-                  )
-                ) {
+                  })
+                  yield* storeFrontendJwt(clientId, token)
                   yield* log(
-                    "Frontend JWT already exists, skipping creation (run 'pfcli refresh-frontend-jwt' to regenerate)",
-                  )
-                  return
-                }
-
-                if (existing) {
-                  yield* log(
-                    "Frontend JWT issuer or audience changed, refreshing token",
+                    existing
+                      ? `Frontend JWT issuer, audience or client changed; refreshed token for ${clientId}`
+                      : `Frontend JWT for ${clientId} stored in database`,
                   )
                 }
-
-                const token = yield* createClientJwt({
-                  clientId,
-                  issuerUrl,
-                  audience,
-                })
-                yield* storeFrontendJwt(clientId, token)
-                yield* log("Frontend JWT stored in database")
               }).pipe(
                 Effect.provide(openAuthLayer),
                 Effect.catch((error) =>
-                  init
+                  init || cloudAppJwts
                     ? Effect.fail(error)
                     : Console.warn(
                         `⚠️  Could not create frontend JWT: ${formatUnknownError(error)}`,

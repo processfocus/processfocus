@@ -104,6 +104,14 @@ when {
 // actOnBehalfOf has no default permit; custom deployment policies may grant it
 // to selected users or service accounts.
 
+// This is only a restriction on otherwise authorized roles. Organisations can
+// forbid particular roles here without removing ordinary customer permissions.
+permit (
+    principal,
+    action == PF::Action::"useRoleWithoutWorkspaceSignIn",
+    resource is PF::Role
+);
+
 // Provider users can view executions they started.
 permit (
     principal,

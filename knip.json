@@ -182,6 +182,7 @@
       "entry": [
         "src/main.ts",
         "src/read-deploy-platform-main.ts",
+        "src/dev-passkey-setup-main.ts",
         "src/prepare-deployment-artifact-main.ts",
         "src/bundle-organisation-main.ts",
         "test/fixtures/artifact-roundtrip/src/index.ts"

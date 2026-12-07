@@ -13,8 +13,12 @@ mock.module("@/lib/auth/issuer", () => ({
 }))
 const { acceptVerifiedSession } = await import("../lib/auth/ssr-session")
 const originalFetch = globalThis.fetch
+const originalWorkspace = process.env["GOOGLE_WORKSPACE_ENABLED"]
 afterEach(() => {
   globalThis.fetch = originalFetch
+  if (originalWorkspace === undefined)
+    delete process.env["GOOGLE_WORKSPACE_ENABLED"]
+  else process.env["GOOGLE_WORKSPACE_ENABLED"] = originalWorkspace
 })
 const human: ProviderUserSession = {
   userId: "owner",
@@ -172,5 +176,40 @@ test("human acceptance rechecks protected API authority without caching and reje
   expect(request).toHaveBeenCalledWith(
     "https://graphql.example.test/graphql",
     expect.objectContaining({ cache: "no-store", redirect: "error" }),
+  )
+})
+
+test("Backend Dashboard requires Workspace evidence from an accepted human session", async () => {
+  process.env["GOOGLE_WORKSPACE_ENABLED"] = "true"
+  const now = Date.now()
+  const workspace: ProviderUserSession = {
+    ...human,
+    humanSession: true,
+    sso: {
+      provider: "google",
+      subject: "google-owner",
+      googleConfiguration: "workspace",
+      verifiedAt: now,
+      expiresAt: now + 60_000,
+    },
+  }
+  globalThis.fetch = mock(async () =>
+    Response.json({ data: { __typename: "Query", delegatedSession: session } }),
+  )
+  for (const insufficient of [
+    human,
+    { ...human, humanSession: true, authenticationMethod: "passkey" },
+    session,
+    {
+      ...workspace,
+      sso: { ...workspace.sso!, googleConfiguration: undefined },
+    },
+  ] as const) {
+    expect(
+      await acceptVerifiedSession(insufficient, tokenFor(insufficient)),
+    ).toBeNull()
+  }
+  expect(await acceptVerifiedSession(workspace, tokenFor(workspace))).toEqual(
+    workspace,
   )
 })

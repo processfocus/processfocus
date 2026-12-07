@@ -69,11 +69,11 @@ export const openBrowserWith = (
     }).pipe(Effect.ignore)
   })
 
+export const spawnBrowser = (args: readonly string[]): Promise<number> =>
+  Bun.spawn([...args], {
+    stdout: "ignore",
+    stderr: "ignore",
+  }).exited
+
 export const openBrowser = (url: string) =>
-  openBrowserWith(url, process.platform, (args) => {
-    const proc = Bun.spawn([...args], {
-      stdout: "ignore",
-      stderr: "ignore",
-    })
-    return proc.exited
-  })
+  openBrowserWith(url, process.platform, spawnBrowser)

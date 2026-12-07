@@ -28,7 +28,7 @@ interface RefreshFrontendJwtDependencies {
 export const runRefreshFrontendJwt = (
   orgPath: string,
   dependencies: RefreshFrontendJwtDependencies = {},
-  options: FrontendJwtOptions = {},
+  options: FrontendJwtOptions & { readonly clientId?: string | undefined } = {},
 ) =>
   Effect.gen(function* () {
     const issuerUrl =
@@ -46,7 +46,7 @@ export const runRefreshFrontendJwt = (
 
     const appLayer = makeFrontendJwtStorageLayer(databasePath)
 
-    const clientId = getClientId()
+    const clientId = options.clientId ?? getClientId()
     const audience = getAudience()
 
     yield* createClientJwt({

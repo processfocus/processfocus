@@ -162,6 +162,12 @@ namespace PF {
         context: RequestContext,
     };
 
+    action useRoleWithoutWorkspaceSignIn appliesTo {
+        principal: [ProviderUser, Delegation],
+        resource: Role,
+        context: RequestContext,
+    };
+
     action actOnBehalfOf appliesTo {
         principal: [ProviderUser, Delegation, ServiceAccount],
         resource: ProviderUser,

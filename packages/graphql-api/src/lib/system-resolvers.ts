@@ -23,7 +23,11 @@ import {
 } from "effect"
 import { SqlClient } from "effect/sql"
 import type { GraphQLResolveInfo } from "graphql"
-import { prepareRoleSwitch, providerUserAuthorityVersion } from "@pf/auth-api"
+import {
+  prepareRoleSwitch,
+  providerUserAuthorityVersion,
+  requiresWorkspaceRoleCheck,
+} from "@pf/auth-api"
 import { LocalCedarConfig, PolicyWatcherService } from "@pf/auth-local-cedar"
 import {
   Application,
@@ -35,6 +39,9 @@ import {
   ProviderUserPrincipal,
   RoleRef,
   ServiceAccountPrincipal,
+  type UserPrincipal,
+  canUseRoleWithoutWorkspaceSignIn,
+  rolesWithoutWorkspaceSignIn,
 } from "@pf/auth-policy"
 import {
   CommittedTables,
@@ -336,21 +343,46 @@ const buildProviderUserRoleSwitchPrincipal = (
           ),
         ))
 
-    if (isProviderUserSession(props) && props.delegation) {
-      return new DelegationPrincipal(props.delegation.id, {
-        owner: roleOwner.email,
-        name: props.delegation.name,
-        viewOnly: props.delegation.viewOnly,
-        roles: rolePaths,
-        orgUnitId: orgUnitPath,
-      })
-    }
+    const delegation = isProviderUserSession(props)
+      ? props.delegation
+      : undefined
+    const makePrincipal = (roles: readonly string[]): UserPrincipal =>
+      delegation
+        ? new DelegationPrincipal(delegation.id, {
+            owner: roleOwner.email,
+            name: delegation.name,
+            viewOnly: delegation.viewOnly,
+            roles,
+            orgUnitId: orgUnitPath,
+          })
+        : new ProviderUserPrincipal(roleOwner.email, {
+            roles,
+            orgUnitId: orgUnitPath,
+          })
 
-    return new ProviderUserPrincipal(roleOwner.email, {
-      roles: rolePaths,
-      // Cedar org-unit entity ids are path-based in GraphQL auth.
-      orgUnitId: orgUnitPath,
-    })
+    const principal = makePrincipal(rolePaths)
+    const restrictRoles =
+      isProviderUserSession(props) && (yield* requiresWorkspaceRoleCheck(props))
+    if (!restrictRoles) return { principal, restrictRoles }
+    const auth = yield* AuthorizationService
+    const roles = yield* rolesWithoutWorkspaceSignIn(auth, principal)
+    return { principal: makePrincipal(roles), restrictRoles }
+  })
+
+const canRequestSelectedRole = (
+  auth: AuthorizationService["Service"],
+  principal: UserPrincipal | ServiceAccountPrincipal,
+  rolePath: string,
+  restrictRoles: boolean,
+) =>
+  Effect.gen(function* () {
+    if (
+      restrictRoles &&
+      !(principal instanceof ServiceAccountPrincipal) &&
+      !(yield* canUseRoleWithoutWorkspaceSignIn(auth, principal, rolePath))
+    )
+      return false
+    return yield* auth.canRequestRole(principal, new RoleRef(rolePath))
   })
 
 const providerUserLabel = (providerUser: ProviderUserRow): string => {
@@ -2973,10 +3005,8 @@ export const systemSchema = Effect.gen(function* () {
           const auth = yield* AuthorizationService
           const db = yield* ProviderUserQueries
 
-          const principal = yield* buildProviderUserRoleSwitchPrincipal(
-            parent,
-            context,
-          )
+          const { principal, restrictRoles } =
+            yield* buildProviderUserRoleSwitchPrincipal(parent, context)
 
           const allRoles = yield* db.queryAllRoles()
 
@@ -2991,9 +3021,11 @@ export const systemSchema = Effect.gen(function* () {
               )
             )
               continue
-            const canSwitch = yield* auth.canRequestRole(
+            const canSwitch = yield* canRequestSelectedRole(
+              auth,
               principal,
-              new RoleRef(role.path),
+              role.path,
+              restrictRoles,
             )
             if (canSwitch) permitted.push(role)
           }
@@ -3132,13 +3164,14 @@ export const systemSchema = Effect.gen(function* () {
           // is authorized from account-level assigned roles, not the active
           // role-limited JWT, so switching into a narrow role does not trap the
           // user there.
-          const { principal, providerUser } = m2mProps
+          const { principal, providerUser, restrictRoles } = m2mProps
             ? {
                 principal: new ServiceAccountPrincipal(
                   m2mProps.clientId,
                   m2mProps.roles ?? [],
                 ),
                 providerUser: null,
+                restrictRoles: false,
               }
             : yield* Effect.gen(function* () {
                 const providerUserOption =
@@ -3147,14 +3180,15 @@ export const systemSchema = Effect.gen(function* () {
                   return {
                     principal: null,
                     providerUser: null,
+                    restrictRoles: false,
                   }
                 }
 
                 return {
-                  principal: yield* buildProviderUserRoleSwitchPrincipal(
+                  ...(yield* buildProviderUserRoleSwitchPrincipal(
                     providerUserOption.value,
                     context,
-                  ),
+                  )),
                   providerUser: providerUserOption.value,
                 }
               })
@@ -3167,19 +3201,22 @@ export const systemSchema = Effect.gen(function* () {
             }
           }
 
-          const canRequest = yield* auth
-            .canRequestRole(principal, new RoleRef(args.rolePath))
-            .pipe(
-              Effect.catchTag("AuthorizationError", (e) =>
-                Effect.fail(
-                  new NotAuthorized({
-                    action: "requestRole",
-                    resource: args.rolePath,
-                    message: e.message,
-                  }),
-                ),
+          const canRequest = yield* canRequestSelectedRole(
+            auth,
+            principal,
+            args.rolePath,
+            restrictRoles,
+          ).pipe(
+            Effect.catchTag("AuthorizationError", (e) =>
+              Effect.fail(
+                new NotAuthorized({
+                  action: "requestRole",
+                  resource: args.rolePath,
+                  message: e.message,
+                }),
               ),
-            )
+            ),
+          )
 
           if (!canRequest) {
             yield* Effect.logWarning("Role request denied by Cedar").pipe(

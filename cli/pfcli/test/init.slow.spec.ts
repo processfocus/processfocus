@@ -1,10 +1,12 @@
 import { spawnSync } from "node:child_process"
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
+  writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
@@ -255,6 +257,111 @@ describe("pfcli init slow smoke", () => {
           )
           .get()
         expect(invitation).toEqual({ email: adminEmail })
+      } finally {
+        db.close()
+      }
+    },
+    60_000,
+  )
+
+  it.skipIf(process.platform !== "linux")(
+    "opens one link after mixed-provider consent and preserves it on restart",
+    async () => {
+      const { orgPath, status, output } = scaffoldOrg(
+        ["passkey", "google"],
+        googleCredentials,
+      )
+      expect(status, output).toBe(0)
+
+      const binDir = join(orgPath, "test-bin")
+      const opened = join(orgPath, "opened")
+      const origin = "http://localhost:3102"
+      mkdirSync(binDir)
+      // Record only the origin, never the registration capability.
+      writeFileSync(
+        join(binDir, "xdg-open"),
+        `#!/bin/sh
+case "$1" in
+  "$TEST_DASHBOARD_ORIGIN"/register/passkey\\#token=?*)
+    echo "$TEST_DASHBOARD_ORIGIN" >> "$TEST_BROWSER_OPENED"
+    ;;
+  *) exit 1 ;;
+esac
+`,
+        { mode: 0o700 },
+      )
+
+      const startSetup = async (answer: string, project = orgPath) => {
+        const child = Bun.spawn(
+          [
+            process.execPath,
+            join(
+              orgPath,
+              "node_modules/@processfocus/cli/dist/dev-passkey-setup.mjs",
+            ),
+          ],
+          {
+            cwd: orgPath,
+            env: {
+              ...process.env,
+              NODE_ENV: "development",
+              PF_ORG: project,
+              SQLITE_DATABASE_PATH: join(orgPath, "db/pf.db"),
+              FRONTEND_BASE_URL: origin,
+              TEST_DASHBOARD_ORIGIN: origin,
+              TEST_BROWSER_OPENED: opened,
+              PATH: `${binDir}:${process.env["PATH"]}`,
+            },
+            stdin: new Blob([answer]),
+            stdout: "pipe",
+            stderr: "pipe",
+          },
+        )
+        const [exit, stdout, stderr] = await Promise.all([
+          child.exited,
+          child.stdout.text(),
+          child.stderr.text(),
+        ])
+        expect(exit).toBe(0)
+        expect((stdout + stderr).includes("/register/passkey#")).toBe(false)
+        return stdout
+      }
+
+      const unmarkedProject = join(orgPath, "unmarked")
+      mkdirSync(unmarkedProject)
+      writeFileSync(join(unmarkedProject, "package.json"), "{}")
+      expect(await startSetup("y\n", unmarkedProject)).toBe("")
+      expect(existsSync(opened)).toBe(false)
+
+      const declined = await startSetup("n\n")
+      expect(declined).toContain(
+        `Set up a passkey for ${adminEmail} now? [Y/n]`,
+      )
+      expect(existsSync(opened)).toBe(false)
+
+      const accepted = await Promise.all([startSetup("\n"), startSetup("y\n")])
+      expect(
+        accepted.filter((line) => line.includes("Opening your browser")),
+      ).toHaveLength(1)
+      expect(readFileSync(opened, "utf8")).toBe(`${origin}\n`)
+
+      const restarted = await startSetup("")
+      expect(restarted).toContain("already outstanding")
+      expect(restarted).toContain("--rotate")
+      expect(restarted).not.toContain("Set up a passkey")
+      expect(readFileSync(opened, "utf8")).toBe(`${origin}\n`)
+
+      const db = new Database(join(orgPath, "db/pf.db"), { readonly: true })
+      try {
+        const invitations = db
+          .query(`SELECT invitation_status AS status,
+                         registration_link_generation AS generation,
+                         registration_token_hash IS NOT NULL AS hasLink
+                  FROM pf_invitation WHERE invitation_id = 'admin'`)
+          .all()
+        expect(invitations).toEqual([
+          { status: "pending", generation: 1, hasLink: 1 },
+        ])
       } finally {
         db.close()
       }

@@ -55,7 +55,14 @@ const upstream = nativeServe({
         )
       }
       callback.searchParams.set("state", params.get("state"))
-      if (silent && params.get("login_hint") !== "controlled-google-user") {
+      if (
+        silent &&
+        ![
+          "controlled-google-user",
+          "controlled-google-admin",
+          "controlled-google-other",
+        ].includes(params.get("login_hint"))
+      ) {
         callback.searchParams.set("error", "invalid_request")
       } else if (decision === "interaction") {
         callback.searchParams.set("error", "login_required")
@@ -66,7 +73,14 @@ const upstream = nativeServe({
         codes.set(code, {
           nonce: params.get("nonce"),
           audience: params.get("client_id"),
-          decision,
+          decision:
+            silent && decision === "allow"
+              ? params.get("login_hint") === "controlled-google-admin"
+                ? "admin"
+                : params.get("login_hint") === "controlled-google-other"
+                  ? "other"
+                  : "allow"
+              : decision,
         })
         callback.searchParams.set("code", code)
       }
@@ -112,7 +126,11 @@ globalThis.fetch = Object.assign(
                 ? process.env.SSO_ADMIN_EMAIL
                 : (process.env.SSO_USER_EMAIL ?? "test@example.com"),
           email_verified: true,
-          hd: "example.com",
+          hd:
+            process.env.GOOGLE_WORKSPACE_CLIENT_ID &&
+            grant.audience === process.env.GOOGLE_WORKSPACE_CLIENT_ID
+              ? "processfocus.com"
+              : "example.com",
           nonce:
             grant.decision === "invalid-nonce" ? "wrong-nonce" : grant.nonce,
           iat: now,

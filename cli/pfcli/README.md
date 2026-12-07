@@ -11,14 +11,16 @@ pfcli init ./my-org --email admin@example.com --identity-provider passkey
 ```
 
 This creates an invite-only organisation, installs its dependencies, and imports
-it into a local database. From `my-org`, run `bun run dev` and open the Dashboard
-URL printed in the terminal. In a second terminal, run
-`pfcli invitation registration-link . --email admin@example.com` to register the
-invited administrator's passkey. Passkeys require no OAuth credentials.
+it into a local database. From `my-org`, run `bun run dev`. When the Dashboard
+is ready, interactive startup opens passkey registration for the invited
+administrator. Use `bun run dev --no-open` to skip automatic setup. As a
+fallback, run `pfcli invitation registration-link . --email admin@example.com`
+while the runtime is running. Passkeys require no OAuth credentials.
 
 To use OAuth, choose a provider such as `google` and set its client ID and
 secret before running `init`. Repeat `--identity-provider` to combine passkeys
-and OAuth or to configure multiple OAuth providers.
+and OAuth or to configure multiple OAuth providers. With passkeys and OAuth
+configured, interactive startup asks before opening registration.
 
 Development mode watches organisation edits. For a production preview, run
 `bun run build` then `bun run start`.
@@ -132,6 +134,9 @@ OIDC authentication never falls back to saved credentials or a client secret.
 - `invitation` and `grant role` support operator bootstrap and access management.
   Registration Links, recovery links and frontend JWTs are credentials; keep
   their output private.
+- `get-frontend-jwt` and `refresh-frontend-jwt` accept `--client-id` to select
+  a credential by its OAuth client ID. Without it, they use the configured
+  frontend client as before.
 - `destroy` deletes a hosted environment and its AWS stacks and requires `--yes`.
 
 ## Command help

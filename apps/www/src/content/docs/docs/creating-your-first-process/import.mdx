@@ -1,15 +1,25 @@
 ---
 title: Import and run locally
-description: Build the Dashboard and start the local runtime for your Todo project.
+description: Start the local Dashboard and sign in to your Todo project.
 ---
 
-From `my-org`, in the terminal where you set the Google variables, install the matching public CLI and runtime:
+If `pfcli init` generated a `dev` script, run it from `my-org`:
+
+```bash
+bun run dev
+```
+
+When the Dashboard is ready, interactive development opens your browser to register a passkey if the invitation from `init` is still pending and has no existing link. If you configured both passkeys and OAuth, the terminal asks whether to set up a passkey first. With OAuth alone, open the Dashboard address printed in the terminal and sign in with the invited address. Use `bun run dev --no-open` to skip automatic passkey setup. If the default port is busy, use the address printed by this run.
+
+### Run a production preview
+
+Run `bun run build` followed by `bun run start`. These commands do not open passkey registration. If your project was created with `0.1.0-next.4`, install the matching public CLI and runtime first:
 
 ```bash
 bun add --exact @processfocus/cli@0.1.0-next.4 @processfocus/runtime-local@0.1.0-next.4
 ```
 
-Add this `scripts` property to the generated `package.json`, keeping its existing dependencies:
+In a `0.1.0-next.4` project, add these scripts to `package.json`:
 
 ```json
 "scripts": {
@@ -18,23 +28,20 @@ Add this `scripts` property to the generated `package.json`, keeping its existin
 }
 ```
 
-```bash
-bun run build
-bun run start
-```
-
-The build imports your organisation and compiles its Dashboard. Startup imports again, starts authentication, GraphQL and the background worker, then serves the built Dashboard. When the terminal reports that the runtime is ready, open [the local sign-in page](http://localhost:3000/login). You should see **Sign in with Google** for the **MO** workspace. With a configured OAuth client, use the address you invited; placeholders only take you as far as the sign-in page.
+The build imports your organisation and compiles its Dashboard. Startup imports again, starts authentication, GraphQL and the background worker, then serves the built Dashboard. When the terminal reports that the runtime is ready, open [the local sign-in page](http://localhost:3000/login). With a configured Google OAuth client, use the address you invited; placeholders only take you as far as the sign-in page.
 
 If another runtime uses the default ports (Dashboard `3000`, GraphQL `4000`, authentication `4020`), append the same three options to **both** scripts before building, for example `--dashboard-port 3104 --graphql-port 4104 --auth-port 4124`. Open `http://localhost:3104/login` and use the new authentication port in Google's redirect URI.
 
 Press `Ctrl+C` in the runtime terminal to stop it. Keep `bun.lock` for repeat installs. Exclude `node_modules/`, `db/`, `dist/`, `files/`, `.processfocus/` and any local credentials from version control.
 
-If you chose passkeys, the login page offers passkey sign-in instead of Google. To register your first passkey, run this from `my-org` in a second terminal while the runtime is running, using the email from your invitation:
+### Register a passkey manually
+
+If automatic setup is unavailable or you skipped it, run this from `my-org` in a second terminal while the runtime is running. Use the email from your invitation and the Dashboard address printed in the runtime terminal:
 
 ```bash
-bun run pfcli invitation registration-link . --email admin@example.com
+bun run pfcli invitation registration-link . --email admin@example.com --frontend-url http://localhost:3000
 ```
 
-Open the private, single-use link on the device where you want to register the passkey. A localhost passkey won't sign you in on a hosted domain. After deploying, [register a hosted passkey](/docs/cloud/deploy-your-project/#register-a-hosted-passkey).
+If the CLI reports an outstanding link, use that link or add `--rotate` to replace it. Open the private, single-use link in your browser. A localhost passkey won't sign you in on a hosted domain. After deploying, [register a hosted passkey](/docs/cloud/deploy-your-project/#register-a-hosted-passkey).
 
 To run the same organisation in the cloud, [deploy your project with pfcli](/docs/cloud/deploy-your-project/#deploy-from-your-terminal-with-pfcli).

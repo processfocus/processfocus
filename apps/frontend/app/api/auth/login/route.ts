@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
+import { requiresGoogleWorkspace } from "@pf/auth-session"
 import { getAuthClient } from "@/lib/auth/client"
 import { getValidRedirect } from "@/lib/auth/redirect"
 import { getCookieNamesFromHost } from "@/lib/auth/session"
@@ -13,7 +14,7 @@ export const POST = async (request: NextRequest) => {
     provider?: string
     redirect?: string
   }
-  const provider = body.provider
+  const provider = requiresGoogleWorkspace() ? "google" : body.provider
   const redirect = getValidRedirect(body.redirect)
 
   // Include redirect in callback URI so it comes back after OAuth

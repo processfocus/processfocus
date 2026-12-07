@@ -68,7 +68,7 @@ export const makeDelegationCredentialChecker =
     readonly acceptOwner: (
       facts: DelegationOwnerFacts,
       now: DateTime.Utc,
-    ) => Effect.Effect<void, InvalidDelegationSession>
+    ) => Effect.Effect<readonly string[], InvalidDelegationSession>
   }): Context.Service.Shape<typeof DelegationCredentialService>["check"] =>
   (
     session: ProviderUserSession,
@@ -105,7 +105,7 @@ export const makeDelegationCredentialChecker =
           : assignedRoles.filter((role) =>
               session.delegationRoleSelection?.includes(role),
             )
-      yield* acceptOwner(
+      const authorizedRoles = yield* acceptOwner(
         {
           id: generation.id,
           viewOnly: generation.viewOnly,
@@ -170,7 +170,7 @@ export const makeDelegationCredentialChecker =
         email: owner.value.email,
         orgUnitId: owner.value.orgUnitId,
         orgUnitPath: owner.value.orgUnitPath,
-        roles,
+        roles: authorizedRoles,
         ...(session.delegationRoleSelection === undefined
           ? {}
           : { delegationRoleSelection: roles }),
@@ -250,7 +250,7 @@ export const DelegationCredentialServiceLive = Layer.effect(
         db,
         authDb,
         // Issuance validates credentials only; protected boundaries supply Cedar admission.
-        acceptOwner: () => Effect.void,
+        acceptOwner: ({ roles }) => Effect.succeed(roles),
       }),
     )
   }),
