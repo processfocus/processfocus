@@ -1,10 +1,6 @@
-import { Console, Data, Effect, Layer } from "effect"
+import { Console, Data, Effect } from "effect"
 import { issuePasskeyRecoveryLink } from "@pf/auth-api"
-import {
-  DATABASE_PATH_NOT_CONFIGURED,
-  makeDatabaseConfigLayer,
-  resolveDatabasePath,
-} from "@pf/db-info"
+import { DATABASE_PATH_NOT_CONFIGURED, resolveDatabasePath } from "@pf/db-info"
 import { readFrontendPort } from "@pf/frontend-endpoints/port-files"
 import { SettingsQueries } from "@pf/graphql-db-operations"
 import {
@@ -13,15 +9,11 @@ import {
   IMMUTABLE_INVITATION_MESSAGE,
   issueRegistrationLinkForEmail,
 } from "@pf/identity-management"
-import { DEVELOPMENT_INVITATION_REGISTRATION_SECRET } from "@pf/identity-management/credentials"
-import { TypedSqliteDrizzleLayer } from "@pf/service-drizzle-sqlite"
-import {
-  SqliteAuthenticationDatabaseLive,
-  SqliteOpenAuthStorageServiceLive,
-  SqliteSettingsQueriesLive,
-} from "@pf/sqlite-operations"
 import { graphqlRequestWithCredentials } from "../utils/graphql-client"
-import { makePfcliSqlClientLayer } from "../utils/local-database-layer"
+import {
+  localRegistrationLinkInput,
+  makeLocalRegistrationLinkLayer,
+} from "../utils/local-registration-link"
 import { validateUrlOption } from "../utils/operator-inputs"
 import { ensureKnownEnvironmentName } from "../utils/remote-name-validation"
 
@@ -126,11 +118,6 @@ const operatorRegistrationLinkError = (
     ? ACTIVE_REGISTRATION_LINK_REQUIRES_ROTATE_MESSAGE
     : error
 
-export const resolveLocalRegistrationLinkOrganisationScope = (
-  orgPath?: string,
-): string =>
-  process.env["PF_SCOPE"] ?? process.env["PF_ORG"] ?? orgPath ?? "local"
-
 export const resolveLocalRegistrationLinkFrontendOrigin = (): string => {
   const configured =
     process.env["FRONTEND_BASE_URL"] ??
@@ -141,18 +128,6 @@ export const resolveLocalRegistrationLinkFrontendOrigin = (): string => {
     /\/$/,
     "",
   )
-}
-
-const resolveLocalRegistrationLinkEncryptionSecret = (): string | undefined => {
-  const configured = process.env["INVITATION_REGISTRATION_ENCRYPTION_KEY"]
-  if (configured) return configured
-
-  const nodeEnv = process.env["NODE_ENV"]
-  return nodeEnv === undefined ||
-    nodeEnv === "development" ||
-    nodeEnv === "test"
-    ? DEVELOPMENT_INVITATION_REGISTRATION_SECRET
-    : undefined
 }
 
 const generateRegistrationLinkLocal = (options: {
@@ -175,28 +150,10 @@ const generateRegistrationLinkLocal = (options: {
       })
     }
 
-    const dbLayer = makePfcliSqlClientLayer(databasePath)
-    const appLayer = Layer.mergeAll(
-      SqliteSettingsQueriesLive,
-      SqliteAuthenticationDatabaseLive,
-      SqliteOpenAuthStorageServiceLive,
-    ).pipe(
-      Layer.provideMerge(TypedSqliteDrizzleLayer),
-      Layer.provideMerge(dbLayer),
-      Layer.provide(makeDatabaseConfigLayer(databasePath)),
-    )
-
-    const secret = resolveLocalRegistrationLinkEncryptionSecret()
     const result = yield* Effect.flatMap(SettingsQueries, (queries) =>
       issueRegistrationLinkForEmail(queries, {
         email: options.email,
-        rotate: options.rotate,
-        actor: "SYSTEM",
-        organisationScope: resolveLocalRegistrationLinkOrganisationScope(
-          options.orgPath,
-        ),
-        frontendOrigin,
-        ...(secret === undefined ? {} : { secret }),
+        ...localRegistrationLinkInput({ ...options, frontendOrigin }),
       }),
     ).pipe(
       Effect.flatMap((result) =>
@@ -210,7 +167,7 @@ const generateRegistrationLinkLocal = (options: {
             })
           : Effect.succeed(result),
       ),
-      Effect.provide(appLayer),
+      Effect.provide(makeLocalRegistrationLinkLayer(databasePath)),
       Effect.mapError(
         (cause) => new InvitationRegistrationLinkDatabaseError(cause),
       ),

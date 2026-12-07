@@ -25,6 +25,7 @@ export interface LocalRuntimeOptions {
   readonly dashboard?: boolean
   readonly build?: boolean
   readonly dev?: boolean
+  readonly noOpen?: boolean
 }
 
 const CliPackageJson = Schema.Struct({
@@ -401,7 +402,25 @@ export const startLocalRuntime = async (
         ? "Process Focus local runtime services are ready"
         : `Process Focus local runtime is ready at ${dashboardUrl}`,
     )
-    return await Promise.race(children.map((child) => child.exited))
+    const runtimeExit = Promise.race(children.map((child) => child.exited))
+    if (
+      dev &&
+      !stopping &&
+      !options.noOpen &&
+      !process.env["CI"] &&
+      process.stdin.isTTY &&
+      process.stdout.isTTY
+    ) {
+      try {
+        const setup = spawn({
+          command: resolve(dirname(cli), "dev-passkey-setup.mjs"),
+        })
+        await Promise.race([runtimeExit, setup.exited])
+      } catch {
+        console.error("Could not start automatic passkey setup.")
+      }
+    }
+    return await runtimeExit
   } finally {
     stop()
     const killTimer = setTimeout(() => {
@@ -425,6 +444,7 @@ if (import.meta.main) {
         "graphql-port": { type: "string" },
         "dashboard-port": { type: "string" },
         "no-dashboard": { type: "boolean" },
+        "no-open": { type: "boolean" },
         build: { type: "boolean" },
         dev: { type: "boolean" },
       },
@@ -460,6 +480,7 @@ if (import.meta.main) {
       ...(dashboardPort === undefined ? {} : { dashboardPort }),
       build: parsed.values.build === true,
       dev: parsed.values.dev === true,
+      noOpen: parsed.values["no-open"] === true,
       dashboard: parsed.values["no-dashboard"] !== true,
     })
   } catch (error) {

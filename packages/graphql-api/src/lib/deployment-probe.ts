@@ -53,7 +53,11 @@ export const resolveDeploymentProbe = (
     if (
       !principal ||
       !("clientId" in principal) ||
-      principal.clientId !== "frontend"
+      (principal.clientId !== "frontend" &&
+        !(
+          principal.clientId === "dashboard" &&
+          principal.userId === "frontend:dashboard"
+        ))
     ) {
       return yield* new DeploymentProbeError({
         message: "Frontend service credential required",

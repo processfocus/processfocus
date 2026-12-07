@@ -1,5 +1,10 @@
 import "server-only"
-import { type Session, subjects } from "@pf/auth-session"
+import {
+  type Session,
+  hasVerifiedGoogleWorkspace,
+  requiresGoogleWorkspace,
+  subjects,
+} from "@pf/auth-session"
 import { decodeJwtPayload } from "./jwt"
 import { getGraphqlEndpoint } from "@/lib/graphql/endpoint"
 
@@ -8,6 +13,12 @@ export async function acceptVerifiedSession(
   session: Session,
   accessToken: string,
 ): Promise<Session | null> {
+  if (
+    requiresGoogleWorkspace() &&
+    !hasVerifiedGoogleWorkspace(session, Date.now())
+  )
+    return null
+
   const claims = decodeJwtPayload(accessToken)
   const properties = claims?.properties
   const tokenHasWorkload =

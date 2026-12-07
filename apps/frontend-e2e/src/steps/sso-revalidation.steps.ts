@@ -16,6 +16,8 @@ function expectSilentAuthorization(request: Request): void {
   expect(request.isNavigationRequest()).toBe(true)
   expect(params.get("prompt")).toBe("none")
   expect(params.get("login_hint")).toBe("controlled-google-user")
+  const workspaceClient = process.env["GOOGLE_WORKSPACE_CLIENT_ID"]
+  if (workspaceClient) expect(params.get("client_id")).toBe(workspaceClient)
 }
 
 Given("I sign in through the controlled Google provider", async ({ page }) => {
@@ -124,6 +126,11 @@ Then(
     const [interactive] = upstream
     if (!interactive) throw new Error("Expected an interactive Google request")
     expect(new URL(interactive.url()).searchParams.get("prompt")).toBeNull()
+    const workspaceClient = process.env["GOOGLE_WORKSPACE_CLIENT_ID"]
+    if (workspaceClient)
+      expect(new URL(interactive.url()).searchParams.get("client_id")).toBe(
+        workspaceClient,
+      )
     await page.getByRole("button", { name: "Continue as test user" }).click()
     await expect(page).toHaveURL(isDeepLink)
   },

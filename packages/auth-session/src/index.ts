@@ -1,3 +1,4 @@
+export * from "./lib/google-workspace"
 export {
   DEFAULT_AUTH_PORT,
   getAudience,

@@ -28,6 +28,7 @@ const INDEX_TS = `export * from "./org"
 
 const EFFECT_VERSION = "4.1.4"
 const DRIZZLE_KIT_VERSION = "^1.0.0-rc.4-ca0f029"
+const scaffoldAdminInvitationId = "admin"
 const JsonObject = Schema.Record(Schema.String, Schema.Unknown)
 
 const toLiteral = (value: string) => JSON.stringify(value)
@@ -140,6 +141,7 @@ const makePackageJson = (packageName: string) =>
       version: "0.0.1",
       private: true,
       type: "module",
+      processfocus: { scaffoldAdminInvitationId },
       scripts: {
         dev: "pf-runtime-local --dev --org .",
         build: "pf-runtime-local --build --org .",
@@ -330,7 +332,7 @@ new PoliciesConfig(org, "policies", {
  * When this person accepts the invitation, Process Focus assigns them the
  * Employee and Administrator roles.
  */
-new Invitation(org, "admin", {
+new Invitation(org, ${toLiteral(scaffoldAdminInvitationId)}, {
   email: ${toLiteral(adminEmail)},
   roles: [employee, administrator],
 })

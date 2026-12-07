@@ -5,7 +5,7 @@ import {
   HttpServerResponse,
 } from "effect/http"
 import { jwtVerify } from "jose"
-import { getClientId, subjects } from "@pf/auth-session"
+import { subjects } from "@pf/auth-session"
 import { DelegationCredentialService, DelegationDatabase } from "@pf/delegation"
 import {
   type ClientRegistryService,
@@ -36,12 +36,13 @@ const json = (body: unknown, status = 200) =>
     },
   })
 
-export const makeDelegationExchangeHandler: Effect.Effect<
+export const makeDelegationExchangeHandler: (
+  dashboardClientIds: ReadonlySet<string>,
+) => Effect.Effect<
   Issuer,
   never,
   ClientRegistryService | KeyManagementService | StorageService
-> = Effect.gen(function* () {
-  const frontendClientId = getClientId()
+> = Effect.fnUntraced(function* (dashboardClientIds) {
   const service = yield* Effect.serviceOption(DelegationCredentialService)
   const database = yield* Effect.serviceOption(DelegationDatabase)
   const keys = yield* KeyManagementService
@@ -65,7 +66,7 @@ export const makeDelegationExchangeHandler: Effect.Effect<
       )
         return json({ error: "invalid_request" }, 400)
       const { client, method } = yield* authenticateClient(new Map())
-      if (client.id !== frontendClientId || method !== "client_jwt")
+      if (!dashboardClientIds.has(client.id) || method !== "client_jwt")
         return json({ error: "invalid_client" }, 401)
       const secretLoginEnabled =
         Option.isSome(database) &&
@@ -100,7 +101,7 @@ export const makeDelegationExchangeHandler: Effect.Effect<
     if (!sessionRequest && ++attempts > 30)
       return json({ error: "rate_limited" }, 429)
     const { client, method } = yield* authenticateClient(new Map())
-    if (client.id !== frontendClientId || method !== "client_jwt")
+    if (!dashboardClientIds.has(client.id) || method !== "client_jwt")
       return json({ error: "invalid_client" }, 401)
     // Credential introspection only. Application admission belongs to GraphQL.
     if (sessionRequest) {

@@ -14,11 +14,9 @@ import {
   SqliteOpenAuthStorageServiceLive,
   SqliteSettingsQueriesLive,
 } from "@pf/sqlite-operations"
-import {
-  resolveLocalRegistrationLinkFrontendOrigin,
-  resolveLocalRegistrationLinkOrganisationScope,
-} from "../src/commands/invitation-registration-link"
+import { resolveLocalRegistrationLinkFrontendOrigin } from "../src/commands/invitation-registration-link"
 import { makePfcliSqlClientLayer } from "../src/utils/local-database-layer"
+import { resolveLocalRegistrationLinkOrganisationScope } from "../src/utils/local-registration-link"
 import {
   captureStdout,
   copySharedImportedDemoDatabase,

@@ -7,7 +7,9 @@ GraphQL API, background jobs, and an organisation import watcher.
 
 For a project created with `pfcli init`, run `bun run dev` from the project
 directory. This starts Next.js in development mode and watches organisation
-edits. Open the Dashboard URL printed in the terminal. By default, Next.js
+edits. Interactive startup opens passkey registration for an eligible scaffold
+administrator, asking first if OAuth is also configured. To skip automatic
+registration, use `bun run dev --no-open`. By default, Next.js
 starts at port 3000 and tries the next available port if it is busy.
 `--dashboard-port`, `FRONTEND_PORT`, and `PORT` select a specific port in that
 order of precedence. For example, `bun run dev --dashboard-port 3100` requires

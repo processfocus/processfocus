@@ -1,5 +1,10 @@
 import { Context, Effect, Layer } from "effect"
-import { AuthorizationService, DelegationPrincipal } from "@pf/auth-policy"
+import {
+  AuthorizationService,
+  DelegationPrincipal,
+  rolesWithoutWorkspaceSignIn,
+} from "@pf/auth-policy"
+import { requiresGoogleWorkspace } from "@pf/auth-session"
 import { RequestTime } from "@pf/request-time"
 import {
   type DelegationCredentialService,
@@ -35,20 +40,24 @@ export const makeDelegationSessionChecker = ({
     authDb,
     acceptOwner: (facts, now) =>
       Effect.gen(function* () {
-        if (
-          !(yield* auth
-            .canLogin(new DelegationPrincipal(facts.id, facts), {
-              uid: { type: "PF::Application", id: "frontend" },
-            })
-            .pipe(
-              Effect.provideService(RequestTime, now),
-              Effect.mapError(
-                () => new InvalidDelegationSession({ unavailable: true }),
-              ),
-            ))
+        const roles = requiresGoogleWorkspace()
+          ? yield* rolesWithoutWorkspaceSignIn(
+              auth,
+              new DelegationPrincipal(facts.id, facts),
+            )
+          : facts.roles
+        const allowed = yield* auth.canLogin(
+          new DelegationPrincipal(facts.id, { ...facts, roles }),
+          { uid: { type: "PF::Application", id: "frontend" } },
         )
-          return yield* new InvalidDelegationSession()
-      }),
+        if (!allowed) return yield* new InvalidDelegationSession()
+        return roles
+      }).pipe(
+        Effect.provideService(RequestTime, now),
+        Effect.catchTag("AuthorizationError", () =>
+          Effect.fail(new InvalidDelegationSession({ unavailable: true })),
+        ),
+      ),
   })
 
 export const DelegationSessionServiceIsolated = Layer.effect(

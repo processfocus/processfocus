@@ -42,6 +42,7 @@ import {
   copySharedImportedDemoDatabase,
   loadPfcliCommand,
   readStoredFrontendJwt,
+  runPfcliInProcess,
   runWithNodeContext,
   runWithNodeContextExit,
   useSerializedTestState,
@@ -198,6 +199,51 @@ describe("pfcli frontend JWT integration", () => {
     expect(tokenAfter).not.toBe(initialToken)
     expect(decodeIssuedAt(tokenAfter)).toBe(initialIssuedAt + 1)
   })
+
+  it("imports and retrieves separate Cloud app credentials without replacing the legacy JWT", async () => {
+    const root = mkdtempSync(join(tmpdir(), "pfcli-cloud-app-jwts-"))
+    const databasePath = join(root, "db", "pf.db")
+    try {
+      await copySharedBuiltDemoArtifact(root)
+      await copySharedImportedDemoDatabase(databasePath)
+      await withEnv(
+        {
+          ...baseEnv,
+          SQLITE_DATABASE_PATH: databasePath,
+          OAUTH_CLIENT_ID: "wrong-environment-client",
+          OAUTH_AUDIENCE: "wrong-environment-audience",
+          PF_IMPORT_CLOUD_APP_JWTS: "true",
+        },
+        async () => {
+          const imported = await runPfcliInProcess(["import", root])
+          expect(imported.status).toBe(0)
+          const stored = new Map<string, string>()
+          for (const id of ["frontend", "dashboard", "console"]) {
+            const result = await runPfcliInProcess([
+              "get-frontend-jwt",
+              "--client-id",
+              id,
+              root,
+            ])
+            expect(result.status).toBe(0)
+            const [, payload] = result.output.split(".")
+            expect(
+              JSON.parse(Buffer.from(payload!, "base64url").toString()),
+            ).toMatchObject({
+              iss: "http://localhost:4020",
+              aud: "graphql-api",
+              properties: { clientId: id },
+            })
+            stored.set(id, result.output)
+          }
+          expect(stored.get("frontend") === initialToken).toBe(true)
+          expect(new Set(stored.values()).size).toBe(3)
+        },
+      )
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 60_000)
 
   for (const configuration of ["env", "jwt", "production"] as const) {
     it(`round-trips pfcli ${configuration} identity/audience through registration, delegation and CLI refresh`, async () => {

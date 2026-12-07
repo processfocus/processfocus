@@ -6,7 +6,11 @@ import {
   AuthorizationService,
   ProviderUserPrincipal,
 } from "@pf/auth-policy"
-import { subjects } from "@pf/auth-session"
+import {
+  hasVerifiedGoogleWorkspace,
+  requiresGoogleWorkspace,
+  subjects,
+} from "@pf/auth-session"
 import { OAuthMetadataFetchError } from "@pf/openauth/error"
 import {
   getDummyBypassUserForAuthCallback,
@@ -56,11 +60,11 @@ export const GET = async (request: NextRequest) => {
   const returnToLogin = (loginError?: string) => {
     const loginUrl = new URL("/login", request.url)
     if (loginError) loginUrl.searchParams.set("error", loginError)
-    if (googleAttempt) {
-      loginUrl.searchParams.set(
-        "redirect",
-        getValidRedirect(googleAttempt.destination),
-      )
+    const destination =
+      googleAttempt?.destination ??
+      (requiresGoogleWorkspace() ? searchParams.get("redirect") : null)
+    if (destination) {
+      loginUrl.searchParams.set("redirect", getValidRedirect(destination))
     }
     const response = NextResponse.redirect(loginUrl)
     if (googleAttempt) {
@@ -84,6 +88,7 @@ export const GET = async (request: NextRequest) => {
       code,
     })
     const loginError = getLoginErrorForAuthCallback(error)
+    if (requiresGoogleWorkspace()) return returnToLogin(loginError)
     const loginUrl = new URL("/login", request.url)
     loginUrl.searchParams.set("error", loginError)
     const dummyBypassUser = getDummyBypassUserForAuthCallback(
@@ -150,6 +155,11 @@ export const GET = async (request: NextRequest) => {
 
     const session = verified.subject.properties
     if ("delegation" in session) return returnToLogin("not_authorized")
+    if (
+      requiresGoogleWorkspace() &&
+      !hasVerifiedGoogleWorkspace(session, Date.now())
+    )
+      return returnToLogin("not_authorized")
     // Independently bind the issued session to the signed Dashboard context.
     // Authorization request parameters alone are not identity evidence.
     if (googleAttempt) {

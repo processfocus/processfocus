@@ -9,7 +9,7 @@ import {
 import { getAuthClient } from "@/lib/auth/client"
 import { DEFAULT_REFRESH_TOKEN_MAX_AGE, isPublicPath } from "@/lib/auth/config"
 import {
-  expiredGoogleIdentity,
+  dashboardGoogleRevalidationIdentity,
   isDocumentNavigation,
 } from "@/lib/auth/google-revalidation"
 import { getValidRedirect } from "@/lib/auth/redirect"
@@ -20,8 +20,12 @@ import {
 } from "@/lib/auth/session"
 import { acceptVerifiedSession } from "@/lib/auth/ssr-session"
 
-/** Paths that should not preserve redirect after login */
-const noRedirectPaths = ["/", "/login", "/logout"]
+function dashboardReturnTo(request: NextRequest): string {
+  const destination = new URL(request.url)
+  if (destination.searchParams.has("_rsc"))
+    destination.searchParams.delete("_rsc")
+  return getValidRedirect(destination.pathname + destination.search)
+}
 
 /**
  * Create a login redirect response.
@@ -30,19 +34,9 @@ const noRedirectPaths = ["/", "/login", "/logout"]
  * Includes the original path as `redirect` param so user returns after login.
  */
 function createLoginRedirect(request: NextRequest): NextResponse {
-  const { pathname, search } = request.nextUrl
   const loginUrl = new URL("/login", request.url)
-
-  // Strip all query params to ensure clean redirect
-  loginUrl.search = ""
-
-  // Add redirect param unless it's a path we shouldn't redirect back to
-  // Check pathname only (query params on /login don't affect this check)
-  // Include query string in redirect to preserve filters, etc. (e.g. /to-dos?filter=urgent)
-  if (!noRedirectPaths.includes(pathname)) {
-    const redirectPath = search ? `${pathname}${search}` : pathname
-    loginUrl.searchParams.set("redirect", redirectPath)
-  }
+  const destination = dashboardReturnTo(request)
+  if (destination !== "/") loginUrl.searchParams.set("redirect", destination)
 
   if (request.method === "POST" && request.headers.has("next-action")) {
     // Next's action client consumes this header. A Location redirect is followed
@@ -68,6 +62,7 @@ export const proxy = async (request: NextRequest) => {
   // With the header the layout can redirect to /login instead.
   const requestHeaders = new Headers(request.headers)
   requestHeaders.set("x-pathname", pathname)
+  requestHeaders.set("x-dashboard-return-to", dashboardReturnTo(request))
 
   // This protected handler owns verification and live validity checks so stale
   // sessions can finish the CLI callback rather than strand it at /login.
@@ -185,13 +180,12 @@ export const proxy = async (request: NextRequest) => {
   if (
     isDocumentNavigation(request) &&
     !pathname.startsWith("/api/") &&
-    expiredGoogleIdentity(request.cookies.get(googleRevalidation)?.value)
+    dashboardGoogleRevalidationIdentity(
+      request.cookies.get(googleRevalidation)?.value,
+    )
   ) {
     const target = new URL("/api/auth/revalidate-google", request.url)
-    target.searchParams.set(
-      "redirect",
-      getValidRedirect(pathname + request.nextUrl.search),
-    )
+    target.searchParams.set("redirect", dashboardReturnTo(request))
     return NextResponse.redirect(target, {
       headers: { "cache-control": "no-store" },
     })

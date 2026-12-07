@@ -9,8 +9,11 @@ import {
 import {
   checkProviderUserAssignments,
   createAuthenticationServer,
+  createClientJwt,
   prepareRoleSwitch,
   providerUserAuthorityVersion,
+  readFrontendJwt,
+  storeFrontendJwt,
 } from "@pf/auth-api"
 import { AuthenticationConfig } from "@pf/auth-config"
 import { ActivePolicyRevision } from "@pf/auth-policy"
@@ -44,8 +47,9 @@ const workspace = {
 }
 const consoleClient = { id: "frontend", redirectUri: REDIRECT_URI }
 const dashboardClient = { id: "dashboard", redirectUri: DASHBOARD_REDIRECT_URI }
-// The deployed Backend also registers both callbacks under the same client ID.
+const splitConsoleClient = { ...consoleClient, id: "console" }
 const sharedDashboardClient = { ...dashboardClient, id: consoleClient.id }
+const issuer = "https://auth.example.com"
 
 const cookieValue = (setCookie: string | null): string => {
   if (!setCookie) throw new Error("Expected Set-Cookie header")
@@ -62,10 +66,12 @@ const runGoogleLogin = (
     readonly invalidState?: boolean
     readonly allowedWorkspaceDomains?: string[]
     readonly named?: boolean
+    readonly splitClients?: boolean
     readonly application?: typeof consoleClient
   } = {},
 ) =>
   Effect.gen(function* () {
+    const splitClients = options.splitClients ?? options.named
     const db = yield* TypedSqliteDrizzle
     const org = new Organisation({ name: "Google Sign-In Test" })
     new AuthenticationConfig(org, "auth", {
@@ -76,13 +82,13 @@ const runGoogleLogin = (
               configurations: {
                 external: {
                   ...external,
-                  clients: [
-                    { clientId: consoleClient.id, redirectUri: REDIRECT_URI },
-                  ],
+                  clients: [consoleClient, splitConsoleClient].map(
+                    ({ id, redirectUri }) => ({ clientId: id, redirectUri }),
+                  ),
                 },
                 workspace: {
                   ...workspace,
-                  clients: [dashboardClient, sharedDashboardClient].map(
+                  clients: [sharedDashboardClient, dashboardClient].map(
                     ({ id, redirectUri }) => ({ clientId: id, redirectUri }),
                   ),
                 },
@@ -127,17 +133,51 @@ const runGoogleLogin = (
     }
 
     const { app: issuerApp, runtime } = yield* createAuthenticationServer({
-      clients: options.named
+      clients: splitClients
         ? [
             {
               id: consoleClient.id,
               redirectUris: [REDIRECT_URI, DASHBOARD_REDIRECT_URI],
             },
             { id: dashboardClient.id, redirectUris: [DASHBOARD_REDIRECT_URI] },
-          ]
+            { id: splitConsoleClient.id, redirectUris: [REDIRECT_URI] },
+          ].map((client) => ({
+            ...client,
+            tokenEndpointAuthMethod: "client_jwt" as const,
+            audience: "graphql-api",
+          }))
         : [{ id: consoleClient.id, redirectUris: [REDIRECT_URI] }],
+      ...(splitClients && {
+        cloudAppClients: {
+          dashboard: dashboardClient.id,
+          console: splitConsoleClient.id,
+        },
+      }),
     })
     const auth = createTestApp(issuerApp, { runtime })
+    if (splitClients) {
+      for (const { id } of [
+        consoleClient,
+        dashboardClient,
+        splitConsoleClient,
+      ]) {
+        const token = yield* createClientJwt({
+          clientId: id,
+          issuerUrl: issuer,
+          audience: "graphql-api",
+        })
+        yield* storeFrontendJwt(id, token)
+      }
+    }
+    const clientFor = (id: string) =>
+      Effect.gen(function* () {
+        const jwt = splitClients ? yield* readFrontendJwt(id) : undefined
+        return createClient({
+          issuer,
+          ...(jwt ? { jwt } : { clientID: id }),
+          fetch: (input, init) => Promise.resolve(auth.request(input, init)),
+        })
+      })
     const startLogin = Effect.fnUntraced(function* ({
       application,
       provider = "google",
@@ -151,11 +191,7 @@ const runGoogleLogin = (
       googleRevalidationConfiguration?: string
       redirectUri?: string
     }) {
-      const client = createClient({
-        issuer: "https://auth.example.com",
-        clientID: application.id,
-        fetch: (input, init) => Promise.resolve(auth.request(input, init)),
-      })
+      const client = yield* clientFor(application.id)
       const { challenge, url } = yield* Effect.promise(() =>
         client.authorize(redirectUri, "code", {
           pkce: true,
@@ -185,7 +221,8 @@ const runGoogleLogin = (
         reauthorizedFor?: typeof consoleClient
       } = {},
     ) {
-      const isWorkspace = application.redirectUri === DASHBOARD_REDIRECT_URI
+      const isWorkspace =
+        options.named && application.redirectUri === DASHBOARD_REDIRECT_URI
       const google = isWorkspace ? workspace : external
       const configuration = isWorkspace ? "workspace" : "external"
       const { authorizationResponse, challenge, client } = yield* startLogin({
@@ -323,7 +360,7 @@ const runGoogleLogin = (
       }
       return { callbackResponse, challenge, client, db, tokenRequests }
     })
-    return { ...(yield* login()), login, startLogin }
+    return { ...(yield* login()), clientFor, login, startLogin }
   })
 
 describe("auth-server Google verified human identity", () => {
@@ -336,7 +373,7 @@ describe("auth-server Google verified human identity", () => {
           email_verified: true,
           hd: "processfocus.com",
         }
-        const { db, login } = yield* runGoogleLogin(claims, {
+        const { clientFor, db, login } = yield* runGoogleLogin(claims, {
           named: true,
           existingUser: true,
         })
@@ -357,6 +394,7 @@ describe("auth-server Google verified human identity", () => {
         for (const [application, configuration] of [
           [dashboardClient, "workspace"],
           [sharedDashboardClient, "workspace"],
+          [splitConsoleClient, "external"],
           [consoleClient, "external"],
         ] as const) {
           if (configuration === "external") claims.hd = ""
@@ -370,10 +408,36 @@ describe("auth-server Google verified human identity", () => {
           const code = target.searchParams.get("code")
           expect(target.origin + target.pathname).toBe(application.redirectUri)
           expect(code).not.toBeNull()
+          if (application.id !== "frontend") {
+            const otherClient = yield* clientFor(
+              application.id === dashboardClient.id
+                ? splitConsoleClient.id
+                : dashboardClient.id,
+            )
+            const wrongExchange = yield* Effect.promise(() =>
+              otherClient.exchange(
+                code!,
+                application.redirectUri,
+                challenge.verifier,
+              ),
+            )
+            if (!wrongExchange.err)
+              throw new Error("Wrong app redeemed the authorization code")
+            expect(wrongExchange.err.message).toContain(
+              "Client is not authorized",
+            )
+          }
           const exchanged = yield* Effect.promise(() =>
             client.exchange(code!, application.redirectUri, challenge.verifier),
           )
           if (exchanged.err) throw exchanged.err
+          expect(decodeJwt(exchanged.tokens.access).aud).toBe("graphql-api")
+          if (application.id !== "frontend") {
+            const cli = yield* Effect.promise(() =>
+              client.refresh(exchanged.tokens.refresh, { scope: "cli" }),
+            )
+            expect(cli.err).toBe(false)
+          }
           const verified = yield* Effect.promise(() =>
             client.verify(subjects, exchanged.tokens.access),
           )
@@ -403,6 +467,32 @@ describe("auth-server Google verified human identity", () => {
     )
   })
 
+  it("keeps legacy login working and denies Dashboard Google sign-in before Workspace is configured", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { callbackResponse, startLogin } = yield* runGoogleLogin(
+          {
+            sub: "external-human",
+            email: "external@example.com",
+            email_verified: true,
+          },
+          { splitClients: true, application: sharedDashboardClient },
+        )
+        expect(
+          new URL(callbackResponse.headers.get("location")!).searchParams.has(
+            "code",
+          ),
+        ).toBe(true)
+        const { authorizationResponse } = yield* startLogin({
+          application: dashboardClient,
+        })
+        expect(authorizationResponse.headers.get("set-cookie")).toBeNull()
+        const redirect = new URL(authorizationResponse.headers.get("location")!)
+        expect(redirect.searchParams.get("error")).toBe("unauthorized_client")
+      }).pipe(Effect.provide(TestLayer)),
+    )
+  })
+
   it("rejects mismatched Google routes, client callbacks, audiences and revalidation configurations", async () => {
     await Effect.runPromise(
       Effect.gen(function* () {
@@ -415,11 +505,16 @@ describe("auth-server Google verified human identity", () => {
         const { db, login, startLogin } = yield* runGoogleLogin(claims, {
           named: true,
         })
-        const wrongClientCallback = yield* startLogin({
-          application: dashboardClient,
-          redirectUri: REDIRECT_URI,
-        })
-        expect(wrongClientCallback.authorizationResponse.status).toBe(400)
+        for (const [application, redirectUri] of [
+          [dashboardClient, REDIRECT_URI],
+          [splitConsoleClient, DASHBOARD_REDIRECT_URI],
+        ] as const) {
+          const wrongClientCallback = yield* startLogin({
+            application,
+            redirectUri,
+          })
+          expect(wrongClientCallback.authorizationResponse.status).toBe(400)
+        }
 
         const namedRoute = yield* startLogin({
           application: consoleClient,
@@ -460,7 +555,7 @@ describe("auth-server Google verified human identity", () => {
 
         const wrongTransaction = yield* login(undefined, {
           application: dashboardClient,
-          reauthorizedFor: sharedDashboardClient,
+          reauthorizedFor: dashboardClient,
         })
         expect(wrongTransaction.callbackResponse.status).toBe(400)
         expect(wrongTransaction.tokenRequests).toHaveLength(0)
@@ -479,9 +574,14 @@ describe("auth-server Google verified human identity", () => {
     )
   })
 
-  it.each([undefined, "other.example.com"])(
-    "rejects Workspace sign-in with signed hd %s",
-    async (hd) => {
+  it.each([
+    [dashboardClient, undefined],
+    [dashboardClient, "other.example.com"],
+    [sharedDashboardClient, undefined],
+    [sharedDashboardClient, "other.example.com"],
+  ] as const)(
+    "rejects Workspace sign-in for %j with signed hd %s",
+    async (application, hd) => {
       await Effect.runPromise(
         Effect.gen(function* () {
           const { callbackResponse, db } = yield* runGoogleLogin(
@@ -491,7 +591,7 @@ describe("auth-server Google verified human identity", () => {
               email_verified: true,
               ...(hd && { hd }),
             },
-            { named: true, application: dashboardClient },
+            { named: true, application },
           )
           expect(callbackResponse.status).toBe(403)
           expect(yield* db.select().from(schema.providerUser)).toHaveLength(0)
@@ -540,9 +640,7 @@ describe("auth-server Google verified human identity", () => {
       await Effect.runPromise(
         Effect.gen(function* () {
           const application =
-            configuration === "workspace"
-              ? sharedDashboardClient
-              : consoleClient
+            configuration === "workspace" ? dashboardClient : consoleClient
           const behavior = {
             invalidNonce: false,
             named: configuration === "workspace",

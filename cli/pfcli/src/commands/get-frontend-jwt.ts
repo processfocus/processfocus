@@ -18,7 +18,7 @@ class FrontendJwtNotFoundError extends Data.TaggedError(
  */
 export const runGetFrontendJwt = (
   orgPath: string,
-  options: DatabaseOptions = {},
+  options: DatabaseOptions & { readonly clientId?: string | undefined } = {},
 ) =>
   Effect.gen(function* () {
     const databasePath = options.databasePath ?? resolveDatabasePath(orgPath)
@@ -32,9 +32,9 @@ export const runGetFrontendJwt = (
 
     const appLayer = makeFrontendJwtStorageLayer(databasePath)
 
-    const token = yield* readFrontendJwt(getClientId()).pipe(
-      Effect.provide(appLayer),
-    )
+    const token = yield* readFrontendJwt(
+      options.clientId ?? getClientId(),
+    ).pipe(Effect.provide(appLayer))
 
     if (!token) {
       yield* Console.error(

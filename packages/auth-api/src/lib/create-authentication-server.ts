@@ -443,6 +443,11 @@ export interface CreateAuthenticationServerOptions {
    * Required for local development (e.g., graphql-api).
    */
   readonly clients?: readonly IssuerClient[]
+  /** Additional confidential app clients registered by the Cloud Backend. */
+  readonly cloudAppClients?: {
+    readonly dashboard: string
+    readonly console: string
+  }
 }
 
 export interface CreateClientJwtOptions {
@@ -509,6 +514,13 @@ export const createAuthenticationServer = (
     const audit = yield* Audit
     const authorityContext = yield* captureRoleAuthority
     const frontendClientId = getClientId()
+    const cloudAppClients = options?.cloudAppClients
+    const dashboardClientIds = new Set([frontendClientId])
+    const cliClientIds = new Set([frontendClientId])
+    if (cloudAppClients) {
+      dashboardClientIds.add(cloudAppClients.dashboard)
+      cliClientIds.add(cloudAppClients.dashboard).add(cloudAppClients.console)
+    }
     const delegationSessions = yield* Effect.serviceOption(
       DelegationCredentialService,
     )
@@ -987,6 +999,19 @@ export const createAuthenticationServer = (
         : {
             selectGoogleConfiguration: (input: AllowCallbackInput) =>
               selectGoogleConfiguration(input).pipe(
+                Effect.map((configuration) => {
+                  if (input.clientID === cloudAppClients?.dashboard) {
+                    return configuration === "workspace"
+                      ? configuration
+                      : undefined
+                  }
+                  if (input.clientID === cloudAppClients?.console) {
+                    return configuration === "external"
+                      ? configuration
+                      : undefined
+                  }
+                  return configuration
+                }),
                 Effect.provide(authenticationDatabaseLayer),
               ),
           }),
@@ -1041,7 +1066,7 @@ export const createAuthenticationServer = (
           const scopeParts = scope?.split(/\s+/).filter(Boolean) ?? []
           const cli = scopeParts.includes("cli")
           if (
-            (cli && clientId !== frontendClientId) ||
+            (cli && !cliClientIds.has(clientId)) ||
             scopeParts.some(
               (part) => part !== "cli" && !part.startsWith("role:"),
             )
@@ -1073,7 +1098,7 @@ export const createAuthenticationServer = (
           // CLI export keeps the live session and selected roles, including delegation.
           // It takes priority over role switching; the issuer still caps its TTL.
           if (scopeParts.includes("cli")) {
-            if (clientId !== frontendClientId) {
+            if (!cliClientIds.has(clientId)) {
               yield* Effect.logWarning(
                 "cli scope rejected for non-frontend client",
               ).pipe(Effect.annotateLogs({ clientId }))
@@ -1427,8 +1452,12 @@ export const createAuthenticationServer = (
       const logoutApp = yield* makeLogoutHandler
       const projectSubscription = yield* makeProjectSubscriptionHandler
       const passkeyManagementApp = yield* makePasskeyManagementHandler
-      const delegationExchange = yield* makeDelegationExchangeHandler
-      const delegationClient = yield* makeDelegationClientHandler
+      const delegationExchange =
+        yield* makeDelegationExchangeHandler(dashboardClientIds)
+      const delegationClient = yield* makeDelegationClientHandler({
+        frontendClientId,
+        dashboardClientIds,
+      })
       const app: Issuer = Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
         const url = new URL(request.url, "http://localhost")

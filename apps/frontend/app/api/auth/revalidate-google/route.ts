@@ -1,8 +1,10 @@
 import { type NextRequest, NextResponse } from "next/server"
+import { requiresGoogleWorkspace, subjects } from "@pf/auth-session"
 import { getAuthClient } from "@/lib/auth/client"
 import {
-  expiredGoogleIdentity,
+  dashboardGoogleRevalidationIdentity,
   googleRevalidationAttemptMaxAge,
+  googleSso,
   isDocumentNavigation,
   sealGoogleAttempt,
 } from "@/lib/auth/google-revalidation"
@@ -26,15 +28,29 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     return new NextResponse(null, { status: 400, headers })
 
   const names = getCookieNamesFromHost(request.headers.get("host") ?? "")
-  const prior = expiredGoogleIdentity(
+  const prior = dashboardGoogleRevalidationIdentity(
     request.cookies.get(names.googleRevalidation)?.value,
   )
   if (!prior) return NextResponse.redirect(login, { headers })
 
   let response: NextResponse
   try {
+    const auth = getAuthClient()
+    const accessToken = request.cookies.get(names.accessToken)?.value
+    if (requiresGoogleWorkspace() && accessToken) {
+      const verified = await auth.verify(subjects, accessToken, undefined)
+      const current = verified.err
+        ? undefined
+        : googleSso(verified.subject.properties)
+      if (
+        !verified.err &&
+        (current?.subject !== prior.subject ||
+          current.googleConfiguration !== prior.configuration)
+      )
+        return NextResponse.redirect(login, { headers })
+    }
     const callback = new URL("/api/auth/callback", request.url)
-    const { url, challenge } = await getAuthClient().authorize(
+    const { url, challenge } = await auth.authorize(
       callback.toString(),
       "code",
       {

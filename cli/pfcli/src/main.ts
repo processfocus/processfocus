@@ -935,12 +935,18 @@ const initCommand = Command.make(
   ),
 )
 
+const frontendClientId = Flag.String("client-id").pipe(
+  Flag.optional,
+  Flag.withDescription("Select a frontend JWT by its OAuth client ID"),
+)
+
 const getFrontendJwtCommand = Command.make(
   "get-frontend-jwt",
-  { orgPath: initOrgPath, databasePath },
-  ({ orgPath, databasePath }) =>
+  { orgPath: initOrgPath, databasePath, clientId: frontendClientId },
+  ({ orgPath, databasePath, clientId }) =>
     runGetFrontendJwt(orgPath, {
       databasePath: Option.getOrUndefined(databasePath),
+      clientId: Option.getOrUndefined(clientId),
     }),
 ).pipe(
   Command.withDescription(
@@ -950,14 +956,15 @@ const getFrontendJwtCommand = Command.make(
 
 const refreshFrontendJwtCommand = Command.make(
   "refresh-frontend-jwt",
-  { orgPath: initOrgPath, databasePath, issuerUrl },
-  ({ orgPath, databasePath, issuerUrl }) =>
+  { orgPath: initOrgPath, databasePath, issuerUrl, clientId: frontendClientId },
+  ({ orgPath, databasePath, issuerUrl, clientId }) =>
     runRefreshFrontendJwt(
       orgPath,
       {},
       {
         databasePath: Option.getOrUndefined(databasePath),
         issuerUrl: Option.getOrUndefined(issuerUrl),
+        clientId: Option.getOrUndefined(clientId),
       },
     ).pipe(Effect.catchTag("CliError", reportOperatorInputError)),
 ).pipe(

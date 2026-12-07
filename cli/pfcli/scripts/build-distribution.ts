@@ -60,6 +60,7 @@ await build(
   "prepare-deployment-artifact.mjs",
 )
 await build("src/read-deploy-platform-main.ts", "read-deploy-platform.mjs")
+await build("src/dev-passkey-setup-main.ts", "dev-passkey-setup.mjs")
 await build("src/main.ts", "main.mjs")
 await build("src/bundle-organisation-main.ts", "bundle-organisation.mjs")
 
