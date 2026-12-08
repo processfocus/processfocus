@@ -14,6 +14,7 @@ export function SchemaLookup({
   stepPath,
   field,
   label,
+  emptyMessage,
   disabled,
   allowFreeText,
   binding,
@@ -25,6 +26,7 @@ export function SchemaLookup({
   stepPath: string
   field: string
   label: string
+  emptyMessage: string | undefined
   disabled: boolean
   allowFreeText: boolean
   binding: NonNullable<FormRequestData["lookups"]>[string] | undefined
@@ -112,6 +114,7 @@ export function SchemaLookup({
       emptyValue={emptyValue}
       onUnmatchedChange={onUnmatchedChange}
       label={label}
+      emptyMessage={emptyMessage}
       readOnly={unavailable}
       allowFreeText={allowFreeText}
       {...result}

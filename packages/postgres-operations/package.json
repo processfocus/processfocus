@@ -23,7 +23,8 @@
     "@pf/request-time": "workspace:*",
     "@pf/service-drizzle-postgres": "*",
     "drizzle-orm": "^1.0.0-rc.6",
-    "effect": "4.1.7"
+    "effect": "4.1.7",
+    "ulidx": "^2.4.1"
   },
   "devDependencies": {
     "@effect/vitest": "4.1.7",

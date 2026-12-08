@@ -34,6 +34,19 @@ different name; you can change the suggested app name on the consent screen.
 
 Once connected, try asking “What To-Dos can I act on?”
 
+## Abandon an Execution
+
+`abandon_execution` is available with **View and act** when your organisation's
+policy lets you abandon on at least one Step. The runtime checks permission
+again for the specific Running or Failed Execution. When the tool is available,
+`get_execution` shows whether you may abandon that Execution.
+
+Confirm the Execution by name and start date, then ask the client to abandon
+it. You can give a reason. To abandon several, confirm the list; the client
+abandons each Execution separately. This withdraws open To-Dos and cancels
+scheduled flows. It cannot be undone. If the response is lost, ask the client
+to check the Execution's status before retrying.
+
 ## Reconnect or disconnect
 
 If OpenCode asks you to sign in again, select the same connection in

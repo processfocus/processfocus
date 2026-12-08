@@ -61,6 +61,7 @@ export const PostgresQueueServiceLive = Layer.effect(
         options?: {
           readonly retryLimit?: number
           readonly logicalJobId?: string
+          readonly notBefore?: DateTime.Utc
         },
       ) =>
         Effect.gen(function* () {
@@ -78,7 +79,7 @@ export const PostgresQueueServiceLive = Layer.effect(
                 options?.retryLimit !== undefined
                   ? options.retryLimit + 1
                   : DEFAULT_MAX_RETRIES,
-              availableAt: requestTime,
+              availableAt: options?.notBefore ?? requestTime,
               lockedUntil: null,
               createdAt: requestTime,
               updatedAt: requestTime,

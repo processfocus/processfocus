@@ -15,6 +15,8 @@ const ExistingInvoice = Schema.Struct({
   invoiceNumber: Schema.String,
   contactId: XeroContactId,
   reference: Schema.String,
+  amountDue: Schema.optional(Schema.Number),
+  currency: Schema.optional(Schema.String),
   status: Schema.String,
 })
 export const InvoiceDirectory = Schema.Struct({

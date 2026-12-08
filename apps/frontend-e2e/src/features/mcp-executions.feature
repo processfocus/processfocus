@@ -12,3 +12,7 @@ Feature: Follow Execution progress over MCP
     And I fill a future onboarding form
     And I submit onboarding without waiting
     Then a read-only MCP client reports the parallel onboarding Steps without an estimate
+
+  @timeout:180000
+  Scenario: Only an acting client with Cedar Abandon authority can abandon an Execution
+    Then an acting Administrator MCP client can abandon a purchase Execution but view-only and Employee clients cannot

@@ -64,7 +64,7 @@ const commonLayers = Layer.mergeAll(
   } as never),
   Layer.succeed(StepRoleQueries, {
     queryRolePathsByStepPath: () => Effect.succeed(roleInfo),
-    queryRolePathsByStepPaths: (paths: string[]) =>
+    queryRolePathsByStepPaths: (paths = []) =>
       Effect.succeed(new Map(paths.map((path) => [path, roleInfo]))),
     queryRoleIdByPath: () => Effect.succeed(undefined),
   }),

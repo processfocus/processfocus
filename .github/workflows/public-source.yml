@@ -54,10 +54,7 @@ jobs:
           bunx tsgo --ignoreConfig --noEmit --strict --skipLibCheck --moduleResolution bundler --module preserve --target es2024 --types bun scripts/public-release.ts scripts/public-release.test.ts scripts/check-public-source.ts tools/public-release/policy.ts
 
       - name: Verify public projects from the fresh checkout
-        run: |
-          # Workspace-wide Knip can start before the frontend's own targets.
-          bun scripts/nx-quiet.ts run @pf/frontend:graphql-codegen
-          bun scripts/nx-quiet.ts run-many -t lint,typecheck,test,build,knip --parallel=2
+        run: bun scripts/nx-quiet.ts run-many -t lint,typecheck,test,build,knip --parallel=2
 
       - name: Plan the fixed prerelease and inspect packed consumers
         run: bun scripts/public-release.ts dist/public-release

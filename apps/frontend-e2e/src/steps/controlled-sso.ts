@@ -5,9 +5,10 @@ export async function signInWithControlledProvider(
   page: Page,
   decision = "Continue as test user",
   destination = "/processes",
+  signInButton = "Sign in with Google",
 ): Promise<void> {
   await page.goto(destination)
-  await page.getByRole("button", { name: /Google/ }).click()
+  await page.getByRole("button", { name: signInButton, exact: true }).click()
   await expect(
     page.getByRole("heading", { name: "Controlled Google provider" }),
   ).toBeVisible()

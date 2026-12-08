@@ -25,7 +25,8 @@
     "@pf/request-time": "workspace:*",
     "@pf/service-drizzle-sqlite": "*",
     "drizzle-orm": "^1.0.0-rc.6",
-    "effect": "4.1.7"
+    "effect": "4.1.7",
+    "ulidx": "^2.4.1"
   },
   "devDependencies": {
     "@pf/auth-local-cedar": "workspace:*",

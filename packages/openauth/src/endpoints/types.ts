@@ -110,6 +110,8 @@ export interface TokenTtl {
  * only StorageService and HttpServerRequest are needed.
  */
 export interface OnSuccessResponder {
+  /** Validated app callback for an authorization-code flow. */
+  readonly redirectURI?: string
   subject(
     type: string,
     properties: unknown,

@@ -273,6 +273,26 @@ const generateIndexes = (
     `  updatedAtIdIdx: index("${updatedAtIdxName}").on(table.updatedAt, table.id),`,
   )
 
+  // Cloud Org project balances look up every environment, even deleted ones.
+  // Xplain indexes can only reference declared attributes and default to active rows.
+  // An explicit index using this name takes precedence.
+  if (
+    type.name === "environment" &&
+    type.idPrefix === "env" &&
+    typeMap.get("project")?.idPrefix === "prj" &&
+    type.attributes.some(
+      ({ name, baseName }) => name === "project" && baseName === "project",
+    ) &&
+    ![...indexes, ...uniqueIndexes].some(
+      ({ name }) => toCamelCase(name) === "projectId",
+    )
+  ) {
+    const projectIdIdxName = generateIndexName(type.name, "project id", prefix)
+    indexDefs.push(
+      `  projectIdIdx: index("${projectIdIdxName}").on(table.projectId, table.id),`,
+    )
+  }
+
   // Add CHECK constraints for citext columns to enforce maxLength
   for (const attr of type.attributes) {
     const dataType = baseMap.get(attr.baseName)

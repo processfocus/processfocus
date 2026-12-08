@@ -21,6 +21,7 @@ export function LookupField(props: {
   onSearch: (filter: string) => void
   loading: boolean
   error?: string | undefined
+  emptyMessage?: string | undefined
   readOnly?: boolean | undefined
   autoFocus?: boolean | undefined
   allowFreeText?: boolean | undefined
@@ -34,6 +35,7 @@ export function LookupField(props: {
     onSearch,
     loading,
     error,
+    emptyMessage,
     readOnly,
     autoFocus,
     allowFreeText = false,
@@ -227,9 +229,10 @@ export function LookupField(props: {
                   role="status"
                   className="text-muted-foreground px-2 py-3 text-sm"
                 >
-                  {allowFreeText
-                    ? "No suggestions found."
-                    : "No results found."}
+                  {emptyMessage ??
+                    (allowFreeText
+                      ? "No suggestions found."
+                      : "No results found.")}
                 </div>
               ) : (
                 items.map((item, index) => (

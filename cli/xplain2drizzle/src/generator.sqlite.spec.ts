@@ -169,6 +169,25 @@ describe("generateDrizzleSchema (SQLite)", () => {
     )
   })
 
+  it.each([
+    ["index environment its project id = project.", "index"],
+    ["unique index environment its project_id = project.", "uniqueIndex"],
+  ])(
+    "preserves an explicitly declared project index: %s",
+    async (declaration, builder) => {
+      const schema = await parseAndGenerate(`
+        base name (A64).
+        type project "prj" = name.
+        type environment "env" = name, project.
+        ${declaration}
+      `)
+
+      expect(schema).toContain(
+        `${builder}("environment_project_id_idx").on(table.projectId).where`,
+      )
+    },
+  )
+
   it("should generate check constraints from static assert declarations", async () => {
     const source = `
       base name (A64).

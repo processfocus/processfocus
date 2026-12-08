@@ -10,6 +10,7 @@ import {
   sql,
 } from "drizzle-orm"
 import { Effect, Layer } from "effect"
+import { ulid } from "ulidx"
 import * as schema from "@pf/drizzle-sqlite"
 import {
   type FlowDispatchJob,
@@ -204,25 +205,23 @@ export const SqliteFlowExecutionOperationsLive = Layer.effect(
           const requestTime = yield* getRequestTime()
           const userDetails = yield* getUserDetails()
 
-          const insertResult = yield* db
-            .insert(schema.toDo)
-            .values(
-              items.map((itemData) => ({
-                processExecutionId,
-                flowId,
-                slaTargetAt: slaTargetAt ?? null,
-                slaWarningAt: slaWarningAt ?? null,
-                itemData,
-                barrierScheduledFlowId: barrierScheduledFlowId ?? null,
-                createdAt: requestTime,
-                updatedAt: requestTime,
-                createdBy: userDetails.by,
-                updatedBy: userDetails.by,
-              })),
-            )
-            .returning({ id: schema.toDo.id })
+          // RETURNING does not guarantee row order. Allocate IDs in item order.
+          const rows = items.map((itemData) => ({
+            id: `todo-${ulid()}`,
+            processExecutionId,
+            flowId,
+            slaTargetAt: slaTargetAt ?? null,
+            slaWarningAt: slaWarningAt ?? null,
+            itemData,
+            barrierScheduledFlowId: barrierScheduledFlowId ?? null,
+            createdAt: requestTime,
+            updatedAt: requestTime,
+            createdBy: userDetails.by,
+            updatedBy: userDetails.by,
+          }))
+          yield* db.insert(schema.toDo).values(rows)
 
-          return insertResult.map((row) => row.id)
+          return rows.map((row) => row.id)
         }),
 
       queryFlowsBySourceStepId: (sourceStepId: string) =>

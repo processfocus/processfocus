@@ -91,8 +91,14 @@ if (
   !isRelease &&
   !inheritIo &&
   !args.some((arg) => arg === "--batch" || arg.startsWith("--batch="))
-)
-  nxArgs.push("--batch")
+) {
+  const separatorIndex = nxArgs.indexOf("--")
+  nxArgs.splice(
+    separatorIndex === -1 ? nxArgs.length : separatorIndex,
+    0,
+    "--batch",
+  )
+}
 
 // A unique profile per invocation preserves nested and sequential task/cache
 // observations without capturing command arguments, environment or test output.

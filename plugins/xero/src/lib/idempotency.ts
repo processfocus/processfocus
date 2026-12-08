@@ -20,6 +20,7 @@ export const xeroDraftIdempotencyKey = (
   tenantId: string,
   contactId: string,
   reference: string,
+  replacedInvoiceIds: readonly string[] = [],
 ): string =>
   `pf-draft:${createHash("sha256")
     .update(
@@ -27,6 +28,7 @@ export const xeroDraftIdempotencyKey = (
         tenantId.toLowerCase(),
         contactId.toLowerCase(),
         reference.trim().replace(/\s+/g, " ").toUpperCase(),
+        ...replacedInvoiceIds.map((id) => id.toLowerCase()).sort(),
       ]),
     )
     .digest("hex")}`

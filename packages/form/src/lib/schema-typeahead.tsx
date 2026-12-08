@@ -35,6 +35,7 @@ export function SchemaTypeahead({
   stepPath,
   field,
   label,
+  emptyMessage,
   disabled,
   options,
   binding,
@@ -46,6 +47,7 @@ export function SchemaTypeahead({
   stepPath: string
   field: string
   label: string
+  emptyMessage: string | undefined
   disabled: boolean
   options: LookupOptions | undefined
   binding: NonNullable<FormRequestData["lookups"]>[string] | undefined
@@ -479,7 +481,7 @@ export function SchemaTypeahead({
                   : result.status === "error"
                     ? "Couldn't load choices"
                     : result.status === "ready" && items.length === 0
-                      ? "No matches"
+                      ? (emptyMessage ?? "No matches")
                       : result.status === "ready" && result.hasMore
                         ? "More matches—keep typing"
                         : ""}

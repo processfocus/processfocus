@@ -257,9 +257,10 @@ async function initializeMcpTransport(
     result: { capabilities: { tools: {} } },
   })
   expect((await send({ method: "notifications/initialized" })).status).toBe(202)
-  expect(
-    await (await send({ id: 2, method: "tools/list" })).json(),
-  ).toMatchObject({
+  const listing: unknown = await (
+    await send({ id: 2, method: "tools/list" })
+  ).json()
+  expect(listing).toMatchObject({
     result: {
       tools: expect.arrayContaining([
         expect.objectContaining({ name: "list_my_todos" }),
@@ -277,7 +278,7 @@ async function initializeMcpTransport(
   })
   expect(await unknown.json()).toMatchObject({ result: { isError: true } })
   let id = 3
-  return async (name: string, args: object = {}) => {
+  const call = async (name: string, args: object = {}) => {
     const response = await send({
       id: ++id,
       method: "tools/call",
@@ -286,6 +287,7 @@ async function initializeMcpTransport(
     expect(response.status).toBe(200)
     return response
   }
+  return Object.assign(call, { listing })
 }
 
 async function initializeMcp(
@@ -296,11 +298,11 @@ async function initializeMcp(
   return async (name, args) => (await call(name, args)).json()
 }
 
-export async function connectMcp(
-  options: Parameters<typeof connect>[0],
-): Promise<(name: string, args?: object) => Promise<unknown>> {
+export async function connectMcp(options: Parameters<typeof connect>[0]) {
   const call = await connectMcpTransport(options)
-  return async (name, args) => (await call(name, args)).json()
+  const callJson = async (name: string, args?: object): Promise<unknown> =>
+    (await call(name, args)).json()
+  return Object.assign(callJson, { listing: call.listing })
 }
 
 export async function connectMcpTransport(
@@ -784,6 +786,100 @@ async function startPurchase(user: PasskeyUser): Promise<string> {
   })
   return executionId
 }
+
+Then(
+  "an acting Administrator MCP client can abandon a purchase Execution but view-only and Employee clients cannot",
+  async ({ passkeyUser, baseURL }) => {
+    if (!baseURL) throw new Error("Dashboard URL required")
+    const employee = await signInPersona(
+      passkeyUser,
+      baseURL,
+      "employee@example.com",
+    )
+    const admin = await signInPersona(
+      passkeyUser,
+      baseURL,
+      "mcp-abandon-admin@example.com",
+    )
+    const executionId = await startPurchase(employee)
+    const args = {
+      executionId,
+      reason: "Purchase no longer needed",
+      confirmed: true,
+    }
+    const abandonTool = expect.objectContaining({ name: "abandon_execution" })
+
+    for (const client of [
+      await connectMcp({
+        page: employee.page,
+        baseURL,
+        choice: "View and act",
+      }),
+      await connectMcp({ page: admin.page, baseURL, choice: "View work" }),
+    ]) {
+      expect(client.listing).toMatchObject({
+        result: { tools: expect.not.arrayContaining([abandonTool]) },
+      })
+      expect(await client("abandon_execution", args)).toMatchObject({
+        result: {
+          isError: true,
+          content: [{ type: "text", text: "Unknown tool." }],
+        },
+      })
+    }
+    const acting = await connectMcp({
+      page: admin.page,
+      baseURL,
+      choice: "View and act",
+    })
+    expect(acting.listing).toMatchObject({
+      result: { tools: expect.arrayContaining([abandonTool]) },
+    })
+    await expect
+      .poll(() => acting("get_execution", { id: executionId }))
+      .toMatchObject({
+        result: {
+          structuredContent: {
+            status: "Running",
+            canAbandon: true,
+            currentSteps: expect.arrayContaining([
+              expect.objectContaining({
+                name: "Approve purchase request",
+                status: "Waiting",
+              }),
+            ]),
+          },
+        },
+      })
+    expect(await acting("abandon_execution", args)).toMatchObject({
+      result: {
+        structuredContent: {
+          status: "abandoned",
+          executionId,
+          reason: args.reason,
+          executionUrl: new URL(`/executions/${executionId}`, baseURL).href,
+        },
+      },
+    })
+    expect(await acting("get_execution", { id: executionId })).toMatchObject({
+      result: { structuredContent: { status: "Abandoned", canAbandon: false } },
+    })
+    expect(
+      await acting("list_executions", {
+        processPath: "/finance/purchase-request",
+        status: "Abandoned",
+      }),
+    ).toMatchObject({
+      result: {
+        structuredContent: {
+          nodes: expect.arrayContaining([
+            expect.objectContaining({ id: executionId }),
+          ]),
+        },
+      },
+    })
+  },
+)
 
 Then(
   "read-only MCP clients can page and inspect only their visible purchase Executions",

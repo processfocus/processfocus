@@ -25,7 +25,7 @@ export const isAbandonableExecutionStatus = (status: string): boolean =>
 
 const authorizeAbandonStepPaths = (
   principal: UserPrincipal | ServiceAccountPrincipalType,
-  stepPaths: readonly string[],
+  stepPaths: Iterable<string>,
   stepRoleMap: ReadonlyMap<string, StepRoleInfo>,
 ) =>
   Effect.gen(function* () {
@@ -51,10 +51,27 @@ const authorizeAbandonStepPaths = (
         const authorized = yield* auth
           .canAbandonStep(principal, resource)
           .pipe(Effect.orElseSucceed(() => false))
-        if (authorized) return { authorized: true, hasAbandonableSteps: true }
+        if (authorized) return true
       }
     }
-    return { authorized: false, hasAbandonableSteps: stepPaths.length > 0 }
+    return false
+  })
+
+export const canAbandonAnyStep = (
+  principal: UserPrincipal | ServiceAccountPrincipalType,
+): Effect.Effect<
+  boolean,
+  SqlError,
+  StepRoleQueries | AuthorizationService | RequestTime
+> =>
+  Effect.gen(function* () {
+    const queries = yield* StepRoleQueries
+    const stepRoles = yield* queries.queryRolePathsByStepPaths()
+    return yield* authorizeAbandonStepPaths(
+      principal,
+      stepRoles.keys(),
+      stepRoles,
+    )
   })
 
 /** Page-scoped reads: don't repeat five remote SQL calls for every execution. */
@@ -111,7 +128,7 @@ export const checkExecutionAbandonAuthorizations = (
         execution.paths,
         stepRoles,
       )
-      authorized.set(execution.id, decision.authorized)
+      authorized.set(execution.id, decision)
     }
     return authorized
   })
@@ -184,5 +201,10 @@ export const checkExecutionAbandonAuthorization = (
     const stepRoleMap =
       yield* stepRoleQueries.queryRolePathsByStepPaths(stepPaths)
 
-    return yield* authorizeAbandonStepPaths(principal, stepPaths, stepRoleMap)
+    const authorized = yield* authorizeAbandonStepPaths(
+      principal,
+      stepPaths,
+      stepRoleMap,
+    )
+    return { authorized, hasAbandonableSteps: true }
   })

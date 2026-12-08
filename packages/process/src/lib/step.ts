@@ -186,6 +186,9 @@ export abstract class Step<
    */
   readonly hasForEach: boolean = false
 
+  /** Minimum spacing between initial deliveries for a system step's items. */
+  readonly forEachIntervalMs: number | undefined = undefined
+
   constructor(
     // biome-ignore lint/suspicious/noExplicitAny: Step doesn't use TSteps, only Form does
     scope: Process | IStepScope<TState, any>,

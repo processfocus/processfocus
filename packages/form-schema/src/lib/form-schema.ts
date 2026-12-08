@@ -881,6 +881,8 @@ export type LookupMode =
   | { readonly mode: "local"; readonly maxItems: number }
 
 export type LookupFieldMetadata = LookupMode & {
+  /** Text shown when a successful lookup has no matches. */
+  readonly emptyMessage?: string
   /** Resolve one currently eligible identity independently of choice loading. */
   readonly resolve?: (
     value: string,
@@ -963,6 +965,7 @@ export type CalendarSlotFieldOptions = FieldOptions<string> & {
 export const LookupField = (
   options: FieldOptions<string> &
     LookupMode & {
+      readonly emptyMessage?: LookupFieldMetadata["emptyMessage"]
       readonly resolve?: LookupFieldMetadata["resolve"]
       query?: QueryValue<
         (
@@ -978,6 +981,7 @@ export const LookupField = (
   )
     throw new Error("Local lookup maxItems must be a positive safe integer")
   const metadata = {
+    ...(options.emptyMessage != null && { emptyMessage: options.emptyMessage }),
     ...(options.resolve != null && { resolve: options.resolve }),
     ...(options.mode != null && { mode: options.mode }),
     ...(options.mode === "local" && { maxItems: options.maxItems }),

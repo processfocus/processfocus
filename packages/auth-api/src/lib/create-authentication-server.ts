@@ -13,8 +13,10 @@ import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { SqlClient } from "effect/sql"
 import { SignJWT } from "jose"
 import {
+  WORKSPACE_GOOGLE_CONFIGURATION,
   getAudience,
   getClientId,
+  isConsoleWorkspaceCallback,
   stripTrailingSlash,
   subjects,
 } from "@pf/auth-session"
@@ -1000,8 +1002,13 @@ export const createAuthenticationServer = (
             selectGoogleConfiguration: (input: AllowCallbackInput) =>
               selectGoogleConfiguration(input).pipe(
                 Effect.map((configuration) => {
+                  if (isConsoleWorkspaceCallback(new URL(input.redirectURI))) {
+                    return configuration === WORKSPACE_GOOGLE_CONFIGURATION
+                      ? configuration
+                      : undefined
+                  }
                   if (input.clientID === cloudAppClients?.dashboard) {
-                    return configuration === "workspace"
+                    return configuration === WORKSPACE_GOOGLE_CONFIGURATION
                       ? configuration
                       : undefined
                   }
@@ -1281,10 +1288,25 @@ export const createAuthenticationServer = (
           if (subjectData instanceof Response) {
             return HttpServerResponse.fromWeb(subjectData)
           }
+          const consoleWorkspace =
+            subjectData.type === "providerUser" &&
+            subjectData.properties.sso?.googleConfiguration ===
+              WORKSPACE_GOOGLE_CONFIGURATION &&
+            ctx.redirectURI !== undefined &&
+            isConsoleWorkspaceCallback(new URL(ctx.redirectURI))
           return yield* ctx.subject(
             subjectData.type,
             subjectData.type === "providerUser"
-              ? { ...subjectData.properties, sessionId: crypto.randomUUID() }
+              ? {
+                  ...subjectData.properties,
+                  sessionId: crypto.randomUUID(),
+                  ...(consoleWorkspace && {
+                    sso: {
+                      ...subjectData.properties.sso,
+                      consoleWorkspace: true,
+                    },
+                  }),
+                }
               : subjectData.properties,
             subjectData.type === "providerUser" && subjectData.properties.sso
               ? { expiresAt: subjectData.properties.sso.expiresAt }

@@ -17,7 +17,7 @@ import {
 } from "@pf/auth-api"
 import { AuthenticationConfig } from "@pf/auth-config"
 import { ActivePolicyRevision } from "@pf/auth-policy"
-import { subjects } from "@pf/auth-session"
+import { isConsoleWorkspaceSession, subjects } from "@pf/auth-session"
 import * as schema from "@pf/drizzle-sqlite"
 import { SettingsQueries } from "@pf/graphql-db-operations"
 import { Storage, createTestApp } from "@pf/openauth"
@@ -48,6 +48,11 @@ const workspace = {
 const consoleClient = { id: "frontend", redirectUri: REDIRECT_URI }
 const dashboardClient = { id: "dashboard", redirectUri: DASHBOARD_REDIRECT_URI }
 const splitConsoleClient = { ...consoleClient, id: "console" }
+const legacyConsoleWorkspace = {
+  ...consoleClient,
+  redirectUri: "https://test.example.com/api/auth/callback/workspace",
+}
+const splitConsoleWorkspace = { ...legacyConsoleWorkspace, id: "console" }
 const sharedDashboardClient = { ...dashboardClient, id: consoleClient.id }
 const issuer = "https://auth.example.com"
 
@@ -88,9 +93,15 @@ const runGoogleLogin = (
                 },
                 workspace: {
                   ...workspace,
-                  clients: [sharedDashboardClient, dashboardClient].map(
-                    ({ id, redirectUri }) => ({ clientId: id, redirectUri }),
-                  ),
+                  clients: [
+                    sharedDashboardClient,
+                    dashboardClient,
+                    legacyConsoleWorkspace,
+                    splitConsoleWorkspace,
+                  ].map(({ id, redirectUri }) => ({
+                    clientId: id,
+                    redirectUri,
+                  })),
                 },
               },
             }
@@ -137,10 +148,17 @@ const runGoogleLogin = (
         ? [
             {
               id: consoleClient.id,
-              redirectUris: [REDIRECT_URI, DASHBOARD_REDIRECT_URI],
+              redirectUris: [
+                REDIRECT_URI,
+                DASHBOARD_REDIRECT_URI,
+                legacyConsoleWorkspace.redirectUri,
+              ],
             },
             { id: dashboardClient.id, redirectUris: [DASHBOARD_REDIRECT_URI] },
-            { id: splitConsoleClient.id, redirectUris: [REDIRECT_URI] },
+            {
+              id: splitConsoleClient.id,
+              redirectUris: [REDIRECT_URI, splitConsoleWorkspace.redirectUri],
+            },
           ].map((client) => ({
             ...client,
             tokenEndpointAuthMethod: "client_jwt" as const,
@@ -222,7 +240,7 @@ const runGoogleLogin = (
       } = {},
     ) {
       const isWorkspace =
-        options.named && application.redirectUri === DASHBOARD_REDIRECT_URI
+        options.named && application.redirectUri !== REDIRECT_URI
       const google = isWorkspace ? workspace : external
       const configuration = isWorkspace ? "workspace" : "external"
       const { authorizationResponse, challenge, client } = yield* startLogin({
@@ -394,6 +412,8 @@ describe("auth-server Google verified human identity", () => {
         for (const [application, configuration] of [
           [dashboardClient, "workspace"],
           [sharedDashboardClient, "workspace"],
+          [splitConsoleWorkspace, "workspace"],
+          [legacyConsoleWorkspace, "workspace"],
           [splitConsoleClient, "external"],
           [consoleClient, "external"],
         ] as const) {
@@ -406,7 +426,9 @@ describe("auth-server Google verified human identity", () => {
           )
           const target = new URL(callbackResponse.headers.get("location")!)
           const code = target.searchParams.get("code")
-          expect(target.origin + target.pathname).toBe(application.redirectUri)
+          target.searchParams.delete("code")
+          target.searchParams.delete("state")
+          expect(target.href).toBe(application.redirectUri)
           expect(code).not.toBeNull()
           if (application.id !== "frontend") {
             const otherClient = yield* clientFor(
@@ -452,6 +474,10 @@ describe("auth-server Google verified human identity", () => {
               googleConfiguration: configuration,
             },
           })
+          expect(isConsoleWorkspaceSession(verified.subject.properties)).toBe(
+            application === splitConsoleWorkspace ||
+              application === legacyConsoleWorkspace,
+          )
         }
 
         claims.sub = "different-google-subject"
@@ -465,7 +491,7 @@ describe("auth-server Google verified human identity", () => {
         expect(yield* db.select().from(schema.providerUserRole)).toHaveLength(1)
       }).pipe(Effect.provide(TestLayer)),
     )
-  })
+  }, 15_000)
 
   it("keeps legacy login working and denies Dashboard Google sign-in before Workspace is configured", async () => {
     await Effect.runPromise(
@@ -489,6 +515,16 @@ describe("auth-server Google verified human identity", () => {
         expect(authorizationResponse.headers.get("set-cookie")).toBeNull()
         const redirect = new URL(authorizationResponse.headers.get("location")!)
         expect(redirect.searchParams.get("error")).toBe("unauthorized_client")
+        for (const application of [
+          legacyConsoleWorkspace,
+          splitConsoleWorkspace,
+        ]) {
+          const { authorizationResponse } = yield* startLogin({ application })
+          const redirect = new URL(
+            authorizationResponse.headers.get("location")!,
+          )
+          expect(redirect.searchParams.get("error")).toBe("unauthorized_client")
+        }
       }).pipe(Effect.provide(TestLayer)),
     )
   })
@@ -508,6 +544,7 @@ describe("auth-server Google verified human identity", () => {
         for (const [application, redirectUri] of [
           [dashboardClient, REDIRECT_URI],
           [splitConsoleClient, DASHBOARD_REDIRECT_URI],
+          [dashboardClient, splitConsoleWorkspace.redirectUri],
         ] as const) {
           const wrongClientCallback = yield* startLogin({
             application,
@@ -515,7 +552,6 @@ describe("auth-server Google verified human identity", () => {
           })
           expect(wrongClientCallback.authorizationResponse.status).toBe(400)
         }
-
         const namedRoute = yield* startLogin({
           application: consoleClient,
           provider: "google-workspace",

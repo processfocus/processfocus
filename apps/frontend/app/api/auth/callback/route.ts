@@ -8,6 +8,7 @@ import {
 } from "@pf/auth-policy"
 import {
   hasVerifiedGoogleWorkspace,
+  isConsoleWorkspaceSession,
   requiresGoogleWorkspace,
   subjects,
 } from "@pf/auth-session"
@@ -154,7 +155,8 @@ export const GET = async (request: NextRequest) => {
     }
 
     const session = verified.subject.properties
-    if ("delegation" in session) return returnToLogin("not_authorized")
+    if ("delegation" in session || isConsoleWorkspaceSession(session))
+      return returnToLogin("not_authorized")
     if (
       requiresGoogleWorkspace() &&
       !hasVerifiedGoogleWorkspace(session, Date.now())

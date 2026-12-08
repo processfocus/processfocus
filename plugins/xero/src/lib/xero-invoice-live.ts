@@ -58,6 +58,7 @@ import {
   type DraftInvoiceResult,
   DraftSalesInvoice,
   XeroDraftInvoice,
+  isVoidedOrDeletedInvoice,
   matchesInvoiceReference,
 } from "./xero-draft-invoice"
 import {
@@ -1226,7 +1227,15 @@ export const XeroInvoiceLookupLive = Layer.effect(
         const where = `Type=="ACCREC"&&(${[...new Set(references)].map((value) => `Reference.Contains("${value.replaceAll('"', '""')}")`).join("||")})`
         const invoicePages = yield* readPages(
           `/Invoices?where=${encodeURIComponent(where)}&Statuses=DRAFT,SUBMITTED,AUTHORISED,PAID,VOIDED,DELETED`,
-          Schema.Struct({ Invoices: Schema.Array(DirectoryInvoice) }),
+          Schema.Struct({
+            Invoices: Schema.Array(
+              Schema.Struct({
+                ...DirectoryInvoice.fields,
+                AmountDue: Schema.optional(Schema.Number),
+                CurrencyCode: Schema.optional(Schema.String),
+              }),
+            ),
+          }),
           (page) => page.Invoices.map((invoice) => ({ id: invoice.InvoiceID })),
         )
         return {
@@ -1239,6 +1248,10 @@ export const XeroInvoiceLookupLive = Layer.effect(
               invoiceNumber: invoice.InvoiceNumber,
               contactId: invoice.Contact.ContactID,
               reference: invoice.Reference,
+              ...(invoice.AmountDue !== undefined && {
+                amountDue: invoice.AmountDue,
+              }),
+              ...(invoice.CurrencyCode && { currency: invoice.CurrencyCode }),
               status: invoice.Status,
             })),
           ),
@@ -1451,6 +1464,7 @@ export const XeroDraftInvoiceLive = Layer.effectContext(
             ("duplicateReference" in invoice
               ? invoice.duplicateReference
               : undefined) ?? invoice.reference
+          const replacedInvoiceIds: string[] = []
           if (!writeKey) {
             // Read this contact's invoices, not a potentially stale batch snapshot.
             // Filtering references locally also handles whitespace/case and suffixes.
@@ -1489,8 +1503,15 @@ export const XeroDraftInvoiceLive = Layer.effectContext(
                     existing.Reference ?? "",
                     duplicateReference,
                   )
-                )
-                  matches.push(existing)
+                ) {
+                  if (
+                    isVoidedOrDeletedInvoice(existing.Status) &&
+                    "ignoreVoidedOrDeletedInvoices" in invoice &&
+                    invoice.ignoreVoidedOrDeletedInvoices
+                  )
+                    replacedInvoiceIds.push(existing.InvoiceID)
+                  else matches.push(existing)
+                }
               }
               if (decoded.Invoices.length < 100) {
                 complete = true
@@ -1569,6 +1590,7 @@ export const XeroDraftInvoiceLive = Layer.effectContext(
               currentAccess.tenantId,
               invoice.contactId,
               duplicateReference,
+              replacedInvoiceIds,
             )
           writeAttempted = true
           const response = yield* request((current) =>

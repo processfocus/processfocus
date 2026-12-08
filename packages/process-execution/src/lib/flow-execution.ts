@@ -91,6 +91,11 @@ const flowsDeferred = Metric.counter("flows.deferred", {
   description: "Number of flows deferred for later execution",
 })
 
+// Latest minute that AWS Scheduler can express with a four-digit year.
+const maxFanOutAt = DateTime.toEpochMillis(
+  DateTime.makeUnsafe("9999-12-31T23:59:00Z"),
+)
+
 /**
  * Schema for flow-execution queue job payloads.
  *
@@ -359,6 +364,12 @@ const resolveBusinessTimeMarker = <T extends { _tag: string }>(
     )
   })
 
+interface SystemStepTodo {
+  readonly todoId: string
+  readonly stepPath: string
+  readonly notBefore?: DateTime.Utc
+}
+
 /**
  * Parameters for enqueueing flow execution jobs.
  */
@@ -369,10 +380,7 @@ interface EnqueueJobsParams {
   }>
   readonly todoIds: readonly string[]
   readonly notificationDeliveryPayloads: readonly NotificationDeliveryPayload[]
-  readonly systemStepTodos: ReadonlyArray<{
-    readonly todoId: string
-    readonly stepPath: string
-  }>
+  readonly systemStepTodos: readonly SystemStepTodo[]
   readonly deferredFlows: ReadonlyArray<{
     readonly flow: FlowWithCondition
     readonly scheduledAt: DateTime.DateTime
@@ -1010,7 +1018,7 @@ const enqueueFlowExecutionJobs = (params: EnqueueJobsParams) =>
     }
 
     // Enqueue system-step-execution jobs for system steps
-    for (const { todoId, stepPath } of systemStepTodos) {
+    for (const { todoId, stepPath, notBefore } of systemStepTodos) {
       // Look up step retry limit from database (set during org hydration from step.retries)
       const retryLimit =
         yield* flowExecutionOps.getStepRetryLimitByPath(stepPath)
@@ -1018,7 +1026,10 @@ const enqueueFlowExecutionJobs = (params: EnqueueJobsParams) =>
       yield* queueService.enqueue(
         SYSTEM_STEP_EXECUTION_QUEUE,
         { todoId, stepPath },
-        retryLimit !== null ? { retryLimit } : undefined,
+        {
+          ...(retryLimit === null ? {} : { retryLimit }),
+          ...(notBefore === undefined ? {} : { notBefore }),
+        },
       )
       yield* Effect.log(
         queueService.queueInTransaction
@@ -1177,14 +1188,19 @@ const persistExternalFlowDispatch = ({
       )
     }
 
-    for (const { todoId, stepPath } of params.systemStepTodos) {
+    for (const { todoId, stepPath, notBefore } of params.systemStepTodos) {
       const retryLimit =
         yield* flowExecutionOps.getStepRetryLimitByPath(stepPath)
       add(
         `${sourceScheduledFlowId}:system-step:${todoId}`,
         SYSTEM_STEP_EXECUTION_QUEUE,
         { todoId, stepPath },
-        retryLimit === null ? undefined : { retryLimit },
+        {
+          ...(retryLimit === null ? {} : { retryLimit }),
+          ...(notBefore === undefined
+            ? {}
+            : { scheduledAt: DateTime.formatIso(notBefore) }),
+        },
       )
     }
 
@@ -1249,6 +1265,11 @@ const drainExternalFlowDispatch = (sourceScheduledFlowId: string) =>
         }
         if (job.scheduledAt === null) {
           yield* queueService.enqueue(job.queue, job.payload, options)
+        } else if (job.queue === SYSTEM_STEP_EXECUTION_QUEUE) {
+          yield* queueService.enqueue(job.queue, job.payload, {
+            ...options,
+            notBefore: DateTime.makeUnsafe(job.scheduledAt),
+          })
         } else {
           const now = yield* DateTime.now
           const scheduledAt = DateTime.makeUnsafe(job.scheduledAt)
@@ -2125,10 +2146,7 @@ const handleFlowExecutionInner = (job: Job<FlowExecutionPayload>) =>
 
           const todoIds: string[] = []
           // Track system step todos for enqueueing after transaction
-          const systemStepTodos: Array<{
-            todoId: string
-            stepPath: string
-          }> = []
+          const systemStepTodos: SystemStepTodo[] = []
           // Track forEach steps with 0 items — need immediate flow-execution
           // to process downstream edges (including __end__)
           const passThroughFlowIds: string[] = []
@@ -2209,6 +2227,25 @@ const handleFlowExecutionInner = (job: Job<FlowExecutionPayload>) =>
 
               // Check if this is a system step (no role)
               const hasRole = yield* flowExecutionOps.targetStepHasRole(flow.id)
+              const org = yield* Effect.serviceOption(OrganisationProvider)
+              const intervalMs = Option.getOrUndefined(
+                org,
+              )?.organisation.stepByPath(flow.targetStepPath)?.forEachIntervalMs
+              const fanOutAt =
+                intervalMs === undefined ? undefined : yield* DateTime.now
+              if (
+                fanOutAt !== undefined &&
+                intervalMs !== undefined &&
+                DateTime.toEpochMillis(fanOutAt) +
+                  (items.length - 1) * intervalMs >
+                  maxFanOutAt
+              ) {
+                return yield* new InvalidScheduleMarkerError({
+                  marker: intervalMs,
+                  reason:
+                    "forEach deliveries exceed the supported UTC date range",
+                })
+              }
 
               // Create barrier scheduled_flow for the forEach step.
               // Each todo completion will enqueue a flow-execution job referencing
@@ -2270,10 +2307,17 @@ const handleFlowExecutionInner = (job: Job<FlowExecutionPayload>) =>
               todoIds.push(...newTodoIds)
 
               if (hasRole === false) {
-                for (const todoId of newTodoIds) {
+                for (const [index, todoId] of newTodoIds.entries()) {
                   systemStepTodos.push({
                     todoId,
                     stepPath: flow.targetStepPath,
+                    ...(fanOutAt !== undefined && intervalMs !== undefined
+                      ? {
+                          notBefore: DateTime.add(fanOutAt, {
+                            milliseconds: index * intervalMs,
+                          }),
+                        }
+                      : {}),
                   })
                 }
               }

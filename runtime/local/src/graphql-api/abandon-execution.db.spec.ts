@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto"
 import { DateTime, Effect, FileSystem, Layer } from "effect"
+import { SqlClient } from "effect/sql"
+import {
+  LocalCedarAuthorizationLive,
+  LocalCedarConfig,
+  LocalCedarConfigDefault,
+} from "@pf/auth-local-cedar"
 import type { StepResource } from "@pf/auth-policy"
 import { type UserContext, systemSchema } from "@pf/graphql-api"
 import {
@@ -7,8 +13,10 @@ import {
   ExecutionQueries,
   FlowExecutionOperations,
   PROCESS_EVENT_QUEUE,
+  ProcessExecutionOperations,
   ScheduledFlowOperations,
   StepCompletionOperations,
+  StepRoleQueries,
   TODO_EVENT_QUEUE,
 } from "@pf/graphql-db-operations"
 import {
@@ -43,6 +51,7 @@ interface AbandonTestResult {
   readonly executionStatus: string | undefined
   readonly abandonedReason: string | null | undefined
   readonly abandonedAt?: DateTime.Utc | null
+  readonly finishedAt?: DateTime.Utc | null
   readonly scheduledFlowIds: string[]
   readonly todoDeleted?: boolean
   readonly todoFailureReason?: string | null
@@ -54,7 +63,11 @@ const fileSystemLayer = Layer.succeed(FileSystem.FileSystem, {
   readFileString: () => Effect.succeed("type Query { _: Boolean }"),
 } as unknown as FileSystem.FileSystem)
 
-const makeContext = (rolePath: string, orgUnitPath: string): UserContext => ({
+const makeContext = (
+  rolePath: string,
+  orgUnitPath: string,
+  viewOnly?: boolean,
+): UserContext => ({
   _requestTime: DateTime.makeUnsafe("2026-04-13T10:00:00.000Z"),
   _userDetails: {
     by: "employee@example.com",
@@ -69,6 +82,17 @@ const makeContext = (rolePath: string, orgUnitPath: string): UserContext => ({
       roles: [rolePath],
       orgUnitPath,
       orgUnitId: orgUnitPath,
+      ...(viewOnly === undefined
+        ? {}
+        : {
+            delegation: {
+              id: "dlg-abandon",
+              generationId: "dsg-abandon",
+              name: "MCP",
+              expiresAt: 1_800_000_000,
+              viewOnly,
+            },
+          }),
     },
     aud: "graphql-api",
     iss: "http://localhost:4020",
@@ -91,13 +115,16 @@ const makeAbandonAuthorizationLayer = (
       }),
   })
 
-const makePendingFlowOrganisation = (suffix: string) => {
+const makePendingFlowOrganisation = (suffix: string, withSupport = false) => {
   const org = new Organisation({ name: `Abandon Org ${suffix}` })
   const operations = new OrgUnit(org, `Abandon Ops ${suffix}`, {
     name: `Abandon Ops ${suffix}`,
     type: "department",
   })
   const employee = new Role(operations, "employee", { name: "Employee" })
+  const supportingRoles = withSupport
+    ? [new Role(operations, "support", { name: "Support" })]
+    : []
   const process = new Process(operations, `abandon-${suffix}`, {
     name: `Abandon ${suffix}`,
     purpose: "Test execution abandonment",
@@ -110,6 +137,7 @@ const makePendingFlowOrganisation = (suffix: string) => {
   const startFlow = process.start(start)
   const review = new Form(startFlow, "Review", {
     role: employee,
+    supportingRoles,
     form: () => ({}),
   })
   startFlow.next(review).end()
@@ -121,6 +149,7 @@ const makePendingFlowOrganisation = (suffix: string) => {
     processPath: normalizePath(process.node.path),
     startStepPath: normalizePath(start.node.path),
     reviewStepPath: normalizePath(review.node.path),
+    supportRolePath: `${normalizePath(operations.node.path)}/support`,
   }
 }
 
@@ -166,6 +195,140 @@ const provideAbandonLayers = <R, A>(
 
 const runSuite = <R>(db: GraphqlDbCase<R>) => {
   describe(`abandonExecution (${db.name})`, () => {
+    it("uses scoped Cedar abandon permits and denies an otherwise authorized view-only Delegation", async () => {
+      const seed = makePendingFlowOrganisation(
+        `${db.name}-capability-${uniqueSuffix()}`,
+        true,
+      )
+      const outsideProcess = new Process(seed.org, "other", {
+        name: "Other",
+        purpose: "Outside the abandon permit",
+      })
+      const outsideStart = new NodeStep(outsideProcess, "Start", {
+        input: () => Effect.succeed({}),
+        output: {},
+        execute: () => Effect.succeed({}),
+      })
+      outsideProcess.start(outsideStart).end()
+      const policy = `
+        permit (
+          principal in PF::Role::${JSON.stringify(seed.supportRolePath)},
+          action == PF::Action::"abandon",
+          resource in PF::Process::${JSON.stringify(seed.processPath)}
+        ) when { resource has role && resource.role == PF::Role::${JSON.stringify(seed.supportRolePath)} };
+      `
+      const authorization = LocalCedarAuthorizationLive.pipe(
+        Layer.provide(
+          Layer.effect(
+            LocalCedarConfig,
+            Effect.map(LocalCedarConfig, (defaults) => ({
+              ...defaults,
+              policiesText: [...defaults.policiesText, policy],
+            })),
+          ).pipe(Layer.provide(LocalCedarConfigDefault())),
+        ),
+      )
+      const jobs: EnqueuedJob[] = []
+
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const { executionId } = yield* seedActiveTodo(db, {
+            organisation: seed.org,
+            orgUnitPath: seed.orgUnitPath,
+            rolePath: seed.supportRolePath,
+            processPath: seed.processPath,
+            startStepPath: seed.startStepPath,
+            todoStepPath: seed.reviewStepPath,
+          })
+          const schema = yield* systemSchema
+          const canAbandonExecutions = schema.resolvers?.Query?.[
+            "canAbandonExecutions"
+          ] as unknown as (
+            parent: unknown,
+            args: unknown,
+            context: UserContext,
+          ) => Effect.Effect<boolean, unknown, unknown>
+          const acting = makeContext(
+            seed.supportRolePath,
+            seed.orgUnitPath,
+            false,
+          )
+          const viewOnly = makeContext(
+            seed.supportRolePath,
+            seed.orgUnitPath,
+            true,
+          )
+          const employee = makeContext(seed.rolePath, seed.orgUnitPath, false)
+          expect(yield* canAbandonExecutions(undefined, {}, acting)).toBe(true)
+          expect(yield* canAbandonExecutions(undefined, {}, employee)).toBe(
+            false,
+          )
+          expect(yield* canAbandonExecutions(undefined, {}, viewOnly)).toBe(
+            false,
+          )
+
+          const operations = yield* ProcessExecutionOperations
+          const outsideId = yield* db.getProcessIdByPath(
+            normalizePath(outsideProcess.node.path),
+          )
+          const { processStateId } = yield* operations.insertProcessState(
+            outsideId,
+            normalizePath(outsideStart.node.path),
+            {},
+          )
+          const outsideExecutionId =
+            yield* operations.insertProcessExecution(processStateId)
+
+          // Exercise the mutation resolver's own Step check, independently of
+          // the GraphQL root-field Cedar guard (which also denies view-only).
+          for (const [id, context] of [
+            [executionId, viewOnly],
+            [outsideExecutionId, acting],
+          ] as const) {
+            expect(
+              yield* abandonExecutionEffect(id, undefined, context),
+            ).toEqual({
+              success: false,
+              error: "Not authorized to abandon this execution",
+            })
+            const queries = yield* ExecutionQueries
+            const [execution] = yield* queries.getExecutions([id])
+            expect(execution?.status).toBe("Running")
+          }
+          expect(jobs).toEqual([])
+          expect(
+            yield* abandonExecutionEffect(executionId, undefined, acting),
+          ).toEqual({
+            success: true,
+            error: null,
+          })
+
+          // Keep the Step and its supporting Role live while removing its
+          // primary Role, so that only the roleless fallback remains.
+          const sql = yield* SqlClient.SqlClient
+          yield* sql`update pf_role set _deleted = true where path = ${seed.rolePath}`
+          expect(yield* canAbandonExecutions(undefined, {}, acting)).toBe(false)
+          const stepRoles = yield* StepRoleQueries
+          const roles = yield* stepRoles.queryRolePathsByStepPaths([
+            seed.reviewStepPath,
+          ])
+          expect(roles.get(seed.reviewStepPath)).toMatchObject({
+            rolePath: null,
+            supportingRolePaths: [],
+          })
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              db.layer,
+              makeQueueLayer(jobs),
+              authorization,
+              fileSystemLayer,
+            ),
+          ),
+        ) as Effect.Effect<void, unknown, never>,
+      )
+    })
+
     it("abandons orphaned running executions by authorizing against pending scheduled work", async () => {
       const enqueuedJobs: EnqueuedJob[] = []
       const authorizedStepPaths: string[] = []
@@ -294,6 +457,7 @@ const runSuite = <R>(db: GraphqlDbCase<R>) => {
               executionStatus: executions[0]?.status,
               abandonedReason: executions[0]?.abandonedReason,
               abandonedAt: executionStatusRow?.abandonedAt ?? null,
+              finishedAt: executionStatusRow?.finishedAt ?? null,
               scheduledFlowIds: yield* db.getScheduledFlowIdsForExecution(
                 activeTodo.executionId,
               ),
@@ -314,6 +478,7 @@ const runSuite = <R>(db: GraphqlDbCase<R>) => {
       expect(result.executionStatus).toBe("Abandoned")
       expect(result.abandonedReason).toBe("stop in-flight work")
       expect(result.abandonedAt).not.toBeNull()
+      expect(result.finishedAt).not.toBeNull()
       expect(result.todoDeleted).toBe(true)
       expect(result.todoFailureReason).toBe("Execution abandoned")
       expect(enqueuedJobs).toEqual([

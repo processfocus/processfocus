@@ -23,6 +23,12 @@ if (!command)
 appendFileSync(
   join(org, "src/org.ts"),
   `
+// The Settings journey needs its Administrator invitation to stay pending.
+new Invitation(org, "e2e-mcp-abandon-admin", {
+  email: "mcp-abandon-admin@example.com",
+  roles: [employee, administrator],
+})
+
 const mcpPurchaseOrdersView = {
   startProcess: purchaseRequest,
   defaultPageSize: 1,
@@ -66,6 +72,12 @@ permit (
     action == PF::Action::"listDelegationTokens",
     resource is PF::ProviderUser
 ) when { principal == resource };
+// Exercise abandon over MCP using a Process-scoped permit in the copied org.
+permit (
+    principal in PF::Role::"/Administrator",
+    action == PF::Action::"abandon",
+    resource in PF::Process::"/finance/purchase-request"
+);
 // This named viewer would otherwise have write and settings access. The shared
 // ceiling must still hold when the app uses its token directly at GraphQL.
 permit (principal is PF::Delegation, action, resource)
