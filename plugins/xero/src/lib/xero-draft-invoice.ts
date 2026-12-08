@@ -33,6 +33,7 @@ export const DraftSalesInvoice = Schema.Struct({
   reference: nonBlank,
   // Stable duplicate-check/idempotency scope when the display adds a suffix.
   duplicateReference: Schema.optional(nonBlank),
+  ignoreVoidedOrDeletedInvoices: Schema.optional(Schema.Boolean),
   type: Schema.Literal("ACCREC"),
   status: Schema.Literal("DRAFT"),
   date: CalendarDate,
@@ -110,6 +111,9 @@ export const DraftInvoiceResult = Schema.Union([
   }),
 ])
 export type DraftInvoiceResult = typeof DraftInvoiceResult.Type
+
+export const isVoidedOrDeletedInvoice = (status: string): boolean =>
+  status === "VOIDED" || status === "DELETED"
 
 export const matchesInvoiceReference = (
   actual: string,

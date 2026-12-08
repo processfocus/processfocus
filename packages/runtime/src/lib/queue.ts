@@ -124,6 +124,8 @@ export interface QueueServiceShape<R = never> {
     options?: {
       readonly retryLimit?: number
       readonly logicalJobId?: string
+      /** Durable earliest delivery time, independent of when enqueue is retried. */
+      readonly notBefore?: DateTime.Utc
     },
   ) => Effect.Effect<string, EnqueueError | InvalidQueueNameError, R>
   /** Same provisional-versus-durable return contract as enqueue. */

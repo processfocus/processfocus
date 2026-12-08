@@ -19,6 +19,7 @@ export {
   DraftInvoiceResult,
   DraftSalesInvoice,
   XeroDraftInvoice,
+  isVoidedOrDeletedInvoice,
   matchesInvoiceReference,
 } from "./lib/xero-draft-invoice"
 export {

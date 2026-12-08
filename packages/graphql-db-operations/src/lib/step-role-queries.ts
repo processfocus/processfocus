@@ -34,14 +34,15 @@ export class StepRoleQueries extends Context.Service<
     ) => Effect.Effect<StepRoleInfo, SqlError>
 
     /**
-     * Query role paths for multiple steps by their paths.
+     * Query role paths for multiple steps by their paths, or for all
+     * non-deleted steps when no paths are supplied.
      * Returns a map from step path to StepRoleInfo.
      *
      * @param stepPaths - Array of step paths to query
      * @returns Map from stepPath -> StepRoleInfo
      */
     readonly queryRolePathsByStepPaths: (
-      stepPaths: string[],
+      stepPaths?: string[],
     ) => Effect.Effect<Map<string, StepRoleInfo>, SqlError>
 
     /**

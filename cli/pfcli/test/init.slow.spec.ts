@@ -37,7 +37,7 @@ const cleanupDir = (dir: string) => {
   rmSync(dir, { force: true, recursive: true })
 }
 
-const adminEmail = "admin@example.com"
+const adminEmail = "first-admin@example.com"
 const googleCredentials = {
   GOOGLE_CLIENT_ID: "test-google-client",
   GOOGLE_CLIENT_SECRET: "test-google-secret",
@@ -46,11 +46,12 @@ const googleCredentials = {
 const scaffoldOrg = (
   providers: readonly string[],
   credentials: Record<string, string>,
+  orgArgument = "./my-org",
 ) => {
   const parentDir = mkdtempSync(join(tmpdir(), "test-pfcli-init-"))
   tempDirs.push(parentDir)
 
-  const orgPath = join(parentDir, "my-org")
+  const orgPath = resolve(parentDir, orgArgument)
   const packedRuntime = findPackedTarball(
     "processfocus-runtime",
     "processfocus-runtime",
@@ -72,13 +73,13 @@ const scaffoldOrg = (
     [
       PFCLI,
       "init",
-      orgPath,
+      orgArgument,
       ...providers.flatMap((provider) => ["--identity-provider", provider]),
       "--email",
       adminEmail,
     ],
     {
-      cwd: WORKSPACE_ROOT,
+      cwd: parentDir,
       env: {
         ...env,
         PFCLI_INIT_RUNTIME_OVERRIDE: `file:${packedRuntime}`,
@@ -107,11 +108,15 @@ describe("pfcli init slow smoke", () => {
   })
 
   it("imports the org during init so the db and frontend JWT exist", () => {
-    const { orgPath, status, output } = scaffoldOrg(["google", "github"], {
-      ...googleCredentials,
-      GITHUB_CLIENT_ID: "test-github-client",
-      GITHUB_CLIENT_SECRET: "test-github-secret",
-    })
+    const { orgPath, status, output } = scaffoldOrg(
+      ["google", "github"],
+      {
+        ...googleCredentials,
+        GITHUB_CLIENT_ID: "test-github-client",
+        GITHUB_CLIENT_SECRET: "test-github-secret",
+      },
+      "./my org",
+    )
     expect(status, output).toBe(0)
     const dbPath = join(orgPath, "db", "pf.db")
     const orgFilePath = join(orgPath, "src", "org.ts")
@@ -158,16 +163,21 @@ describe("pfcli init slow smoke", () => {
 
     expect(build.stdout).toContain("[1/6] Preparing output directory...")
     expect(output).toContain("Google and Github sign-in configured")
+    expect(output.trim()).toEndWith(`Next steps:
+  cd './my org/'
+  bun run dev
+
+Use Google or Github to sign in to the Dashboard as ${adminEmail}.`)
 
     const orgFile = readFileSync(orgFilePath, "utf8")
-    expect(orgFile).toContain('email: "admin@example.com"')
+    expect(orgFile).toContain(`email: "${adminEmail}"`)
     expect(orgFile).toContain("google: {")
     expect(orgFile).toContain("github: {")
     expect(orgFile).not.toContain("passkey:")
 
     const customCedar = readFileSync(customCedarPath, "utf8")
     expect(customCedar).toContain(
-      'principal == PF::ProviderUser::"admin@example.com"',
+      `principal == PF::ProviderUser::"${adminEmail}"`,
     )
     expect(customCedar).toContain(
       'action == PF::Action::"administerOAuthProviders"',
@@ -204,16 +214,21 @@ describe("pfcli init slow smoke", () => {
       credentials: {},
       storedProviders: ["passkey"],
       signIn: "Passkey",
+      setup: `On the first interactive run, your browser will open the registration page. Click Create passkey to register a passkey for ${adminEmail}.
+Automatic passkey setup requires an eligible, pending administrator invitation. It is skipped in CI or with bun run dev --no-open.`,
     },
     {
       providers: ["passkey", "google"],
       credentials: googleCredentials,
       storedProviders: ["google", "passkey"],
       signIn: "Passkey and Google",
+      setup: `On the first interactive run, answer yes when asked to set up a passkey for ${adminEmail}. When the registration page opens, click Create passkey.
+Automatic passkey setup requires an eligible, pending administrator invitation. It is skipped in CI or with bun run dev --no-open.
+Use Google to sign in to the Dashboard as ${adminEmail}.`,
     },
   ])(
     "imports an invite-only org with $providers",
-    ({ providers, credentials, storedProviders, signIn }) => {
+    ({ providers, credentials, storedProviders, signIn, setup }) => {
       const { orgPath, status, output } = scaffoldOrg(providers, credentials)
       expect(status, output).toBe(0)
       expect(output.trim()).toBe(
@@ -227,7 +242,13 @@ describe("pfcli init slow smoke", () => {
       ${signIn} sign-in configured for local development.
 
 ✅ My Org is ready.
-   Start editing in src/org.ts.`,
+   Start editing in src/org.ts.
+
+Next steps:
+  cd ./my-org/
+  bun run dev
+
+${setup}`,
       )
       expect(existsSync(join(orgPath, "drizzle"))).toBe(false)
       expect(
@@ -380,5 +401,6 @@ esac
     expect(output.match(/Invalid issuer URL: invalid-issuer/g)).toHaveLength(1)
     expect(output).not.toContain("sign-in configured")
     expect(output).not.toContain("My Org is ready")
+    expect(output).not.toContain("Next steps:")
   }, 60_000)
 })

@@ -23,6 +23,7 @@ const executionQuery = graphql(`
       startedAt
       finishedAt
       estimatedCompletionAt
+      canAbandonExecution
       steps { id name path status startedAt completedAt }
     }
   }
@@ -50,7 +51,7 @@ const DetailArguments = Schema.Struct({ id: Schema.NonEmptyString })
 
 class ExecutionUnavailable extends Data.TaggedError("ExecutionUnavailable") {}
 
-const executionLink = (origin: string, id: string) =>
+export const executionLink = (origin: string, id: string): string =>
   new URL(`/executions/${encodeURIComponent(id)}`, origin).href
 
 const executionListTool = defineReadTool({
@@ -84,16 +85,17 @@ const executionListTool = defineReadTool({
 const executionDetailTool = defineReadTool({
   name: "get_execution",
   description:
-    "Read the recorded status, timeline, current Steps, Dashboard link, and any runtime completion estimate for an Execution you may view.",
+    "Read the recorded status, timeline, current Steps, Dashboard link, and any runtime completion estimate for an Execution you may view. When abandon_execution is available, canAbandon tells you whether you may abandon this specific Execution.",
   args: DetailArguments,
   failure: "Execution not available.",
-  read: ({ client, origin }, args) =>
+  read: ({ client, origin, canAbandonExecutions }, args) =>
     Effect.gen(function* () {
       const { execution } = yield* Effect.tryPromise(() =>
         client.request(executionQuery, args),
       )
       if (!execution) return yield* new ExecutionUnavailable()
-      const { steps, estimatedCompletionAt, ...progress } = execution
+      const { steps, estimatedCompletionAt, canAbandonExecution, ...progress } =
+        execution
       const isCurrent = (step: (typeof steps)[number]) =>
         step.status === "Waiting" || step.status === "Correction Required"
       return {
@@ -103,6 +105,9 @@ const executionDetailTool = defineReadTool({
           progress.status === "Running" ? steps.filter(isCurrent) : [],
         link: executionLink(origin, progress.id),
         ...(estimatedCompletionAt == null ? {} : { estimatedCompletionAt }),
+        ...(canAbandonExecutions
+          ? { canAbandon: canAbandonExecution === true }
+          : {}),
       }
     }),
 })

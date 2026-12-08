@@ -2,6 +2,7 @@ import "server-only"
 import {
   type Session,
   hasVerifiedGoogleWorkspace,
+  isConsoleWorkspaceSession,
   requiresGoogleWorkspace,
   subjects,
 } from "@pf/auth-session"
@@ -13,6 +14,7 @@ export async function acceptVerifiedSession(
   session: Session,
   accessToken: string,
 ): Promise<Session | null> {
+  if (isConsoleWorkspaceSession(session)) return null
   if (
     requiresGoogleWorkspace() &&
     !hasVerifiedGoogleWorkspace(session, Date.now())

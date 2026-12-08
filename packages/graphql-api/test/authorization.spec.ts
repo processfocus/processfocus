@@ -128,7 +128,7 @@ const stepRoleLayer = Layer.succeed(StepRoleQueries, {
       startsProcess: true,
       embedded: false,
     }),
-  queryRolePathsByStepPaths: (_stepPaths: string[]) =>
+  queryRolePathsByStepPaths: () =>
     Effect.succeed(
       new Map<
         string,
@@ -172,7 +172,7 @@ const failedSystemStartAbandonLayer = Layer.mergeAll(
         startsProcess: true,
         embedded: false,
       }),
-    queryRolePathsByStepPaths: (stepPaths: string[]) =>
+    queryRolePathsByStepPaths: (stepPaths = []) =>
       Effect.succeed(
         new Map(
           stepPaths.map((stepPath) => [
@@ -254,8 +254,7 @@ describe("checkStepAuthorization", () => {
           startsProcess: false,
           embedded: false,
         }),
-      queryRolePathsByStepPaths: (_stepPaths: string[]) =>
-        Effect.succeed(new Map()),
+      queryRolePathsByStepPaths: () => Effect.succeed(new Map()),
       queryRoleIdByPath: (_rolePath: string) => Effect.succeed(undefined),
     })
 
@@ -308,8 +307,7 @@ describe("checkStepAuthorization", () => {
           startsProcess: true,
           embedded: false,
         }),
-      queryRolePathsByStepPaths: (_stepPaths: string[]) =>
-        Effect.succeed(new Map()),
+      queryRolePathsByStepPaths: () => Effect.succeed(new Map()),
       queryRoleIdByPath: (_rolePath: string) => Effect.succeed(undefined),
     })
 
@@ -336,8 +334,7 @@ describe("checkStepAuthorization", () => {
           startsProcess: true,
           embedded: false,
         }),
-      queryRolePathsByStepPaths: (_stepPaths: string[]) =>
-        Effect.succeed(new Map()),
+      queryRolePathsByStepPaths: () => Effect.succeed(new Map()),
       queryRoleIdByPath: (_rolePath: string) => Effect.succeed(undefined),
     })
 
@@ -692,7 +689,7 @@ describe("filterAuthorizedDrafts", () => {
         startsProcess: true,
         embedded: false,
       }),
-    queryRolePathsByStepPaths: (paths) =>
+    queryRolePathsByStepPaths: (paths = []) =>
       Effect.succeed(
         new Map(
           paths.map((path) => [
@@ -817,7 +814,7 @@ describe("filterAuthorizedDrafts", () => {
           startsProcess: true,
           embedded: true,
         }),
-      queryRolePathsByStepPaths: (paths: string[]) =>
+      queryRolePathsByStepPaths: (paths = []) =>
         Effect.succeed(
           new Map(
             paths.map((path) => [
@@ -1216,7 +1213,7 @@ describe("filterAuthorizedExecutions", () => {
             startsProcess: false,
             embedded: false,
           }),
-        queryRolePathsByStepPaths: (_stepPaths: string[]) =>
+        queryRolePathsByStepPaths: () =>
           Effect.succeed(
             new Map([
               [
@@ -1413,7 +1410,7 @@ describe("filterAuthorizedExecutions", () => {
             startsProcess: false,
             embedded: false,
           }),
-        queryRolePathsByStepPaths: (stepPaths: string[]) =>
+        queryRolePathsByStepPaths: (stepPaths = []) =>
           Effect.succeed(
             new Map(
               stepPaths.map((stepPath) => [

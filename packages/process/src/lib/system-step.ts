@@ -196,7 +196,10 @@ export type SystemStepProps<
 > = SystemStepPropsBase<TOutput> &
   (TIsForEach extends true
     ? {
-        forEach: ForEachConfig<TState, TSteps, TInput>
+        forEach: ForEachConfig<TState, TSteps, TInput> & {
+          /** Positive whole milliseconds between initial item deliveries. */
+          readonly intervalMs?: number
+        }
         input?: never
       }
     : {
@@ -249,6 +252,7 @@ export abstract class SystemStep<
   TIsForEach extends boolean = false,
 > extends Step<TState, TOutput, TId, false, TIsForEach> {
   override readonly isSystemStep = true
+  override readonly forEachIntervalMs: number | undefined = undefined
   readonly longDuration: boolean
 
   /**
@@ -314,6 +318,16 @@ export abstract class SystemStep<
       }
     }
     this.retries = props.retries
+    const intervalMs = props.forEach?.intervalMs
+    if (
+      intervalMs !== undefined &&
+      (!Number.isSafeInteger(intervalMs) || intervalMs <= 0)
+    ) {
+      throw new Error(
+        `Step "${id}" has invalid forEach.intervalMs: ${intervalMs}. Must be a positive safe integer.`,
+      )
+    }
+    this.forEachIntervalMs = intervalMs
     if (props.forEach) {
       this._forEachItemsFn = props.forEach.items
       // Override brand property for cross-bundle detection

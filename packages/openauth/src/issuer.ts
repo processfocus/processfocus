@@ -285,6 +285,7 @@ const buildProviderOptions = <Properties>(
 
         const response = yield* callbacks.success(
           {
+            redirectURI: authorization.redirect_uri,
             subject(type, subjectProps, opts) {
               return Effect.gen(function* () {
               const subject =

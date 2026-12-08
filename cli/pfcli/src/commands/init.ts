@@ -33,6 +33,11 @@ const JsonObject = Schema.Record(Schema.String, Schema.Unknown)
 
 const toLiteral = (value: string) => JSON.stringify(value)
 
+const shellQuote = (value: string) =>
+  /^[a-zA-Z0-9_./:-]+$/.test(value)
+    ? value
+    : `'${value.replaceAll("'", "'\\''")}'`
+
 const providerEnvVar = (provider: OAuthProviderName, suffix: string) =>
   `${provider.replace(/[^a-z0-9]/gi, "_").toUpperCase()}_${suffix}`
 
@@ -564,7 +569,8 @@ export const runInit = (
     )
     const passkeyEnabled = providers.includes("passkey")
 
-    const absolutePath = path.resolve(process.cwd(), orgPath)
+    const cwd = process.cwd()
+    const absolutePath = path.resolve(cwd, orgPath)
     const dirName = path.basename(absolutePath)
     const packageName = dirName.toLowerCase().replace(/[^a-z0-9-_]/g, "-")
 
@@ -650,16 +656,48 @@ export const runInit = (
         },
       })
 
+      const oauthNames = oauthProviders.map(providerDisplayName)
       const signInMethods = [
         ...(passkeyEnabled ? ["Passkey"] : []),
-        ...oauthProviders.map(providerDisplayName),
+        ...oauthNames,
       ]
       yield* Console.log(
         `      ${signInMethods.join(" and ")} sign-in configured for local development.`,
       )
-      yield* Console.log(
-        `\n✅ ${orgName} is ready.\n   Start editing in ${orgSource}.`,
-      )
+
+      const nextSteps = [
+        `\n✅ ${orgName} is ready.`,
+        `   Start editing in ${orgSource}.`,
+        "",
+        "Next steps:",
+      ]
+      const relativePath = path.relative(cwd, absolutePath)
+      if (relativePath) {
+        const directory = `${relativePath.split(path.sep).join("/")}/`
+        const cdPath =
+          path.isAbsolute(relativePath) || directory.startsWith("../")
+            ? directory
+            : `./${directory}`
+        nextSteps.push(`  cd ${shellQuote(cdPath)}`)
+      }
+      nextSteps.push("  bun run dev", "")
+
+      if (passkeyEnabled) {
+        const passkeySetup =
+          oauthNames.length === 0
+            ? `On the first interactive run, your browser will open the registration page. Click Create passkey to register a passkey for ${adminEmail}.`
+            : `On the first interactive run, answer yes when asked to set up a passkey for ${adminEmail}. When the registration page opens, click Create passkey.`
+        nextSteps.push(
+          passkeySetup,
+          "Automatic passkey setup requires an eligible, pending administrator invitation. It is skipped in CI or with bun run dev --no-open.",
+        )
+      }
+      if (oauthNames.length > 0) {
+        nextSteps.push(
+          `Use ${oauthNames.join(" or ")} to sign in to the Dashboard as ${adminEmail}.`,
+        )
+      }
+      yield* Console.log(nextSteps.join("\n"))
     }).pipe(
       Effect.catchCauseIf(
         (cause) => !Cause.hasInterruptsOnly(cause),

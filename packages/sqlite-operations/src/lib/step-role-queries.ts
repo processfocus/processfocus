@@ -1,4 +1,5 @@
-import { and, asc, eq, inArray, isNull, or } from "drizzle-orm"
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm"
+import { alias } from "drizzle-orm/sqlite-core"
 import { Effect, Layer } from "effect"
 import * as schema from "@pf/drizzle-sqlite"
 import { type StepRoleInfo, StepRoleQueries } from "@pf/graphql-db-operations"
@@ -86,18 +87,19 @@ export const SqliteStepRoleQueriesLive = Layer.effect(
           }
         }),
 
-      queryRolePathsByStepPaths: (stepPaths: string[]) =>
+      queryRolePathsByStepPaths: (stepPaths?: string[]) =>
         Effect.gen(function* () {
-          if (stepPaths.length === 0) {
+          if (stepPaths?.length === 0) {
             return new Map<string, StepRoleInfo>()
           }
 
-          // Query all steps with their roles and startsProcess info
-          const stepInfoResults = yield* db
+          const supportingRole = alias(schema.role, "supporting_role")
+          const rows = yield* db
             .select({
-              stepId: schema.step.id,
               stepPath: schema.step.path,
               rolePath: schema.role.path,
+              roleDeleted: schema.role._deleted,
+              supportingRolePath: supportingRole.path,
               canStartProcess: schema.stepItsCanStartProcess.canStartProcess,
               embedded: schema.step.embedded,
             })
@@ -107,72 +109,54 @@ export const SqliteStepRoleQueriesLive = Layer.effect(
               schema.stepItsCanStartProcess,
               eq(schema.step.id, schema.stepItsCanStartProcess.id),
             )
-            .where(
+            .leftJoin(
+              schema.stepSupportingRole,
               and(
-                inArray(schema.step.path, stepPaths),
-                eq(schema.step._deleted, false),
-                or(isNull(schema.role.id), eq(schema.role._deleted, false)),
+                eq(schema.stepSupportingRole.stepId, schema.step.id),
+                eq(schema.stepSupportingRole._deleted, sql`0`),
               ),
             )
+            .leftJoin(
+              supportingRole,
+              and(
+                eq(schema.stepSupportingRole.roleId, supportingRole.id),
+                eq(supportingRole._deleted, false),
+              ),
+            )
+            .where(
+              and(
+                eq(schema.step._deleted, sql`0`),
+                stepPaths && inArray(schema.step.path, stepPaths),
+              ),
+            )
+            .orderBy(asc(schema.stepSupportingRole.createdAt))
 
-          // Single batch query for all supporting roles
-          const stepIds = stepInfoResults.map((s) => s.stepId)
-          const allSupporting =
-            stepIds.length > 0
-              ? yield* db
-                  .select({
-                    stepPath: schema.step.path,
-                    rolePath: schema.role.path,
-                  })
-                  .from(schema.stepSupportingRole)
-                  .innerJoin(
-                    schema.role,
-                    eq(schema.stepSupportingRole.roleId, schema.role.id),
-                  )
-                  .innerJoin(
-                    schema.step,
-                    eq(schema.stepSupportingRole.stepId, schema.step.id),
-                  )
-                  .where(
-                    and(
-                      inArray(schema.step.id, stepIds),
-                      eq(schema.stepSupportingRole._deleted, false),
-                      eq(schema.role._deleted, false),
-                    ),
-                  )
-                  .orderBy(asc(schema.stepSupportingRole.createdAt))
-              : []
-
-          // Group supporting roles by step path
-          const supportingByPath = new Map<string, string[]>()
-          for (const r of allSupporting) {
-            const paths = supportingByPath.get(r.stepPath)
-            if (paths) {
-              paths.push(r.rolePath)
-            } else {
-              supportingByPath.set(r.stepPath, [r.rolePath])
+          const rolesByPath = new Map<
+            string,
+            StepRoleInfo & { supportingRolePaths: string[] }
+          >()
+          for (const row of rows) {
+            const roleInfo = rolesByPath.get(row.stepPath) ?? {
+              ...(row.roleDeleted
+                ? emptyResult
+                : {
+                    rolePath: row.rolePath,
+                    startsProcess: row.canStartProcess,
+                    embedded: row.embedded,
+                  }),
+              supportingRolePaths: [],
             }
+            if (!row.roleDeleted && row.supportingRolePath !== null)
+              roleInfo.supportingRolePaths.push(row.supportingRolePath)
+            rolesByPath.set(row.stepPath, roleInfo)
           }
-
-          // Build result map
-          const map = new Map<string, StepRoleInfo>()
-
-          // Initialize all requested steps with empty result
-          for (const p of stepPaths) {
-            map.set(p, { ...emptyResult })
-          }
-
-          // Update with actual step info + batched supporting roles
-          for (const s of stepInfoResults) {
-            map.set(s.stepPath, {
-              rolePath: s.rolePath,
-              supportingRolePaths: supportingByPath.get(s.stepPath) ?? [],
-              startsProcess: s.canStartProcess,
-              embedded: s.embedded,
-            })
-          }
-
-          return map
+          if (stepPaths === undefined) return rolesByPath
+          return new Map<string, StepRoleInfo>(
+            stepPaths.map((path) => [
+              path,
+              rolesByPath.get(path) ?? emptyResult,
+            ]),
+          )
         }),
 
       queryRoleIdByPath: (rolePath: string) =>

@@ -826,6 +826,11 @@ type Query {
   This is a single-row read. It does not page or scan execution history.
   """
   execution(id: ID!): Execution
+  """
+  True when Cedar permits the current caller to abandon on at least one Step
+  of this organisation. Each Execution still requires its own authorization.
+  """
+  canAbandonExecutions: Boolean!
   # Current logged-in provider user
   currentProviderUser: ProviderUser!
   """

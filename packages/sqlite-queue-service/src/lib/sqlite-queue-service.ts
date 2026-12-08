@@ -197,6 +197,7 @@ const QueueLive = Layer.effect(
         options?: {
           readonly retryLimit?: number
           readonly logicalJobId?: string
+          readonly notBefore?: DateTime.Utc
         },
       ) =>
         Effect.gen(function* () {
@@ -212,7 +213,7 @@ const QueueLive = Layer.effect(
               queue,
               jobPayload: payload as Record<string, unknown>,
               jobRetryLimit: maxAttempts,
-              availableAt: requestTime,
+              availableAt: options?.notBefore ?? requestTime,
               lockedUntil: null,
               createdAt: requestTime,
               updatedAt: requestTime,

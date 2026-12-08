@@ -18,6 +18,7 @@ import {
   RadioField,
   ReadOnly,
   SuggestionField,
+  TableField,
   TextArea,
   TextBlock,
   TextFieldFrom,
@@ -110,6 +111,63 @@ afterEach(async () => {
 })
 
 const draftId = "process-start-draft-/purchase/Submit"
+
+test("renders read-only table rows under their authored column headings", async () => {
+  await act(async () =>
+    root.render(
+      <EffectSchemaForm
+        schema={Schema.Struct({
+          invoices: TableField(
+            {
+              recipient: Schema.String.annotate({ title: "Bill payer" }),
+              amount: Schema.String.annotate({ title: "Amount due" }),
+            },
+            { label: "Invoice preview" },
+          ),
+        })}
+        defaultValues={{
+          invoices: [
+            { amount: "NZD 12.00", recipient: "Family" },
+            { recipient: "", amount: "↳ Tuition" },
+          ],
+        }}
+        onSubmit={async () => {}}
+      >
+        {() => null}
+      </EffectSchemaForm>,
+    ),
+  )
+  const text = (selector: string) =>
+    Array.from(container.querySelectorAll(selector), (cell) => cell.textContent)
+  expect(text("th")).toEqual(["Bill payer", "Amount due"])
+  expect(text("td")).toEqual(["Family", "NZD 12.00", "", "↳ Tuition"])
+})
+
+test("renders each list row's nested table from its own history", async () => {
+  await act(async () =>
+    root.render(
+      <EffectSchemaForm
+        schema={Schema.Struct({
+          items: ListField({ history: TableField({ event: Schema.String }) }),
+        })}
+        defaultValues={{
+          items: [
+            { history: [] },
+            { history: [{ event: "Issued" }, { event: "Returned" }] },
+          ],
+        }}
+        onSubmit={async () => {}}
+      >
+        {() => null}
+      </EffectSchemaForm>,
+    ),
+  )
+  expect(
+    Array.from(container.querySelectorAll("table"), (table) =>
+      Array.from(table.querySelectorAll("td"), (cell) => cell.textContent),
+    ),
+  ).toEqual([["No rows"], ["Issued", "Returned"]])
+})
 
 test.each([
   ["", false],

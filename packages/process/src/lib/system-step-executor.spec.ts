@@ -9,6 +9,24 @@ import { type AuthorTaggedError, CurrentStepJobContext } from "./system-step"
 import { makeSystemStepExecutor } from "./system-step-executor"
 import { describe, expect, it } from "bun:test"
 
+it("rejects invalid forEach intervals while constructing the model", () => {
+  for (const intervalMs of [0, -1, 0.5, NaN, Infinity, Number.MAX_VALUE]) {
+    const organisation = new Organisation({ name: "Test" })
+    const process = new Process(organisation, "process", {
+      name: "Test",
+      purpose: "Test",
+    })
+    expect(
+      () =>
+        new NodeStep(process, "fanOut", {
+          forEach: { items: () => Effect.succeed([]), intervalMs },
+          output: {},
+          execute: () => Effect.succeed({}),
+        }),
+    ).toThrow(/invalid forEach\.intervalMs/)
+  }
+})
+
 const createExecutor = (
   executeEffect: Effect.Effect<
     Record<string, unknown>,

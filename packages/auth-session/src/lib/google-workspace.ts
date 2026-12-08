@@ -3,6 +3,24 @@ import type { Session } from "./subjects"
 
 export const WORKSPACE_GOOGLE_CONFIGURATION = "workspace"
 
+export const CONSOLE_WORKSPACE_CALLBACK_PATH = "/api/auth/callback/workspace"
+
+export function consoleWorkspaceCallback(origin: string): URL {
+  return new URL(CONSOLE_WORKSPACE_CALLBACK_PATH, origin)
+}
+
+export function isConsoleWorkspaceCallback(callback: URL): boolean {
+  return (
+    callback.pathname === CONSOLE_WORKSPACE_CALLBACK_PATH ||
+    callback.pathname === `${CONSOLE_WORKSPACE_CALLBACK_PATH}/`
+  )
+}
+
+/** Read only from an already verified session. */
+export function isConsoleWorkspaceSession(session: Session): boolean {
+  return "sso" in session && session.sso?.consoleWorkspace === true
+}
+
 export const googleWorkspaceEnabledConfig = Config.option(
   Config.Boolean("GOOGLE_WORKSPACE_ENABLED"),
 ).pipe(Config.map(Option.getOrElse(() => false)))

@@ -88,6 +88,7 @@ const fastClock = Object.assign(Clock.Clock.defaultValue(), {
 const harness = (
   options: {
     readonly status?: string
+    readonly replaceVoided?: boolean
     readonly reference?: string
     readonly failRead?: boolean
     readonly loseWriteResponse?: boolean
@@ -101,9 +102,12 @@ const harness = (
 ) => {
   const requests: { method: string; path: string; key: string | undefined }[] =
     []
-  const invoices: ReturnType<typeof existing>[] = options.status
-    ? [existing(options.status, options.reference)]
-    : []
+  const voidedId = "10000000-0000-0000-0000-000000000002"
+  const invoices: ReturnType<typeof existing>[] = options.replaceVoided
+    ? [{ ...existing("VOIDED"), InvoiceID: voidedId }]
+    : options.status
+      ? [existing(options.status, options.reference)]
+      : []
   let writes = 0
   let firstWrite = true
   let reads = 0
@@ -186,7 +190,12 @@ const harness = (
         expect(raw).not.toHaveProperty("Invoices.0.InvoiceNumber")
         const key = request.headers["idempotency-key"]
         expect(key).toBe(
-          xeroDraftIdempotencyKey("fixture-tenant", contactId, input.reference),
+          xeroDraftIdempotencyKey(
+            "fixture-tenant",
+            contactId,
+            input.reference,
+            options.replaceVoided ? [voidedId] : [],
+          ),
         )
         if (!key) throw new Error("Missing idempotency key")
         if (!keys.has(key)) {
@@ -242,7 +251,7 @@ const harness = (
           }
         : options.missingRecipientIntent
           ? legacyInput
-          : input,
+          : { ...input, ignoreVoidedOrDeletedInvoices: options.replaceVoided },
     ),
   )
   const run = () =>
@@ -351,13 +360,19 @@ describe("Draft-only Xero creation", () => {
     await expect(h.run()).rejects.toThrow()
     expect(h.writes()).toBe(0)
   })
-  it("recovers a lost write response through a fresh lookup without another write", async () => {
-    const h = harness({ loseWriteResponse: true })
-    await expect(h.run()).rejects.toThrow("timed out")
-    h.expireKeys()
-    expect(await h.run()).toMatchObject({ kind: "skipped-existing" })
-    expect(h.writes()).toBe(1)
-  })
+  it.each([false, true])(
+    "recovers a lost write response without another write (replacing voided: %s)",
+    async (replaceVoided) => {
+      const h = harness({ loseWriteResponse: true, replaceVoided })
+      await expect(h.run()).rejects.toThrow("timed out")
+      h.expireKeys()
+      expect(await h.run()).toMatchObject({
+        kind: "skipped-existing",
+        existingInvoices: [{ invoiceId, status: "DRAFT" }],
+      })
+      expect(h.writes()).toBe(1)
+    },
+  )
   it("coalesces competing executions with the same stable provider key", async () => {
     const h = harness({ concurrent: true })
     expect(await h.concurrent()).toHaveLength(2)

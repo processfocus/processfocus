@@ -129,6 +129,7 @@ import {
   restartExecution,
   submitPublicCompletion,
 } from "@pf/process-execution"
+import { canAbandonAnyStep } from "@pf/process-execution/authorization"
 import {
   PUBLIC_TODO_TOKEN_AUDIENCE,
   buildPublicTodoUrl,
@@ -1709,6 +1710,11 @@ export const systemSchema = Effect.gen(function* () {
             })),
           }
         }),
+      canAbandonExecutions: (
+        _parent: unknown,
+        _args: unknown,
+        context: UserContext,
+      ) => buildStepPrincipal(context).pipe(Effect.flatMap(canAbandonAnyStep)),
       execution: (
         _parent: unknown,
         args: { readonly id: string },

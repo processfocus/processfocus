@@ -1,7 +1,7 @@
 "use client"
 
 import type { StandardSchemaV1 } from "@standard-schema/spec"
-import { useStore } from "@tanstack/react-form"
+import { getBy, useStore } from "@tanstack/react-form"
 import { Schema, SchemaAST } from "effect"
 import {
   type ReactNode,
@@ -31,6 +31,7 @@ import {
   type FormRequestData,
   FormStaticText,
   FormSuggestionInput,
+  FormTableInput,
   FormTextAreaInput,
   LINK_TEXT_SYMBOL,
   LINK_URL_SYMBOL,
@@ -549,12 +550,85 @@ export function EffectSchemaForm({
           property.type.types.some((member) => member._tag === "Boolean"))
       const readOnly = isReadOnlyField(fieldSchema)
       if (readOnly && !(boolean && readOnlyCheckboxFields?.includes(path))) {
-        let value: unknown = defaultValues
-        for (const part of path.split("."))
-          value =
-            typeof value === "object" && value !== null
-              ? Reflect.get(value, part)
-              : undefined
+        // List indices follow the current rows when earlier rows are removed.
+        const value: unknown = getBy(
+          path.includes("[") ? values : defaultValues,
+          path,
+        )
+        if (
+          fieldAnnotation(property.type, FormTableInput) &&
+          property.type._tag === "Arrays"
+        ) {
+          const item = property.type.rest[0]
+          if (item?._tag !== "Objects")
+            throw new Error("Browser form tables must contain structs")
+          const columns = item.propertySignatures.map((column) => {
+            const name = String(column.name)
+            const heading =
+              fieldAnnotation(column.type, FormLabel) ??
+              fieldAnnotation(column.type, "title")
+            return {
+              name,
+              heading: typeof heading === "string" ? heading : name,
+            }
+          })
+          const rows: readonly unknown[] = Array.isArray(value) ? value : []
+          return (
+            <div key={path} className="min-w-0 max-w-full overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <caption className="pb-2 text-left font-medium">
+                  {label}
+                  {typeof description === "string" && (
+                    <span className="block text-muted-foreground font-normal">
+                      {description}
+                    </span>
+                  )}
+                </caption>
+                <thead>
+                  <tr>
+                    {columns.map((column) => (
+                      <th
+                        key={column.name}
+                        scope="col"
+                        className="border-b px-2 py-1"
+                      >
+                        {column.heading}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.length === 0 && (
+                    <tr>
+                      <td colSpan={columns.length} className="px-2 py-1">
+                        No rows
+                      </td>
+                    </tr>
+                  )}
+                  {rows.map((row, index) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: static read-only rows can repeat
+                    <tr key={index} className="border-b align-top">
+                      {columns.map((column) => {
+                        const cell =
+                          row !== null && typeof row === "object"
+                            ? Reflect.get(row, column.name)
+                            : undefined
+                        return (
+                          <td
+                            key={column.name}
+                            className="whitespace-pre-wrap px-2 py-1"
+                          >
+                            {String(cell ?? "")}
+                          </td>
+                        )
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        }
         return (
           <fieldset
             key={path}
@@ -742,6 +816,13 @@ export function EffectSchemaForm({
       }
       const lookupField = prefix.includes("[") ? String(property.name) : path
       const lookupMetadata = fieldAnnotation(property.type, FormLookupInput)
+      const emptyMessage =
+        typeof lookupMetadata === "object" &&
+        lookupMetadata !== null &&
+        "emptyMessage" in lookupMetadata &&
+        typeof lookupMetadata.emptyMessage === "string"
+          ? lookupMetadata.emptyMessage
+          : undefined
       if (
         lookup &&
         stepPath &&
@@ -766,6 +847,7 @@ export function EffectSchemaForm({
                 stepPath={stepPath}
                 field={lookupField}
                 label={label}
+                emptyMessage={emptyMessage}
                 disabled={disabled}
                 options={lookupOptions}
                 binding={requestData?.lookups?.[path]}
@@ -835,6 +917,7 @@ export function EffectSchemaForm({
                 values={values}
                 options={lookupOptions}
                 label={label}
+                emptyMessage={emptyMessage}
                 disabled={disabled}
               />
             )}
