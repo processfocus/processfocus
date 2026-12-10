@@ -10,6 +10,7 @@ import { join } from "node:path"
 import { parse } from "yaml"
 import {
   RELEASE_PACKAGES,
+  RELEASE_TAG,
   RELEASE_VERSION,
   assertReleaseManifest,
   releaseConfiguration,
@@ -22,7 +23,7 @@ const manifest = () => ({
   name: "processfocus",
   version: RELEASE_VERSION,
   license: "SEE LICENSE IN LICENSE.md",
-  publishConfig: { access: "public", tag: "next" },
+  publishConfig: { access: "public", tag: RELEASE_TAG },
   dependencies: { "@processfocus/runtime": RELEASE_VERSION },
 })
 
@@ -52,9 +53,14 @@ test("the fixed group contains the publication packages", () => {
 
 test("packed manifests fail closed on nonmembers, tags, private packages and dependency leaks", () => {
   for (const patch of [
-    { version: "0.1.0" },
+    { version: `${RELEASE_VERSION}+wrong` },
     { private: true },
-    { publishConfig: { access: "public", tag: "latest" } },
+    {
+      publishConfig: {
+        access: "public",
+        tag: String(RELEASE_TAG) === "next" ? "latest" : "next",
+      },
+    },
     { license: "MIT" },
     { dependencies: { "@pf/process": "1.0.0" } },
     { dependencies: { "@processfocus/runtime": "workspace:*" } },
@@ -236,7 +242,7 @@ test("PRs cannot reach OIDC and publication requires an explicit protected opt-i
   expect(packageList).toBeDefined()
   expect(JSON.parse(packageList ?? "null")).toEqual(RELEASE_PACKAGES)
   expect(release.match(/npm publish[^\n]+/g)).toEqual([
-    'npm publish "$package" --dry-run --ignore-scripts --access public --tag next',
-    'npm publish "$package" --ignore-scripts --access public --tag next --provenance',
+    'npm publish "$package" --dry-run --ignore-scripts --access public --tag "$tag"',
+    'npm publish "$package" --ignore-scripts --access public --tag "$tag" --provenance',
   ])
 })

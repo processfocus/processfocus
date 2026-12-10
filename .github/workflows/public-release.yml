@@ -1,15 +1,15 @@
-name: Public prerelease
+name: Public release
 
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Verify OIDC, rehearse, publish to next, or promote next to latest
+        description: Verify OIDC, rehearse, publish (stable to latest, previews to next), or promote a stable version
         type: choice
         default: verify-oidc
         options: [verify-oidc, rehearse, publish, promote-latest]
       version:
-        description: Exact published prerelease version to promote (promote-latest only)
+        description: Exact published stable version to promote (promote-latest only)
         type: string
         required: false
 
@@ -102,15 +102,28 @@ jobs:
           sha256sum --check SHA256SUMS
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
+          import { execFileSync } from 'node:child_process';
           import { readdirSync, readFileSync } from 'node:fs';
           const receipt = JSON.parse(readFileSync('release.json', 'utf8'));
           assert.equal(receipt.sourceCommit, process.env.GITHUB_SHA);
+          const base = '(?:0|[1-9]\\d*)';
+          const versionPattern = new RegExp(`^${base}\\.${base}\\.${base}(-next\\.${base})?$`);
+          const match = versionPattern.exec(receipt.version);
+          assert(match, 'Unsupported release version');
+          assert.equal(receipt.tag, match[1] ? 'next' : 'latest');
           const tarballs = readdirSync('.').filter((name) => name.endsWith('.tgz')).sort();
           const expected = receipt.packages.map((pkg) => pkg.tarball).sort();
           assert.deepEqual(tarballs, expected);
+          for (const { name, tarball } of receipt.packages) {
+            const manifest = JSON.parse(execFileSync('tar', ['-xOzf', tarball, 'package/package.json']));
+            assert.equal(manifest.name, name);
+            assert.equal(manifest.version, receipt.version);
+            assert.equal(manifest.publishConfig.tag, receipt.tag);
+          }
           NODE
+          tag=$(jq -er .tag release.json)
           for package in ./*.tgz; do
-            npm publish "$package" --dry-run --ignore-scripts --access public --tag next
+            npm publish "$package" --dry-run --ignore-scripts --access public --tag "$tag"
           done
 
   reviewed-artifacts:
@@ -157,8 +170,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          tag=$(jq -er .tag release.json)
           for package in ./*.tgz; do
-            npm publish "$package" --ignore-scripts --access public --tag next --provenance
+            npm publish "$package" --ignore-scripts --access public --tag "$tag" --provenance
           done
 
   promote-latest:
@@ -185,9 +199,9 @@ jobs:
           pending=$(node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           const version = process.env.PROMOTION_VERSION;
-          const prerelease = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-next\.(0|[1-9]\d*)$/;
-          const target = version.match(prerelease);
-          assert(target, 'Supply an exact next.N version');
+          const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+          const target = version.match(stable);
+          assert(target, 'Supply an exact stable version (X.Y.Z)');
           const targetParts = target.slice(1).map(BigInt);
           const pending = [];
           for (const name of JSON.parse(process.env.NPM_PACKAGES)) {
@@ -198,14 +212,13 @@ jobs:
             assert.equal(response.status, 200, `Cannot read ${name} on npm`);
             const { versions, 'dist-tags': tags } = await response.json();
             assert.equal(versions?.[version]?.version, version, `${name}@${version} is not published`);
-            assert.equal(tags?.next, version, `${name}: next does not point to ${version}`);
             console.error(`${name}: latest=${tags.latest}, next=${tags.next}`);
             if (tags.latest === version) continue;
-            const current = tags.latest?.match(prerelease);
-            assert(current, `${name}: latest must already point to a next.N prerelease`);
+            const current = tags.latest?.replace(/-next\.(0|[1-9]\d*)$/, '').match(stable);
+            assert(current, `${name}: latest must point to a stable or next.N version`);
             const currentParts = current.slice(1).map(BigInt);
             const firstDifference = currentParts.findIndex((part, index) => part !== targetParts[index]);
-            assert(currentParts[firstDifference] < targetParts[firstDifference], `${name}: refusing to move latest backwards`);
+            assert(firstDifference === -1 || currentParts[firstDifference] < targetParts[firstDifference], `${name}: refusing to move latest backwards`);
             pending.push(`${name}@${version}`);
           }
           console.log(pending.join('\n'));
