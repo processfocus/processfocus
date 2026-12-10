@@ -36,7 +36,7 @@ Feature: GraphQL subscriptions
     And I submit the process form
     Then the todo count in the sidebar should increase
     When I visit the to-dos page
-    Then I should see a todo card with a Do action for "Approve purchase request"
+    Then I should see a todo card with a View action for "Approve purchase request"
     When I filter the todo queue by status "Active"
     Then the "Active" filter should be selected and show "Approve purchase request"
     When I sort the todo queue by "Alphabetical"

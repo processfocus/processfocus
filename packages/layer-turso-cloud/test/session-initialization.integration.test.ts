@@ -9,7 +9,6 @@ import {
   Fiber,
   Layer,
   Logger,
-  Metric,
   Redacted,
   Tracer,
 } from "effect"
@@ -247,41 +246,18 @@ const run = <A, E>(
     ),
   )
 
-it("counts successful and failed Turso requests with bounded labels", async () => {
-  const counters = await run(
+it("preserves upstream HTTP status and distinguishes SQL failures", async () => {
+  await run(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
-      yield* sql.unsafe("SELECT 1")
       failHttpStatus = 502
       const upstreamFailure = yield* Effect.flip(sql.unsafe("SELECT 2"))
       expect(getTursoHttpStatus(upstreamFailure)).toBe(502)
       const sqlFailure = yield* Effect.flip(
-        sql.unsafe("SELECT * FROM missing_metric_test_table"),
+        sql.unsafe("SELECT * FROM missing_error_test_table"),
       )
       expect(getTursoHttpStatus(sqlFailure)).toBeUndefined()
-      return (yield* Metric.snapshot)
-        .filter(
-          (snapshot) =>
-            snapshot.type === "Counter" && snapshot.id === "pf.turso.requests",
-        )
-        .map(({ attributes, state }) => ({ attributes, count: state.count }))
-    }).pipe(Effect.provideService(Metric.MetricRegistry, new Map())),
-    { metricDimensions: { environment: "test" } },
-  )
-
-  expect(requests).toHaveLength(3)
-  expect(counters).toEqual(
-    [
-      { operation: "execute", outcome: "ok" },
-      { operation: "execute", outcome: "error", "http.status_code": "502" },
-      { operation: "execute", outcome: "error", "error.type": "other" },
-    ].map((attributes) => ({
-      attributes: {
-        ...attributes,
-        "pf.env": "test",
-      },
-      count: 1,
-    })),
+    }),
   )
 })
 
@@ -347,7 +323,7 @@ it("records per-statement Turso usage from direct and batch responses", async ()
   })
 
   const logs: Array<ReturnType<typeof Logger.formatStructured.log>> = []
-  const counters = await run(
+  await run(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const reads = yield* SqlReadBatch
@@ -373,15 +349,7 @@ it("records per-statement Turso usage from direct and batch responses", async ()
         statements: [atomicWithoutForeignKeys],
         foreignKeys: "disabled-during-batch",
       })
-
-      return (yield* Metric.snapshot)
-        .filter(
-          (snapshot) =>
-            snapshot.type === "Counter" && snapshot.id === "pf.turso.rows_read",
-        )
-        .map(({ attributes, state }) => ({ attributes, count: state.count }))
     }).pipe(
-      Effect.provideService(Metric.MetricRegistry, new Map()),
       Effect.provideService(TursoTelemetryServiceName, "test-service"),
       Effect.provide(
         Logger.layer([
@@ -406,17 +374,6 @@ it("records per-statement Turso usage from direct and batch responses", async ()
     expect(span?.attributes.get("db.turso.rows_written")).toBe(rowsWritten)
     expect(span?.attributes.get("db.turso.server_duration_ms")).toBe(duration)
   }
-  expect(counters).toEqual([
-    {
-      attributes: { service: "test-service", operation: "execute" },
-      count: 1_801,
-    },
-    {
-      attributes: { service: "test-service", operation: "read_batch" },
-      count: 2_401,
-    },
-    { attributes: { service: "test-service", operation: "batch" }, count: 17 },
-  ])
   expect(
     logs.map(({ message, annotations }) => ({ message, annotations })),
   ).toEqual(

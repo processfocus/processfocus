@@ -25,10 +25,7 @@ test("public export excludes private projects and has self-contained workspace r
     }
     expect(
       paths.filter((path) => path.startsWith(".github/workflows/")),
-    ).toEqual([
-      ".github/workflows/public-release.yml",
-      ".github/workflows/public-source.yml",
-    ])
+    ).toEqual([])
     expect(paths).not.toContain(
       "packages/auth-local-cedar/test/delegation.spec.ts",
     )

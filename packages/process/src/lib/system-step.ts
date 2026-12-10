@@ -197,6 +197,8 @@ export type SystemStepProps<
   (TIsForEach extends true
     ? {
         forEach: ForEachConfig<TState, TSteps, TInput> & {
+          /** Label this item in the execution timeline using its saved input. */
+          readonly subtitle?: (item: NoInfer<TInput>) => string | undefined
           /** Positive whole milliseconds between initial item deliveries. */
           readonly intervalMs?: number
         }
@@ -254,6 +256,11 @@ export abstract class SystemStep<
   override readonly isSystemStep = true
   override readonly forEachIntervalMs: number | undefined = undefined
   readonly longDuration: boolean
+  private readonly itemSubtitle?: (item: TInput) => string | undefined
+
+  override forEachSubtitle(item: TInput): string | undefined {
+    return this.itemSubtitle?.(item)?.trim() || undefined
+  }
 
   /**
    * Maximum number of retry attempts when the step fails.
@@ -329,6 +336,7 @@ export abstract class SystemStep<
     }
     this.forEachIntervalMs = intervalMs
     if (props.forEach) {
+      if (props.forEach.subtitle) this.itemSubtitle = props.forEach.subtitle
       this._forEachItemsFn = props.forEach.items
       // Override brand property for cross-bundle detection
       ;(this as { hasForEach: boolean }).hasForEach = true

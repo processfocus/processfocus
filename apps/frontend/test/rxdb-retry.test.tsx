@@ -41,6 +41,7 @@ vi.mock("../lib/collections/rxdb-lifecycle", () => ({
   getRxDbLastSuccessfulUseKey: vi.fn(),
   getRxDbResetChannelName: () => "rxdb-reset",
   getRxDbResetGenerationKey: vi.fn(),
+  getRxDbResetLockName: () => "rxdb-reset-lock",
   getRxDbResetPendingKey: vi.fn(),
   initializeRxDbLifecycle: mocks.initializeRxDbLifecycle,
   invalidateRxDbScope: ({
@@ -64,6 +65,7 @@ import {
   RxDbProvider,
   cleanupRxDb,
   clearAndReloadRxDb,
+  resetAndReloadRxDb,
   useRxDb,
 } from "../lib/collections/rxdb-provider"
 
@@ -260,63 +262,93 @@ describe("RxDB retry", () => {
     })
   })
 
-  test("blocks both tabs when a Role switch announces a reset and cleanup fails", async () => {
-    cleanupDom = installDom()
-    mocks.initializeRxDbLifecycle.mockResolvedValue(undefined)
-    mocks.removeRxDatabase.mockResolvedValue([])
-    const container = document.createElement("div")
-    document.body.appendChild(container)
-    const root = createRoot(container)
-    function SwitchRole() {
-      const { resetForRoleSwitch } = useRxDb()
-      return (
-        <button
-          type="button"
-          onClick={() => void resetForRoleSwitch().catch(() => undefined)}
-        >
-          Switch Role
-        </button>
-      )
-    }
-    await act(async () => {
-      root.render(
-        <>
-          <section id="initiator">
-            <RxDbProvider>
-              <SwitchRole />
-              <p>Previous Role Todos</p>
-            </RxDbProvider>
-          </section>
-          <section id="peer">
-            <RxDbProvider>
-              <p>Previous Role Executions</p>
-            </RxDbProvider>
-          </section>
-        </>,
-      )
-    })
-    expect(container.textContent).toContain("Previous Role Todos")
-    expect(container.textContent).toContain("Previous Role Executions")
-    mocks.removeRxDatabase.mockImplementationOnce(async () => {
-      // The reset reaches peers before deletion can fail.
-      expect(MockBroadcastChannel.messages).toContainEqual({
-        kind: "reset",
-        generation: 1,
+  test.each(["Role switch", "cache recreation"])(
+    "notifies the other tab before cleanup during %s",
+    async (reason) => {
+      cleanupDom = installDom()
+      mocks.initializeRxDbLifecycle.mockResolvedValue(undefined)
+      mocks.removeRxDatabase.mockResolvedValue([])
+      const container = document.createElement("div")
+      document.body.appendChild(container)
+      const root = createRoot(container)
+      Object.defineProperty(navigator, "locks", {
+        value: {
+          request: async (
+            _name: string,
+            _options: object,
+            action: () => Promise<void>,
+          ) => action(),
+        },
       })
-      throw new Error("storage unavailable")
-    })
-    await act(async () => {
-      container.querySelector("button")?.click()
-    })
-    expect(container.textContent).not.toContain("Previous Role")
-    expect(container.querySelector("#initiator")?.textContent).toContain(
-      "Your Role changed",
-    )
-    expect(container.querySelector("#peer")?.textContent).not.toContain(
-      "Executions",
-    )
-    await act(async () => root.unmount())
-  })
+      function SwitchRole() {
+        const { resetForRoleSwitch } = useRxDb()
+        const reset =
+          reason === "Role switch"
+            ? resetForRoleSwitch
+            : () =>
+                resetAndReloadRxDb({
+                  databaseName: getRxDbDatabaseName({
+                    orgId: "org-1",
+                    userId: session.userId,
+                    roles: undefined,
+                  }),
+                  userId: getSessionCacheScope(session),
+                })
+        return (
+          <button
+            type="button"
+            onClick={() => void reset().catch(() => undefined)}
+          >
+            Switch Role
+          </button>
+        )
+      }
+      await act(async () => {
+        root.render(
+          <>
+            <section id="peer">
+              <RxDbProvider>
+                <p>Previous Role Executions</p>
+              </RxDbProvider>
+            </section>
+            <section id="initiator">
+              <RxDbProvider>
+                <SwitchRole />
+                <p>Previous Role Todos</p>
+              </RxDbProvider>
+            </section>
+          </>,
+        )
+      })
+      expect(container.textContent).toContain("Previous Role Todos")
+      expect(container.textContent).toContain("Previous Role Executions")
+      mocks.removeRxDatabase.mockImplementationOnce(async () => {
+        // The reset reaches peers before deletion can fail.
+        expect(MockBroadcastChannel.messages).toContainEqual({
+          kind: "reset",
+          generation: 1,
+        })
+        throw new Error("storage unavailable")
+      })
+      await act(async () => {
+        container.querySelector("button")?.click()
+      })
+      if (reason === "Role switch") {
+        expect(container.textContent).not.toContain("Previous Role")
+        expect(container.querySelector("#initiator")?.textContent).toContain(
+          "Your Role changed",
+        )
+      } else {
+        expect(container.querySelector("#initiator")?.textContent).toContain(
+          "Previous Role Todos",
+        )
+      }
+      expect(container.querySelector("#peer")?.textContent).not.toContain(
+        "Executions",
+      )
+      await act(async () => root.unmount())
+    },
+  )
 
   test("recovers when initialization fails before opening the database", async () => {
     cleanupDom = installDom()

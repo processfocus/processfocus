@@ -1,5 +1,5 @@
 export async function register() {
-  // Register OTEL TracerProvider and MeterProvider globally.
+  // Register the OTEL TracerProvider globally.
   // Dynamic import keeps the code split for tree-shaking.
   const { registerOtel } = await import("./lib/telemetry/register-otel")
   try {

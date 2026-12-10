@@ -60,26 +60,22 @@ export default defineConfig({
       sidebar: [
         { slug: "docs" },
         {
-          label: "Creating your first process",
+          label: "Creating your first organisation",
           items: [
             {
               slug: "docs/creating-your-first-process",
             },
             {
-              label: "Prerequisites",
-              slug: "docs/creating-your-first-process/prerequisites",
+              slug: "docs/creating-your-first-process/todo-process",
             },
             {
-              label: "Create organisation",
-              slug: "docs/creating-your-first-process/create-organisation",
+              slug: "docs/creating-your-first-process/todo-signoff",
             },
             {
-              label: "Edit the Todo process",
               slug: "docs/creating-your-first-process/process",
             },
             {
-              label: "Import and run locally",
-              slug: "docs/creating-your-first-process/import",
+              slug: "docs/creating-your-first-process/deploy-in-the-cloud",
             },
           ],
         },
@@ -217,6 +213,9 @@ export default defineConfig({
                 {
                   slug: "docs/reference/authorisation/custom-cedar-permissions",
                 },
+                {
+                  slug: "docs/reference/authorisation/custom-cedar-schema-types",
+                },
               ],
             },
             {
@@ -253,6 +252,9 @@ export default defineConfig({
               items: [
                 { label: "Overview", slug: "docs/reference/process-flow" },
                 { slug: "docs/reference/process-flow/conditions" },
+                { slug: "docs/reference/process-flow/branching" },
+                { slug: "docs/reference/process-flow/for-each" },
+                { slug: "docs/reference/process-flow/loops" },
                 { slug: "docs/reference/process-flow/exception-handling" },
               ],
             },

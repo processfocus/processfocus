@@ -36,9 +36,10 @@ import {
 } from "./replication-registry"
 import {
   type ProcessFocusDatabase,
-  cleanupRxDb,
+  resetAndReloadRxDb,
   useRxDb,
 } from "./rxdb-provider"
+import { isStorageQuotaError } from "./rxdb-storage"
 import { useAuth } from "@/components/auth-provider"
 import { useRuntimeConfig } from "@/components/config-provider"
 import { getSessionCacheScope } from "@/lib/auth/session-cache-scope"
@@ -56,6 +57,21 @@ const errorMessage = (error: unknown): string =>
 
 const asError = (error: unknown): Error =>
   error instanceof Error ? error : new Error(String(error))
+
+async function removeCachedDocuments<TDoc extends RxDbDocumentBase>(
+  collection: RxCollection<TDoc>,
+  isCurrent: () => boolean,
+): Promise<void> {
+  const docs = await collection.find().exec()
+  if (!isCurrent()) return
+  const { error } = await collection.bulkRemove(docs)
+  if (error.length > 0) {
+    throw new Error("Unable to remove every cached document", { cause: error })
+  }
+  // These are pull-only rows. Reclaim tombstones so the old and new working
+  // sets do not have to fit in storage at the same time.
+  if (isCurrent()) await collection.storageInstance.cleanup(0)
+}
 
 const subscribeToHydration = () => () => {}
 const getHydratedSnapshot = () => true
@@ -260,6 +276,10 @@ export function createCollectionProvider<TDoc extends RxDbDocumentBase>(
   let initialSync: InitialSyncState = { status: "loading" }
   let disposeInitialSync = () => {}
   let awaitQueryPropagation: () => Promise<void> = async () => {}
+  let recreationInProgress: Promise<
+    "recreated" | "reloading" | undefined
+  > | null = null
+  let cacheError: Error | null = null
 
   function resetInitialSync(): void {
     disposeInitialSync()
@@ -272,9 +292,33 @@ export function createCollectionProvider<TDoc extends RxDbDocumentBase>(
     disposeInitialSync()
     if (initialSync.status === "complete") return
     let current = true
+    const requireCacheReset = (cause: unknown) => {
+      cacheError = isStorageQuotaError(cause)
+        ? new Error("Browser storage is full. Free up space and retry.", {
+            cause,
+          })
+        : asError(cause)
+      initialSync = { status: "error", error: cacheError }
+      disposeInitialSync()
+      // RxDB also waits on this queue when cancelling. A failed checkpoint
+      // must not prevent closing the replication and clearing the failed cache.
+      const state = replication.internalReplicationState
+      if (state) state.checkpointQueue = state.checkpointQueue.catch(() => {})
+      void replication.cancel().catch((error: unknown) => {
+        console.error(`Failed to stop ${config.name} replication:`, error)
+      })
+      triggerAllUpdates()
+    }
     const subscription = replication.error$.subscribe((error) => {
+      if (!current) return
+      // RxDB emits a raw storage error and can still resolve first-in-sync
+      // after a failed downstream write. Require a clean cache on retry.
+      if (isStorageQuotaError(error)) {
+        requireCacheReset(error)
+        return
+      }
       // RC_STREAM is recoverable independently of the required HTTP pull.
-      if (!current || error.code !== "RC_PULL") return
+      if (error.code !== "RC_PULL") return
       initialSync = { status: "error", error: asError(error) }
       triggerAllUpdates()
     })
@@ -287,6 +331,15 @@ export function createCollectionProvider<TDoc extends RxDbDocumentBase>(
       .awaitInitialReplication()
       .then(async () => {
         if (!current) return
+        // RxDB 17.6.0 first-in-sync does not wait for checkpoint writes.
+        try {
+          await replication.internalReplicationState?.checkpointQueue
+        } catch (error) {
+          // Resync chains onto the same rejected queue and cannot recover it.
+          if (current) requireCacheReset(error)
+          return
+        }
+        if (!current) return
         await propagate()
         if (!current) return
         initialSync = { status: "complete" }
@@ -295,6 +348,10 @@ export function createCollectionProvider<TDoc extends RxDbDocumentBase>(
       })
       .catch((error: unknown) => {
         if (!current) return
+        if (isStorageQuotaError(error)) {
+          requireCacheReset(error)
+          return
+        }
         initialSync = { status: "error", error: asError(error) }
         triggerAllUpdates()
       })
@@ -346,11 +403,7 @@ export function createCollectionProvider<TDoc extends RxDbDocumentBase>(
       return
     }
 
-    await recreateReplication(
-      runtimeConfig,
-      moduleRxCollection,
-      triggerAllUpdates,
-    )
+    await recreateReplication(runtimeConfig, moduleRxCollection)
   }
 
   const Context = createContext<CollectionContextValue<TDoc> | null>(null)
@@ -380,6 +433,8 @@ export function createCollectionProvider<TDoc extends RxDbDocumentBase>(
     // Invalidate synchronously, before waiting for storage/socket teardown.
     initializationInProgress = false
     resetReplicationInProgress = false
+    recreationInProgress = null
+    cacheError = null
     moduleRxCollection = null
     replicationAuthority = null
     activeReplicationConfig = null
@@ -427,6 +482,8 @@ export function createCollectionProvider<TDoc extends RxDbDocumentBase>(
     initializationInProgress = false
     cleanupGeneration++
     resetInitialSync()
+    recreationInProgress = null
+    cacheError = null
     moduleRxCollection = null
     replicationAuthority = null
     activeReplicationConfig = null
@@ -458,16 +515,34 @@ export function createCollectionProvider<TDoc extends RxDbDocumentBase>(
    * Recreate replication from scratch.
    * Clears local documents and replication checkpoint, then creates fresh replication.
    * Keeps the RxDB collection schema and TanStack collection intact.
-   *
-   * @param runtimeConfig - Runtime configuration with endpoints
-   * @param rxCollection - The RxDB collection to replicate
-   * @param forceUpdate - Optional callback to trigger React re-render
    */
   async function recreateReplication(
     runtimeConfig: ReplicationRuntimeConfig,
     rxCollection: RxCollection<TDoc>,
-    forceUpdate?: () => void,
   ): Promise<void> {
+    if (cacheError) throw cacheError
+    if (recreationInProgress) {
+      await recreationInProgress
+      return
+    }
+    const generation = cleanupGeneration
+    let reloading = false
+    recreationInProgress = resetReplication(runtimeConfig, rxCollection)
+    triggerAllUpdates()
+    try {
+      reloading = (await recreationInProgress) === "reloading"
+    } finally {
+      if (!reloading && !isStaleInitialization(generation)) {
+        recreationInProgress = null
+        triggerAllUpdates()
+      }
+    }
+  }
+
+  async function resetReplication(
+    runtimeConfig: ReplicationRuntimeConfig,
+    rxCollection: RxCollection<TDoc>,
+  ): Promise<"recreated" | "reloading" | undefined> {
     if (persistentState.status !== "ready") {
       console.error(
         `Cannot recreate ${config.name} replication - not in ready state (current: ${persistentState.status})`,
@@ -488,16 +563,16 @@ export function createCollectionProvider<TDoc extends RxDbDocumentBase>(
     }
     const isCurrent = () => !isStaleInitialization(startGeneration)
 
+    // Verify credentials before invalidating the current sync or touching the cache.
+    const expiresAt = await getReplicationExpiry(
+      getSessionCacheScope(authority.session),
+      authority.expiresAt,
+    )
+    if (!isCurrent()) return
     resetInitialSync()
-    triggerAllUpdates()
     console.log(`Recreating ${config.name} replication...`)
 
     try {
-      const expiresAt = await getReplicationExpiry(
-        getSessionCacheScope(authority.session),
-        authority.expiresAt,
-      )
-      if (!isCurrent()) return
       // 1. Clear replication meta instance (checkpoint data) BEFORE cancelling
       // This removes the checkpoint so the next replication starts fresh
       if (oldReplicationState.metaInstance) {
@@ -530,15 +605,17 @@ export function createCollectionProvider<TDoc extends RxDbDocumentBase>(
       if (!isCurrent()) return
       // This ensures we don't show stale data from the old role
       console.log(`Removing local ${config.name} documents...`)
-      const allDocs = await rxCollection.find().exec()
-      if (!isCurrent()) return
-      if (allDocs.length > 0) {
-        const docIds = allDocs.map((doc) => doc.primary)
-        await rxCollection.bulkRemove(docIds)
-        console.log(`Removed ${docIds.length} local ${config.name} documents`)
+      if (config.pushQueryBuilder) {
+        // Keep the existing deletion path and retain tombstones for push.
+        const allDocs = await rxCollection.find().exec()
+        if (!isCurrent()) return
+        await rxCollection.bulkRemove(allDocs.map((doc) => doc.primary))
       } else {
-        console.log(`No local ${config.name} documents to remove`)
+        await removeCachedDocuments(rxCollection, isCurrent)
       }
+      if (!isCurrent()) return
+      await awaitQueryPropagation()
+      if (!isCurrent()) return
 
       const recipientId = await getRealtimeRecipientId(
         authority.session,
@@ -595,16 +672,29 @@ export function createCollectionProvider<TDoc extends RxDbDocumentBase>(
 
       observeInitialSync(newReplicationState)
       console.log(`${config.name} replication recreated successfully`)
-
-      if (forceUpdate) {
-        forceUpdate()
-      }
+      return "recreated"
     } catch (error) {
       console.error(`Failed to recreate ${config.name} replication:`, error)
-      // Surface recreation failures to the role-switch coordinator. Keeping
-      // the old state after a partial reset can leave stale role-scoped rows
-      // visible, so callers need to fall back to a full local DB reset.
-      throw error
+      if (!isCurrent()) throw error
+      let failure = error
+      if (isStorageQuotaError(error)) {
+        // A quota failure can occur after RxDB has written tombstones without
+        // notifying queries. Discard the scoped cache instead of reusing it.
+        try {
+          await resetAndReloadRxDb({
+            databaseName: rxCollection.database.name,
+            userId: getSessionCacheScope(authority.session),
+          })
+          return "reloading"
+        } catch (resetError) {
+          failure = resetError
+        }
+      }
+      if (isCurrent()) {
+        cacheError = asError(failure)
+        initialSync = { status: "error", error: cacheError }
+      }
+      throw failure
     }
   }
 
@@ -612,6 +702,10 @@ export function createCollectionProvider<TDoc extends RxDbDocumentBase>(
     expiresAt: number,
     cacheScope: string,
   ): Promise<void> {
+    if (recreationInProgress) {
+      await recreationInProgress.catch(() => {})
+    }
+    if (cacheError || recreationInProgress) return
     if (isPendingCollectionState(persistentState)) await persistentState.promise
     if (
       persistentState.status !== "ready" ||
@@ -678,12 +772,8 @@ export function createCollectionProvider<TDoc extends RxDbDocumentBase>(
     )
 
     const clearAndRetry = async () => {
-      try {
-        await cleanupRxDb()
-      } catch (error) {
-        console.error("Failed to cleanup before retry:", error)
-      }
-      window.location.reload() // Never returns—page reloads
+      if (!db) throw new Error("No database to clear")
+      await resetAndReloadRxDb({ databaseName: db.name, userId: cacheScope })
     }
 
     // Local state to trigger re-renders when singleton changes
@@ -1059,7 +1149,6 @@ export function createCollectionProvider<TDoc extends RxDbDocumentBase>(
             wsEndpoint,
           },
           rxCollection,
-          triggerAllUpdates,
         )
           .then(() => {
             completedReplicationResetKeys.add(storageKey)
@@ -1136,11 +1225,7 @@ export function createCollectionProvider<TDoc extends RxDbDocumentBase>(
         if (activeScopeKey !== scopeKey) {
           throw new Error("Replication authority changed")
         }
-        await recreateReplication(
-          runtimeConfig,
-          rxCollection,
-          triggerAllUpdates,
-        )
+        await recreateReplication(runtimeConfig, rxCollection)
       },
       [rxCollection, scopeKey],
     )
@@ -1173,14 +1258,16 @@ export function createCollectionProvider<TDoc extends RxDbDocumentBase>(
     )
       return null
 
+    const databaseError =
+      cacheError ??
+      (persistentState.status === "error" ? persistentState.error : null)
+    if (recreationInProgress && !databaseError) return null
+
     return (
       <Context.Provider value={contextValue}>
         {isHydrated ? (
-          persistentState.status === "error" ? (
-            <DatabaseErrorUI
-              error={persistentState.error}
-              onRetry={clearAndRetry}
-            />
+          databaseError ? (
+            <DatabaseErrorUI error={databaseError} onRetry={clearAndRetry} />
           ) : (
             children
           )

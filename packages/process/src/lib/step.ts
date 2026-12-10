@@ -189,6 +189,11 @@ export abstract class Step<
   /** Minimum spacing between initial deliveries for a system step's items. */
   readonly forEachIntervalMs: number | undefined = undefined
 
+  /** Optional execution timeline label derived from the saved item. */
+  forEachSubtitle(_item: unknown): string | undefined {
+    return undefined
+  }
+
   constructor(
     // biome-ignore lint/suspicious/noExplicitAny: Step doesn't use TSteps, only Form does
     scope: Process | IStepScope<TState, any>,

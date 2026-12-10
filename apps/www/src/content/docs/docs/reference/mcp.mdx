@@ -34,6 +34,17 @@ different name; you can change the suggested app name on the consent screen.
 
 Once connected, try asking “What To-Dos can I act on?”
 
+## Read Process State
+
+Use `get_process_state` with an exact `executionId` to read the stored Process
+State JSON. The tool is available with **View work** and **View and act**. Your
+organisation's Cedar policy must grant the delegation `showProcessState`;
+permission to view an Execution alone is insufficient.
+
+The tool returns the Execution ID and its stored JSON, including an empty
+object if one is stored. If no state is available, it reports `unavailable`.
+Use `get_execution` for status and Steps.
+
 ## Abandon an Execution
 
 `abandon_execution` is available with **View and act** when your organisation's
@@ -46,6 +57,22 @@ it. You can give a reason. To abandon several, confirm the list; the client
 abandons each Execution separately. This withdraws open To-Dos and cancels
 scheduled flows. It cannot be undone. If the response is lost, ask the client
 to check the Execution's status before retrying.
+
+## Restart a failed Execution
+
+`restart_execution` is available with **View and act**. The runtime checks your
+delegation's permission to restart that specific Execution, using the same rules
+as **Restart execution** in the Dashboard.
+
+1. Ask the client to look up the Execution with `get_execution`.
+2. Confirm which Execution to restart. The client sends its exact `executionId`
+   and `confirmed: true` to `restart_execution`.
+3. On success, the client receives the same Execution ID, its Dashboard link,
+   and the restarted count. Restart retries failed To-Dos or an eligible failed
+   system start without a To-Do within the existing Execution.
+
+If the outcome is unknown, ask the client to check the Execution with
+`get_execution` before retrying.
 
 ## Reconnect or disconnect
 

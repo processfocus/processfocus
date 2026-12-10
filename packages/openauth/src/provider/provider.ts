@@ -59,6 +59,8 @@ export interface VerifiedHumanIdentity {
   readonly provider: string
   readonly subject: string
   readonly googleConfiguration?: string
+  /** The signed hd claim matched a domain the Google provider recognizes. */
+  readonly googleWorkspaceMember?: true
   readonly email: NormalizedEmail
   readonly profile: {
     readonly name: string

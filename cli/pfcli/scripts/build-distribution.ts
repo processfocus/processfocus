@@ -14,6 +14,7 @@ const external = [
   "@tursodatabase/serverless",
   "@tursodatabase/sync",
   "effect",
+  "open",
 ]
 const unpublishedImplementationImport = /(?:from|import)\s*\(?\s*["']@pf\//
 const PUBLIC_INTERNAL_TAG_PREFIX = "processfocus:internal-tag/"

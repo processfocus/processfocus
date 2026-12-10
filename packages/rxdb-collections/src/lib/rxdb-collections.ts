@@ -129,6 +129,7 @@ export const RoleSchema = ES.Struct({
  */
 export const ExecutionStepSchema = ES.Struct({
   deadlineActivity: ES.optional(ES.String),
+  subtitle: ES.optional(ES.String),
   id: ES.String,
   name: ES.String,
   path: ES.String,
@@ -162,6 +163,7 @@ export const ExecutionSchema = ES.Struct({
   processStateId: ES.String,
   processName: ES.String,
   processPath: ES.String,
+  executionSubtitle: ES.optional(ES.String),
   canAbandonExecution: ES.optional(ES.Boolean),
   canRestartExecution: ES.optional(ES.Boolean),
   status: ES.Literals([

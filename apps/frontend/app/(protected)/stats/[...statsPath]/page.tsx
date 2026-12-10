@@ -3,6 +3,7 @@ import { notFound } from "next/navigation"
 import { Suspense } from "react"
 import { StatsTimelineData } from "./stats-data-fetcher"
 import { getSessionWithTokenAndExpiry } from "@/lib/auth/session"
+import { withSessionRetry } from "@/lib/auth/with-session-retry"
 import { fetchAvailableStatsViewsServer } from "@/lib/graphql/stats-views-server"
 
 // The authenticated shell can omit this page while checking the session.
@@ -34,7 +35,9 @@ function TimelineSkeleton() {
   )
 }
 
-async function StatsContent({ params }: PageProps) {
+const StatsContent = withSessionRetry(async function StatsContent({
+  params,
+}: PageProps) {
   const { statsPath: statsPathArray } = await params
   const statsPath = `/${statsPathArray.join("/")}`
 
@@ -70,7 +73,7 @@ async function StatsContent({ params }: PageProps) {
       </Suspense>
     </div>
   )
-}
+})
 
 export default function StatsPage(props: PageProps) {
   return (

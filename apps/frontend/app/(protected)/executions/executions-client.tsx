@@ -476,6 +476,7 @@ function ExecutionListCard({
 }
 
 interface ExecutionStep {
+  readonly subtitle?: string | undefined
   readonly deadlineActivity?: string | undefined
   readonly id: string
   readonly name: string
@@ -533,6 +534,54 @@ interface ExecutionData {
   estimatedCompletionAt: string | undefined // ISO date string
   slaTargetAt: string | undefined // ISO date string
   steps: readonly ExecutionStep[]
+}
+
+function renderTimeline(
+  steps: readonly ExecutionStep[],
+  renderStep: (step: ExecutionStep) => React.ReactNode,
+) {
+  const entries: React.ReactNode[] = []
+  let completedSystemSteps: ExecutionStep[] = []
+
+  function flushCompletedSystemSteps() {
+    const [first, second] = completedSystemSteps
+    if (!first) return
+
+    entries.push(
+      second ? (
+        <li key={first.id}>
+          <details>
+            <summary className="w-fit cursor-pointer rounded-lg bg-emerald-100 px-3 py-1.5 text-sm font-semibold text-emerald-900 hover:bg-emerald-200 dark:bg-emerald-900/60 dark:text-emerald-100 dark:hover:bg-emerald-900">
+              {completedSystemSteps.length} completed system steps
+            </summary>
+            <ul className="mt-3 space-y-4 pl-3">
+              {completedSystemSteps.map(renderStep)}
+            </ul>
+          </details>
+        </li>
+      ) : (
+        renderStep(first)
+      ),
+    )
+    completedSystemSteps = []
+  }
+
+  for (const step of steps) {
+    if (
+      step.status === "Completed" &&
+      !step.role &&
+      !step.providerUser &&
+      !step.assignedProviderUserEmail &&
+      !isExternalParticipantStep(step)
+    ) {
+      completedSystemSteps.push(step)
+    } else {
+      flushCompletedSystemSteps()
+      entries.push(renderStep(step))
+    }
+  }
+  flushCompletedSystemSteps()
+  return entries
 }
 
 const SWIPE_CLOSE_MIN_PX = 72
@@ -675,7 +724,7 @@ function LiveExecutionDetail({ execution }: { execution: ExecutionData }) {
             Timeline
           </h4>
           <ul className="mt-4 space-y-4">
-            {execution.steps.map((step) => {
+            {renderTimeline(execution.steps, (step) => {
               const isEmbeddedSubmission =
                 step.submittedViaEmbeddedForm === true
               const hasExternalSubmitterEmail =
@@ -731,6 +780,11 @@ function LiveExecutionDetail({ execution }: { execution: ExecutionData }) {
                       </span>
                     ) : null}
                   </div>
+                  {step.subtitle && (
+                    <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+                      {step.subtitle}
+                    </p>
+                  )}
                   {showExternalSubmissionInfo && hasExternalSubmitterEmail ? (
                     <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
                       {step.status === "Waiting"

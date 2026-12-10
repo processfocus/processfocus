@@ -11,7 +11,7 @@ export interface MobileTodoListItem {
   cue: string
   assignedAt: string
   dueAt: string | null
-  actionLabel: "Do" | "Correct email" | "Continue" | "Preview" | "Done"
+  actionLabel: "View" | "Correct email" | "Continue" | "Preview" | "Done"
   href: string | null
   status: TaskStatus
 }
@@ -75,7 +75,7 @@ const getActionLabel = (
     return "Done"
   }
 
-  return "Do"
+  return "View"
 }
 
 const getDueTime = (dueAt: string | null | undefined): number => {

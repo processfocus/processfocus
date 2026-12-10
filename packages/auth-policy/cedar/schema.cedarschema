@@ -277,7 +277,7 @@ namespace PF {
         context: RequestContext,
     };
 
-    action showProcessState appliesTo {
+    action showProcessState in [viewOnlyAllowed] appliesTo {
         principal: [ProviderUser, Delegation, ServiceAccount],
         resource: Application,
         context: RequestContext,

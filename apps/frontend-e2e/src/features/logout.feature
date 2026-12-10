@@ -14,6 +14,7 @@ Feature: Logout
     And all authentication cookies should be cleared
     And logout should report no cleanup errors or uncaught exceptions
 
+  @deploy-smoke
   Scenario: Logout from profile dropdown clears all session data
     When I open the profile dropdown
     And I click the header logout button

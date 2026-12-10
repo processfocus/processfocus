@@ -60,6 +60,7 @@ export interface ExecutionRow {
   createdBy?: string
   id: string
   processStateId: string
+  processState?: Record<string, unknown> | unknown[]
   processName: string
   processPath: string
   status: string

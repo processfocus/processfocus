@@ -125,16 +125,38 @@ export class InvalidAuthorizationCodeError extends Error {
   }
 }
 
-/**
- * Failed to fetch OAuth discovery or JWKS metadata needed by the client.
- */
-export class OAuthMetadataFetchError extends Error {
+export type OAuthRequestFailure =
+  | { readonly category: "http"; readonly status?: number; readonly retryAfter?: string }
+  | { readonly category: "timeout" | "network" | "invalid_response" }
+
+/** The issuer could not establish whether a credential is valid. */
+export abstract class OAuthUnavailableError extends Error {
+  constructor(
+    message: string,
+    public readonly failure: OAuthRequestFailure,
+    cause?: unknown,
+  ) {
+    super(message, { cause })
+  }
+}
+
+/** Failed to fetch usable OAuth discovery or JWKS metadata. */
+export class OAuthMetadataFetchError extends OAuthUnavailableError {
   constructor(
     public readonly url: string,
     message: string,
     cause?: unknown,
+    failure: OAuthRequestFailure = { category: "network" },
   ) {
-    super(`Failed to fetch OAuth metadata from ${url}: ${message}`, { cause })
+    super(`Failed to fetch OAuth metadata from ${url}: ${message}`, failure, cause)
     this.name = "OAuthMetadataFetchError"
+  }
+}
+
+/** The token endpoint did not issue replacement tokens or reject the grant. */
+export class OAuthRefreshUnavailableError extends OAuthUnavailableError {
+  constructor(failure: OAuthRequestFailure) {
+    super("OAuth token refresh unavailable", failure)
+    this.name = "OAuthRefreshUnavailableError"
   }
 }

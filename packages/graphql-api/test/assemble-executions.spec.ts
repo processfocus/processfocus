@@ -78,7 +78,10 @@ const createSystemStepOrg = () => {
   })
   const automate = new NodeStep(process, "automate", {
     name: "Automate",
-    input: () => Effect.succeed({}),
+    forEach: {
+      items: () => Effect.succeed([{ reference: "A" }, { reference: "B" }]),
+      subtitle: (item) => item.reference,
+    },
     output: {},
     execute: () => Effect.succeed({}),
   })
@@ -1118,6 +1121,7 @@ describe("assembleSteps", () => {
       const todos: TodoStepRow[] = [
         makeTodo({
           todoId: "todo-automate-ok",
+          itemData: { reference: "  A " },
           stepId: "step-automate",
           stepName: "Automate",
           stepPath: "dept/system-process/automate",
@@ -1129,6 +1133,7 @@ describe("assembleSteps", () => {
         }),
         makeTodo({
           todoId: "todo-automate-failed",
+          itemData: { reference: "B" },
           stepId: "step-automate",
           stepName: "Automate",
           stepPath: "dept/system-process/automate",
@@ -1139,11 +1144,20 @@ describe("assembleSteps", () => {
           roleOrgUnitPath: null,
           updatedAt: 1704067260000,
         }),
+        makeTodo({
+          todoId: "todo-legacy-input",
+          stepPath: "dept/system-process/automate",
+          itemData: { reference: 123 },
+          completed: true,
+        }),
       ]
 
       const { steps, correctedStatus } = assembleSteps(execution, todos, org)
 
       expect(correctedStatus).toBe("Failed")
+      const legacy = steps.find((step) => step.id === "todo-legacy-input")
+      expect(legacy?.status).toBe("Completed")
+      expect(legacy?.subtitle).toBeUndefined()
       expect(steps.some((step) => step.status === "Potential")).toBe(false)
       expect(steps).toEqual(
         expect.arrayContaining([
@@ -1154,10 +1168,12 @@ describe("assembleSteps", () => {
           expect.objectContaining({
             path: "/dept/system-process/automate",
             status: "Completed",
+            subtitle: "A",
           }),
           expect.objectContaining({
             path: "/dept/system-process/automate",
             status: "Failed",
+            subtitle: "B",
             failureReason: "account boom",
           }),
         ]),

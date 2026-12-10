@@ -1,12 +1,14 @@
 import type { Session } from "@pf/auth-session"
 import { getRealtimeRecipientId } from "@pf/auth-session/realtime-recipient"
+import { OAuthRefreshUnavailableError } from "@pf/openauth/error"
 import { getSessionCacheScope } from "../lib/auth/session-cache-scope"
 
-mock.module("@/lib/auth/ssr-session", () => ({
-  acceptVerifiedSession: async (session: Session) => session,
+mock.module("server-only", () => ({}))
+mock.module("@/lib/graphql/endpoint", () => ({
+  getGraphqlEndpoint: () => "https://graphql.example.test/graphql",
 }))
 
-import { beforeEach, expect, mock, test } from "bun:test"
+import { afterEach, beforeEach, expect, mock, test } from "bun:test"
 
 const properties = {
   userId: "owner",
@@ -32,10 +34,21 @@ const tokens = {
   refreshExpiresIn: 100,
 }
 let rejected = false
+let issuerUnavailable = false
 let refreshedSession: Session = properties
 let missingAccess = false
 const refresh = mock(async () =>
-  rejected ? { err: true } : { err: false, tokens },
+  issuerUnavailable
+    ? {
+        err: new OAuthRefreshUnavailableError({
+          category: "http",
+          status: 503,
+          retryAfter: "10",
+        }),
+      }
+    : rejected
+      ? { err: true }
+      : { err: false, tokens },
 )
 const setTokenCookies = mock(async () => undefined)
 const deleted = mock(() => undefined)
@@ -79,14 +92,23 @@ const request = (origin = "https://dashboard.example.test") =>
     },
   })
 
+const originalFetch = globalThis.fetch
+afterEach(() => {
+  globalThis.fetch = originalFetch
+})
+
 beforeEach(() => {
   rejected = false
+  issuerUnavailable = false
   missingAccess = false
   refreshedSession = properties
   tokens.access = tokenFor(properties)
   refresh.mockClear()
   deleted.mockClear()
   setTokenCookies.mockClear()
+  globalThis.fetch = mock(async () =>
+    Response.json({ data: { delegatedSession: refreshedSession } }),
+  )
 })
 
 test("refresh uses host-aware cookies and preserves issuer-bounded lineage and cache scope", async () => {
@@ -112,6 +134,37 @@ test("rejected refresh clears only this runtime's access and refresh cookies", a
     [names.accessToken],
     [names.refreshToken],
   ])
+  expect(setTokenCookies).not.toHaveBeenCalled()
+})
+
+test("proactive refresh preserves cookies and gives the browser a retryable response when the issuer is unavailable", async () => {
+  issuerUnavailable = true
+
+  const response = await POST(request())
+
+  expect(response.status).toBe(503)
+  expect(response.headers.get("retry-after")).toBe("10")
+  expect(response.headers.get("cache-control")).toBe("no-store")
+  expect(await response.json()).not.toHaveProperty("redirect")
+  expect(refresh).toHaveBeenCalledTimes(1)
+  expect(deleted).not.toHaveBeenCalled()
+  expect(setTokenCookies).not.toHaveBeenCalled()
+})
+
+test("a throttled authority check does not replay the exchange or change cookies", async () => {
+  globalThis.fetch = mock(
+    async () =>
+      new Response(null, { status: 429, headers: { "Retry-After": "120" } }),
+  )
+
+  const response = await POST(request())
+
+  expect(response.status).toBe(429)
+  expect(response.headers.get("retry-after")).toBe("120")
+  expect(response.headers.get("cache-control")).toBe("no-store")
+  expect(await response.json()).not.toHaveProperty("redirect")
+  expect(refresh).toHaveBeenCalledTimes(1)
+  expect(deleted).not.toHaveBeenCalled()
   expect(setTokenCookies).not.toHaveBeenCalled()
 })
 

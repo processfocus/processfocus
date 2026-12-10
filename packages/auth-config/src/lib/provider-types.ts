@@ -219,6 +219,11 @@ export const GoogleOAuthConfigurationsSchema = Schema.Struct({
     Schema.String.check(Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)),
     GoogleOAuthProviderConfigSchema.pipe(
       Schema.fieldsAssign({
+        // On the Console's external configuration, attest membership without
+        // restricting sign-in for customers outside these domains.
+        consoleWorkspaceDomains: Schema.optional(
+          Schema.Array(Schema.NonEmptyString),
+        ),
         clients: Schema.Array(
           Schema.Struct({
             clientId: Schema.NonEmptyString,

@@ -32,7 +32,10 @@ const denied = (
 const AuthorizationPageContent = Effect.fn("AuthorizationPageContent")(
   function* ({ params }: AuthorizationPageProps) {
     const sessionResult = yield* getSessionWithToken.pipe(
-      Effect.catch(() => Effect.succeed(null)),
+      Effect.catchTags({
+        NoAccessTokenError: () => Effect.succeed(null),
+        JWTVerificationError: () => Effect.succeed(null),
+      }),
     )
     if (!sessionResult || !("email" in sessionResult)) {
       return denied

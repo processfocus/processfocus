@@ -24,8 +24,9 @@ orderFulfilment
   order** completes.
 - `end()` marks **Confirm dispatch** as the last step.
 
-Chain `next()` calls to add more steps before `end()`. To add a branch, keep the
-path returned by `start()` or `next()` at the step where the paths diverge.
+Chain `next()` calls to add more steps before `end()`. Use [branching](/docs/reference/process-flow/branching/)
+to connect several paths to the same step. Paths can rejoin, but should not
+[loop back to an earlier step](/docs/reference/process-flow/loops/).
 
 Use [conditions](/docs/reference/process-flow/conditions/) to choose paths
 based on process state. Use [exception handling](/docs/reference/process-flow/exception-handling/)

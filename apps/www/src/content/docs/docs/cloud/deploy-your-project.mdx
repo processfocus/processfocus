@@ -4,11 +4,12 @@ title: Deploy your project
 
 ## Deploy from your terminal with pfcli
 
-Run these commands from your organisation directory. If you followed
-[Creating your first process](/docs/creating-your-first-process/), you already
-installed the CLI in your project; `bun run pfcli` runs that local copy. Otherwise, install `@processfocus/cli` at the same version as
-your `processfocus` package. Keep the lockfile and omit `src/cloud-deploy.ts`
-to deploy the public release you tested locally.
+Run these commands from your organisation directory. `bun run pfcli` uses the
+CLI installed in your project. The project from
+[Creating your first organisation](/docs/creating-your-first-process/) declares it
+as a development dependency. If your project doesn't declare `@processfocus/cli`,
+install it at the same version as `processfocus`. Keep the lockfile and omit
+`src/cloud-deploy.ts` to deploy the public release you tested locally.
 
 Sign in to the Console that hosts your project. If you use a different
 Console, replace the URL in the login command. Later commands use the Console

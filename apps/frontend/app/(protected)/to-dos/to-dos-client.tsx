@@ -788,7 +788,7 @@ function TodoCard({
                   ? "Continue"
                   : effectiveStatus === "Upcoming"
                     ? "Preview"
-                    : "Do"}
+                    : "View"}
               </Link>
             </Button>
           )}

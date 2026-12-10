@@ -355,6 +355,8 @@ export const buildOrganisationFrontendManifest = (
         }),
     })
 
+    const processes = org.node.findAll().filter(isProcess)
+
     return {
       version: ORGANISATION_FRONTEND_MANIFEST_VERSION,
       organisation: {
@@ -368,9 +370,11 @@ export const buildOrganisationFrontendManifest = (
       },
       processes: {
         documentation: buildProcessDocumentation(org),
-        hiddenCompletedOutcomePaths: org.node
-          .findAll()
-          .filter(isProcess)
+        hiddenCatalogPaths: processes
+          .filter((process) => process.props.showInProcessCatalog === false)
+          .map((process) => normalizePath(process.node.path))
+          .sort(),
+        hiddenCompletedOutcomePaths: processes
           .filter((process) => process.props.showAsRecentOutcome === false)
           .map((process) => normalizePath(process.node.path))
           .sort(),

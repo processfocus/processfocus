@@ -987,7 +987,7 @@ export const SqliteDbOperationsLive = Layer.succeed(DbOperations, {
                 schema.invitationRole.invitationId,
                 orphaned.map((row) => row.id),
               ),
-              eq(schema.invitationRole._deleted, false),
+              eq(schema.invitationRole._deleted, sql`0`),
             ),
           )
       }

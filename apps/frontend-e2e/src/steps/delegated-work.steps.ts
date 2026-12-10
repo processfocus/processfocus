@@ -153,7 +153,7 @@ Then(
         await delegate.reload()
         await expect(card).toBeVisible({ timeout: 5_000 })
       }).toPass({ timeout: 60_000 })
-      const action = card.getByRole("link", { name: "Do", exact: true })
+      const action = card.getByRole("link", { name: "View", exact: true })
       const href = await action.getAttribute("href")
       const todoId = new URL(href ?? "", baseURL).searchParams.get("todoId")
       if (!todoId) throw new Error("Approval Todo ID missing")

@@ -110,7 +110,7 @@ export const SqliteExecutionQueriesLive = Layer.effect(
             schema.providerUser,
             and(
               eq(schema.user.id, schema.providerUser.userId),
-              eq(schema.providerUser._deleted, false),
+              eq(schema.providerUser._deleted, sql`0`),
             ),
           )
           .leftJoin(
@@ -287,6 +287,7 @@ export const SqliteExecutionQueriesLive = Layer.effect(
           .select({
             id: schema.processExecution.id,
             processStateId: schema.processExecution.processStateId,
+            processState: schema.processState.state,
             withoutWaiting: schema.processExecution.withoutWaiting,
             processName: schema.process.name,
             processPath: schema.process.path,
@@ -441,6 +442,7 @@ export const SqliteExecutionQueriesLive = Layer.effect(
           (row): ExecutionRow => ({
             id: row.id,
             processStateId: row.processStateId,
+            processState: row.processState,
             withoutWaiting: row.withoutWaiting,
             processName: row.processName,
             processPath: row.processPath,

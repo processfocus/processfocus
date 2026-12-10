@@ -126,9 +126,12 @@ globalThis.fetch = Object.assign(
                 ? process.env.SSO_ADMIN_EMAIL
                 : (process.env.SSO_USER_EMAIL ?? "test@example.com"),
           email_verified: true,
-          hd:
-            process.env.GOOGLE_WORKSPACE_CLIENT_ID &&
-            grant.audience === process.env.GOOGLE_WORKSPACE_CLIENT_ID
+          // Membership belongs to the account, regardless of which app it used.
+          hd: process.env.SSO_ADMIN_EMAIL
+            ? ["admin", "other"].includes(grant.decision)
+              ? "processfocus.com"
+              : undefined
+            : process.env.GOOGLE_WORKSPACE_CLIENT_ID
               ? "processfocus.com"
               : "example.com",
           nonce:

@@ -147,7 +147,7 @@ When(
       })
       await actor.goto("/to-dos")
       const task = actor.locator("article").filter({ hasText: reason })
-      await task.getByRole("link", { name: "Do", exact: true }).click()
+      await task.getByRole("link", { name: "View", exact: true }).click()
       await actor
         .getByRole("combobox", { name: "Unassigned key", exact: true })
         .fill(key)

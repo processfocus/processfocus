@@ -158,6 +158,7 @@ describe("organisation frontend manifest", () => {
       },
       processes: {
         documentation: [],
+        hiddenCatalogPaths: [],
         hiddenCompletedOutcomePaths: ["/school/enrolment"],
       },
       plugins: {

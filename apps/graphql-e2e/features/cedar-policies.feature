@@ -1,3 +1,4 @@
+@deploy-smoke
 Feature: Cedar Policies GraphQL Access
   As the frontend runtime
   I want to fetch Cedar policies via GraphQL

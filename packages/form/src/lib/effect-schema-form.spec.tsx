@@ -122,13 +122,14 @@ test("renders read-only table rows under their authored column headings", async 
               recipient: Schema.String.annotate({ title: "Bill payer" }),
               amount: Schema.String.annotate({ title: "Amount due" }),
             },
-            { label: "Invoice preview" },
+            { label: "Invoice preview", groupStartColumn: "recipient" },
           ),
         })}
         defaultValues={{
           invoices: [
             { amount: "NZD 12.00", recipient: "Family" },
             { recipient: "", amount: "↳ Tuition" },
+            { recipient: "Another family", amount: "NZD 20.00" },
           ],
         }}
         onSubmit={async () => {}}
@@ -140,7 +141,19 @@ test("renders read-only table rows under their authored column headings", async 
   const text = (selector: string) =>
     Array.from(container.querySelectorAll(selector), (cell) => cell.textContent)
   expect(text("th")).toEqual(["Bill payer", "Amount due"])
-  expect(text("td")).toEqual(["Family", "NZD 12.00", "", "↳ Tuition"])
+  expect(text("td")).toEqual([
+    "Family",
+    "NZD 12.00",
+    "",
+    "↳ Tuition",
+    "Another family",
+    "NZD 20.00",
+  ])
+  expect(
+    Array.from(container.querySelectorAll("tbody tr"), (row) =>
+      row.classList.contains("dark:border-t-2"),
+    ),
+  ).toEqual([false, false, true])
 })
 
 test("renders each list row's nested table from its own history", async () => {

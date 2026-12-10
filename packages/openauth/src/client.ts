@@ -41,7 +41,6 @@
 
 import type { StandardSchemaV1 } from "@standard-schema/spec"
 import { Result, Schema } from "effect"
-import type { JSONWebKeySet } from "jose"
 import {
   createLocalJWKSet,
   decodeJwt,
@@ -54,9 +53,14 @@ import {
   InvalidRefreshTokenError,
   InvalidSubjectError,
   OAuthMetadataFetchError,
+  OAuthRefreshUnavailableError,
+  type OAuthRequestFailure,
 } from "./error"
 import { generatePKCE } from "./pkce"
+import { retryAfterDelay } from "./retry-after"
 import type { SubjectSchema } from "./subject"
+
+export { retryAfterDelay } from "./retry-after"
 
 /**
  * Schema for OAuth token endpoint response.
@@ -134,15 +138,59 @@ interface ResponseLike {
   json(): Promise<unknown>
   ok: Response["ok"]
   status?: Response["status"]
+  headers?: Pick<Headers, "get">
+  body?: Response["body"]
 }
 type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<ResponseLike>
 
-const getErrorMessage = (error: unknown): string => {
-  if (error instanceof Error && error.message.length > 0) {
-    return error.message
-  }
+const METADATA_ATTEMPTS = 3
+const METADATA_BUDGET_MS = 10_000
+const METADATA_ATTEMPT_MS = 2_000
+const METADATA_BACKOFF_MS = 125
 
-  return String(error)
+function httpFailure(response: ResponseLike): OAuthRequestFailure {
+  const retryAfter = response.headers?.get("Retry-After")?.trim() ?? null
+  return {
+    category: "http",
+    ...(response.status !== undefined && { status: response.status }),
+    ...(retryAfter !== null && retryAfterDelay(retryAfter) !== undefined && { retryAfter }),
+  }
+}
+
+function transportFailure(error: unknown, signal: AbortSignal): OAuthRequestFailure {
+  return {
+    category: signal.aborted || (error instanceof Error && error.name === "TimeoutError")
+      ? "timeout"
+      : "network",
+  }
+}
+
+function transientStatus(status?: number): boolean {
+  return status === 408 || status === 429 || (status !== undefined && status >= 500 && status < 600)
+}
+
+function isTransient(failure: OAuthRequestFailure): boolean {
+  switch (failure.category) {
+    case "http": return transientStatus(failure.status)
+    case "invalid_response": return false
+    default: return true
+  }
+}
+
+function cacheVerificationData<T>(load: () => Promise<T>, maxAgeMs: number) {
+  let cached: { value: T; expiresAt: number } | undefined
+  let pending: Promise<T> | undefined
+  return {
+    read(): Promise<T> {
+      if (cached && cached.expiresAt > Date.now()) return Promise.resolve(cached.value)
+      pending ??= load().then((value) => {
+        cached = { value, expiresAt: Date.now() + maxAgeMs }
+        return value
+      }).finally(() => { pending = undefined })
+      return pending
+    },
+    lastSuccess: () => cached?.value,
+  }
 }
 
 /**
@@ -235,6 +283,11 @@ export interface ClientInput {
    * want the client to use it too.
    */
   fetch?: FetchLike
+  /**
+   * Refresh cached discovery and keys after this age. By default they are
+   * reused for the lifetime of the client.
+   */
+  verificationCacheMaxAgeMs?: number
 }
 
 export interface AuthorizeOptions {
@@ -380,7 +433,7 @@ export interface RefreshError {
    * console.log(err instanceof InvalidRefreshTokenError)
    *```
    */
-  err: InvalidRefreshTokenError | InvalidAccessTokenError
+  err: InvalidRefreshTokenError | InvalidAccessTokenError | OAuthRefreshUnavailableError
 }
 
 export interface VerifyOptions {
@@ -452,6 +505,9 @@ export interface VerifyError {
     | InvalidAccessTokenError
     | InvalidSubjectError
     | OAuthMetadataFetchError
+    | OAuthRefreshUnavailableError
+  /** Rotated credentials to retain if verification became unavailable. */
+  tokens?: Tokens
 }
 
 /**
@@ -717,57 +773,61 @@ export function createClient(input: ClientInput): Client {
 
   const audience = input.audience ?? jwtAudience
 
-  const jwksCache = new Map<string, ReturnType<typeof createLocalJWKSet>>()
-  const issuerCache = new Map<string, WellKnown>()
   const f = input.fetch ?? fetch
+  const maxAge = input.verificationCacheMaxAgeMs ?? Infinity
 
-  async function fetchJson<T>(url: string): Promise<T> {
-    let response: ResponseLike
-    try {
-      response = await f(url)
-    } catch (error) {
-      throw new OAuthMetadataFetchError(url, getErrorMessage(error), error)
-    }
-
-    if (!response.ok) {
-      const statusSuffix =
-        typeof response.status === "number" ? ` (status ${response.status})` : ""
-      throw new OAuthMetadataFetchError(
-        url,
-        `Unexpected response${statusSuffix}`,
+  async function fetchJson<T>(url: string, decode: (json: unknown) => T): Promise<T> {
+    const deadline = performance.now() + METADATA_BUDGET_MS
+    for (let attempt = 1; ; attempt += 1) {
+      const timeout = Math.min(METADATA_ATTEMPT_MS, deadline - performance.now())
+      const signal = AbortSignal.timeout(Math.max(1, Math.floor(timeout)))
+      let failure: OAuthRequestFailure
+      try {
+        const response = await f(url, { signal })
+        if (response.ok) {
+          const json = await response.json()
+          try {
+            return decode(json)
+          } catch {
+            throw new SyntaxError("Invalid OAuth metadata")
+          }
+        }
+        failure = httpFailure(response)
+        void response.body?.cancel().catch(() => undefined)
+      } catch (error) {
+        failure = error instanceof SyntaxError
+          ? { category: "invalid_response" }
+          : transportFailure(error, signal)
+      }
+      const retryAfter = failure.category === "http" ? failure.retryAfter : undefined
+      const wait = Math.max(
+        METADATA_BACKOFF_MS * 2 ** (attempt - 1),
+        retryAfterDelay(retryAfter ?? null) ?? 0,
       )
-    }
-
-    try {
-      return (await response.json()) as T
-    } catch (error) {
-      throw new OAuthMetadataFetchError(
-        url,
-        `Invalid JSON response: ${getErrorMessage(error)}`,
-        error,
-      )
+      const unavailable = new OAuthMetadataFetchError(url, failure.category, undefined, failure)
+      if (!isTransient(failure) || attempt >= METADATA_ATTEMPTS || wait >= deadline - performance.now())
+        throw unavailable
+      await new Promise<void>((resolve) => setTimeout(resolve, wait))
+      if (performance.now() >= deadline) throw unavailable
     }
   }
 
-  async function getIssuer() {
-    const cached = issuerCache.get(issuer!)
-    if (cached) return cached
-    const wellKnown = await fetchJson<WellKnown>(
+  const metadata = cacheVerificationData(
+    () => fetchJson(
       `${issuer}/.well-known/oauth-authorization-server`,
-    )
-    issuerCache.set(issuer!, wellKnown)
-    return wellKnown
-  }
-
-  async function getJWKS() {
-    const wk = await getIssuer()
-    const cached = jwksCache.get(issuer!)
-    if (cached) return cached
-    const keyset = await fetchJson<JSONWebKeySet>(wk.jwks_uri)
-    const result = createLocalJWKSet(keyset)
-    jwksCache.set(issuer!, result)
-    return result
-  }
+      Schema.decodeUnknownSync(Schema.Struct({ jwks_uri: Schema.NonEmptyString })),
+    ),
+    maxAge,
+  )
+  const keys = cacheVerificationData(async () => {
+    const { jwks_uri } = await metadata.read()
+    return fetchJson(jwks_uri, (json) => {
+      const { keys } = Schema.decodeUnknownSync(Schema.Struct({
+        keys: Schema.Array(Schema.Record(Schema.String, Schema.Unknown)),
+      }))(json)
+      return createLocalJWKSet({ keys: [...keys] })
+    })
+  }, maxAge)
 
   const result = {
     async authorize(
@@ -943,21 +1003,43 @@ export function createClient(input: ClientInput): Client {
       if (opts?.scope) {
         body["scope"] = opts.scope
       }
-      const tokens = await f(`${issuer}/oauth/token`, {
-        method: "POST",
-        headers,
-        body: new URLSearchParams(body).toString(),
-      })
-      const json = await tokens.json()
+      // The issuer may have rotated the token even if the response is lost.
+      const signal = AbortSignal.timeout(METADATA_BUDGET_MS)
+      let tokens: ResponseLike
+      let json: unknown
+      try {
+        tokens = await f(`${issuer}/oauth/token`, {
+          method: "POST",
+          headers,
+          body: new URLSearchParams(body).toString(),
+          signal,
+        })
+        if (!tokens.ok && transientStatus(tokens.status)) {
+          void tokens.body?.cancel().catch(() => undefined)
+          return { err: new OAuthRefreshUnavailableError(httpFailure(tokens)) }
+        }
+        json = await tokens.json()
+      } catch (error) {
+        const failure: OAuthRequestFailure = error instanceof SyntaxError
+          ? { category: "invalid_response" }
+          : transportFailure(error, signal)
+        return { err: new OAuthRefreshUnavailableError(failure) }
+      }
       if (!tokens.ok) {
+        const code = tokenError(json)?.code
+        // Our issuer uses this 403 when the grant is bound to another client.
+        const rejected = code === "invalid_grant" ||
+          (tokens.status === 403 && code === "unauthorized_client")
         return {
-          err: new InvalidRefreshTokenError(),
+          err: rejected
+            ? new InvalidRefreshTokenError()
+            : new OAuthRefreshUnavailableError(httpFailure(tokens)),
         }
       }
       const result = Schema.decodeUnknownResult(TokenResponseSchema)(json)
       if (Result.isFailure(result)) {
         return {
-          err: new InvalidRefreshTokenError(),
+          err: new OAuthRefreshUnavailableError({ category: "invalid_response" }),
         }
       }
       const parsed = result.success
@@ -980,18 +1062,15 @@ export function createClient(input: ClientInput): Client {
       options?: VerifyOptions,
     ): Promise<VerifyResult<T> | VerifyError> {
       let jwks: ReturnType<typeof createLocalJWKSet>
+      let staleKeysError: OAuthMetadataFetchError | undefined
       try {
-        jwks = await getJWKS()
+        jwks = await keys.read()
       } catch (error) {
-        if (error instanceof OAuthMetadataFetchError) {
-          return {
-            err: error,
-          }
-        }
-
-        return {
-          err: new InvalidAccessTokenError(),
-        }
+        if (!(error instanceof OAuthMetadataFetchError)) throw error
+        const stale = keys.lastSuccess()
+        if (!stale || !isTransient(error.failure)) return { err: error }
+        jwks = stale
+        staleKeysError = error
       }
 
       try {
@@ -1018,21 +1097,20 @@ export function createClient(input: ClientInput): Client {
           err: new InvalidSubjectError(),
         }
       } catch (e) {
+        if (staleKeysError && e instanceof errors.JWKSNoMatchingKey)
+          return { err: staleKeysError }
         if (e instanceof errors.JWTExpired && options?.refresh) {
           const refreshed = await this.refresh(options.refresh)
           if (refreshed.err) return refreshed
+          if (!refreshed.tokens) return { err: new InvalidAccessTokenError() }
           const verified = await result.verify(
             subjects,
-            refreshed.tokens!.access,
-            {
-              refresh: refreshed.tokens!.refresh,
-              issuer,
-              ...(options?.fetch && { fetch: options.fetch }),
-            },
+            refreshed.tokens.access,
+            options.audience === undefined ? undefined : { audience: options.audience },
           )
-          if (verified.err) return verified
-          verified.tokens = refreshed.tokens!
-          return verified
+          if (verified.err && !(verified.err instanceof OAuthMetadataFetchError))
+            return verified
+          return { ...verified, tokens: refreshed.tokens }
         }
         return {
           err: new InvalidAccessTokenError(),

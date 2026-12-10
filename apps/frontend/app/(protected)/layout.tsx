@@ -15,6 +15,7 @@ import { googleSso } from "@/lib/auth/google-revalidation"
 import { matchesRealtimeSessionToken } from "@/lib/auth/realtime-session-token"
 import { getValidRedirect } from "@/lib/auth/redirect"
 import { getSessionWithTokenAndExpiry } from "@/lib/auth/session"
+import { withSessionRetry } from "@/lib/auth/with-session-retry"
 import { RxDbProvider } from "@/lib/collections/rxdb-provider"
 import { getCurrentProviderUser } from "@/lib/current-provider-user"
 import {
@@ -35,11 +36,7 @@ import { getRuntimeConfig } from "@/lib/runtime-config"
 // navigation below an already mounted layout is still validated in development.
 export const instant = false
 
-export default async function ProtectedLayout({
-  children,
-}: {
-  children: React.ReactNode
-}) {
+async function ProtectedLayout({ children }: { children: React.ReactNode }) {
   const session = await getSessionWithTokenAndExpiry()
 
   if (!session) {
@@ -144,3 +141,5 @@ export default async function ProtectedLayout({
     </FrontendPlugins>
   )
 }
+
+export default withSessionRetry(ProtectedLayout)

@@ -1,0 +1,40 @@
+---
+title: For each
+description: Run the same form or system step once for each item in a list.
+---
+
+Use `forEach` when an earlier step produces a list and every item needs the
+same work. For example, an order with three lines can create three review
+To-Dos from one form definition. The flow moves on to dispatch once all three
+reviews are complete. It never needs to loop back to the review step.
+
+Suppose `receiveOrder` collects `lines`, each with a `product` name.
+Define the review form on the path returned by `start()` so it can read those
+lines from process state:
+
+```typescript
+const received = orderFulfilment.start(receiveOrder)
+
+const reviewLine = new Form(received, "reviewLine", {
+  role: warehouse,
+  forEach: { items: (state) => Effect.succeed(state.lines) },
+  form: ({ value }) => ({
+    product: TextField({
+      readOnly: true,
+      default: value((_state, _ctx, line) => line.product),
+    }),
+    note: TextField(),
+  }),
+})
+
+received.next(reviewLine).next(confirmDispatch).end()
+```
+
+`forEach.items` supplies the whole list. The third argument to the form's
+`value` callback is the item for that To-Do, so each reviewer sees the
+relevant product. Later steps can read the submitted notes from
+`state.reviewLine`, an array with one result per item.
+
+For automated work, use `forEach` on a `NodeStep`. Its `execute` function
+receives one item at a time. To space out when jobs become eligible to run,
+see [Pace jobs for a list of items](/docs/reference/process-steps/system-steps/#pace-jobs-for-a-list-of-items).

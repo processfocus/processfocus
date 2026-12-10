@@ -1,0 +1,32 @@
+---
+title: Deploying to the cloud
+description: Deploy your local organisation to Process Focus Cloud and sign in to its hosted Dashboard.
+---
+
+From `my-first-org`, sign in to the Process Focus Console and list the cloud
+projects you can deploy to:
+
+```bash
+bun run pfcli auth login --base-url https://console.processfocus.com
+bun run pfcli projects
+```
+
+Choose your project number. If you don't have a project or deployment
+environment yet, follow [Deploy your project](/docs/cloud/deploy-your-project/#deploy-from-your-terminal-with-pfcli)
+to create them. Replace `PROJECT_NUMBER` below with your project number and
+`dev` with your environment name:
+
+```bash
+bun run pfcli deploy . --project PROJECT_NUMBER --env dev
+```
+
+When deployment finishes, the CLI prints the hosted Dashboard URL. Your
+localhost passkey won't work on the hosted domain. Generate a registration
+link for the same environment, using the email you invited with `pfcli init`:
+
+```bash
+bun run pfcli invitation registration-link --project PROJECT_NUMBER --env dev --email admin@example.com
+```
+
+Open the private link and choose **Create passkey**. In the hosted Dashboard,
+open **Processes** to find your process under **Operations**.

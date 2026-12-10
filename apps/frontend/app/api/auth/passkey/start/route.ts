@@ -3,6 +3,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { getAuthClient } from "@/lib/auth/client"
 import { getValidRedirect } from "@/lib/auth/redirect"
 import { getCookieNamesFromHost, getSessionWithToken } from "@/lib/auth/session"
+import { SessionAuthorityThrottled } from "@/lib/auth/session-authority-throttled"
 
 /**
  * Initiates the OAuth flow for passkey authentication.
@@ -137,6 +138,8 @@ export const POST = async (request: NextRequest) => {
 
     return response
   } catch (error) {
+    if (error instanceof SessionAuthorityThrottled)
+      return NextResponse.json({ error: error.message }, error.responseInit)
     const errorMessage =
       error instanceof Error ? error.message : "Unknown error"
     console.error("Passkey start error:", {

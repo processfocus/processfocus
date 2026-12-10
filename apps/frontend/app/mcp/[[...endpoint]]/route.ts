@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server"
+import { SessionAuthorityThrottled } from "@/lib/auth/session-authority-throttled"
 import { challenge, readMcpAccess, resourceMetadata } from "@/lib/mcp/oauth"
 import { mcpOrigin } from "@/lib/mcp/origin"
 import { handleMcp } from "@/lib/mcp/server"
@@ -16,7 +17,12 @@ async function handle(
     if (path === "resource") return resourceMetadata(origin)
   }
   if (path !== "") return new Response(null, { status: 404 })
-  const access = await readMcpAccess(request, origin)
+  const access = await readMcpAccess(request, origin).catch((error) => {
+    if (error instanceof SessionAuthorityThrottled) return error
+    throw error
+  })
+  if (access instanceof SessionAuthorityThrottled)
+    return new Response(access.message, access.responseInit)
   if (!access) return challenge(origin)
   if (request.method !== "POST")
     return new Response(null, { status: 405, headers: { Allow: "POST" } })

@@ -31,7 +31,7 @@ Feature: Settings
       | /settings/cedar/access   |
 
   # Each navigation waits for settings data; the history round-trip can exceed 60s.
-  @timeout:120000
+  @timeout:120000 @deploy-smoke
   Scenario: Administrator can browse settings tables and open a user detail
     Given I am authenticated as provider user "ci@example.com"
     When I visit the settings page

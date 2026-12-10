@@ -1,6 +1,7 @@
 "use client"
 
 import dynamic from "next/dynamic"
+import type { ProcessesPageProps } from "./processes-client"
 
 // The process catalog opens browser-local replicated collections.
 const ProcessesPageClient = dynamic(() => import("./processes-client"), {
@@ -26,6 +27,6 @@ const ProcessesPageClient = dynamic(() => import("./processes-client"), {
   ),
 })
 
-export default function ClientPage() {
-  return <ProcessesPageClient />
+export default function ClientPage(props: ProcessesPageProps) {
+  return <ProcessesPageClient {...props} />
 }

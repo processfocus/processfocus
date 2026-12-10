@@ -515,7 +515,7 @@ const AuthenticationDatabaseLive = Layer.effect(
             and(
               eq(schema.passkeyCredential.id, input.id),
               eq(schema.passkeyCredential.userId, input.userId),
-              eq(schema.passkeyCredential._deleted, false),
+              eq(schema.passkeyCredential._deleted, sql`0`),
             ),
           )
           .returning({ id: schema.passkeyCredential.id })
@@ -539,7 +539,7 @@ const AuthenticationDatabaseLive = Layer.effect(
               and(
                 eq(schema.passkeyCredential.id, input.id),
                 eq(schema.passkeyCredential.userId, input.userId),
-                eq(schema.passkeyCredential._deleted, false),
+                eq(schema.passkeyCredential._deleted, sql`0`),
                 // Keep the count inside the UPDATE so concurrent writers cannot
                 // both remove the final pair of credentials.
                 gt(
@@ -550,7 +550,7 @@ const AuthenticationDatabaseLive = Layer.effect(
                       .where(
                         and(
                           eq(schema.passkeyCredential.userId, input.userId),
-                          eq(schema.passkeyCredential._deleted, false),
+                          eq(schema.passkeyCredential._deleted, sql`0`),
                         ),
                       )
                       .as("remaining"),
@@ -569,7 +569,7 @@ const AuthenticationDatabaseLive = Layer.effect(
               and(
                 eq(schema.passkeyCredential.id, input.id),
                 eq(schema.passkeyCredential.userId, input.userId),
-                eq(schema.passkeyCredential._deleted, false),
+                eq(schema.passkeyCredential._deleted, sql`0`),
               ),
             )
             .limit(1)
@@ -598,7 +598,7 @@ const AuthenticationDatabaseLive = Layer.effect(
                 schema.passkeyCredential.signatureCounter,
                 String(expectedCounter),
               ),
-              eq(schema.passkeyCredential._deleted, false),
+              eq(schema.passkeyCredential._deleted, sql`0`),
             ),
           )
           .returning({ id: schema.passkeyCredential.id })

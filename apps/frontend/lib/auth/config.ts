@@ -14,6 +14,14 @@ export const DEFAULT_REFRESH_TOKEN_MAX_AGE = 90 * 24 * 60 * 60
  */
 export const REFRESH_BUFFER_SECONDS = 5 * 60
 
+/** The refresh route preserved the session and deferred verification. */
+export function isSessionRefreshUnavailable(response: Response): boolean {
+  return (
+    response.status === 429 ||
+    (response.status === 503 && response.headers.has("Retry-After"))
+  )
+}
+
 /**
  * URL path prefixes that do not require authentication.
  * Used by proxy.ts and related tests to identify public routes.

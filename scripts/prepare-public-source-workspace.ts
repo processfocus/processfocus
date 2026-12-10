@@ -257,10 +257,6 @@ export const preparePublicSourceWorkspace = (
   )
   json("public-source.json", { schemaVersion: 1, projects: roots })
   write(
-    "README.md",
-    `# Process Focus\n\nSource-available tools for modelling and executing business processes. See\n[LICENSE.md](LICENSE.md) for the O'Saasy license.\n\n## Development\n\nInstall the Bun and Node versions in mise.toml, then run:\n\n\`\`\`sh\nbun install --frozen-lockfile\nbun run lint\nbun run lint:project-boundaries\nbun nx run @pf/demo:build\n\`\`\`\n\nThe examples are examples/demo and examples/on-boarding. Set MY_EMAIL for\nyour own invitation when using the on-boarding example. Hosted CLI commands\ncommunicate with the hosting API; the hosted service implementation is separate.\n\nTo build the generic Dashboard with a temporary local backend:\n\n\`\`\`sh\nbun nx run @processfocus/runtime-local:dashboard-build\n\`\`\`\n\nThe Dashboard build requires Linux, Git, curl, flock, and setsid. It supervises\nits own temporary database and local servers.\n`,
-  )
-  write(
     "GLOSSARY-MAP.md",
     "# Glossary map\n\nThis source workspace owns process authoring, generic execution, authentication,\nforms, the Dashboard, local runtime, CLI, and official plugins. The demo and\non-boarding organisations demonstrate authoring. See each project's README\nand the documentation site in apps/www/src/content/docs/.\n",
   )

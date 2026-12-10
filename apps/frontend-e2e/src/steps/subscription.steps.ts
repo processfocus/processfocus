@@ -32,12 +32,12 @@ const getTodoBadgeCount = async (page: Page): Promise<number> => {
 const goToTodosPage = (page: Page) =>
   page.goto("/to-dos", { waitUntil: "domcontentloaded" })
 
-const getTodoCardWithDoAction = (page: Page, stepName: string) =>
+const getTodoCardWithViewAction = (page: Page, stepName: string) =>
   page
     .locator("article", {
       has: page.getByRole("heading", { name: stepName }),
     })
-    .filter({ has: page.getByRole("link", { name: /^Do$/ }) })
+    .filter({ has: page.getByRole("link", { name: "View", exact: true }) })
     .first()
 
 Given(
@@ -155,9 +155,9 @@ Then("I should see a todo for {string}", async ({ page }, stepName: string) => {
 })
 
 Then(
-  "I should see a todo card with a Do action for {string}",
+  "I should see a todo card with a View action for {string}",
   async ({ page }, stepName: string) => {
-    await expect(getTodoCardWithDoAction(page, stepName)).toBeVisible({
+    await expect(getTodoCardWithViewAction(page, stepName)).toBeVisible({
       timeout: 15000,
     })
   },
@@ -176,7 +176,7 @@ Then(
     await expect(
       page.getByRole("button", { name: status, exact: true }),
     ).toHaveAttribute("aria-pressed", "true")
-    await expect(getTodoCardWithDoAction(page, stepName)).toBeVisible({
+    await expect(getTodoCardWithViewAction(page, stepName)).toBeVisible({
       timeout: 15000,
     })
   },
@@ -214,7 +214,7 @@ Then(
 )
 
 Then("I should see the mobile todo worklist", async ({ page }) => {
-  await expect(page.getByRole("link", { name: /^Do / }).first()).toBeVisible({
+  await expect(page.getByRole("link", { name: /^View / }).first()).toBeVisible({
     timeout: 15000,
   })
   await expect(page.getByRole("combobox")).toHaveCount(0)
@@ -230,9 +230,9 @@ When(
         has: page.getByRole("heading", { name: stepName }),
       })
       .first()
-    // Click the visible "Complete" link with the step name (not the invisible row link)
+    // Click the visible "View" link with the step name (not the invisible row link)
     await todoCard
-      .getByRole("link", { name: new RegExp(`^Do ${stepName}$`) })
+      .getByRole("link", { name: `View ${stepName}`, exact: true })
       .click()
   },
 )

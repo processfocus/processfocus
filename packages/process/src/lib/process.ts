@@ -87,8 +87,16 @@ export interface ProcessProps {
    */
   readonly purpose: string
 
+  /** Show this process in the Dashboard process catalog. Defaults to true. */
+  readonly showInProcessCatalog?: boolean
+
   /** Show completed executions in Dashboard Recent outcomes. Defaults to true. */
   readonly showAsRecentOutcome?: boolean
+
+  /** Short label for an execution, derived from its persisted (possibly partial) state. */
+  readonly executionSubtitle?: (
+    state: Readonly<Record<string, unknown>>,
+  ) => string | undefined
 
   /**
    * Optional path to a Markdown document that explains how to operate this process.

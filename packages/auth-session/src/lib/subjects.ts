@@ -54,7 +54,7 @@ const providerUser = Schema.Struct({
       provider: Schema.NonEmptyString,
       subject: Schema.NonEmptyString,
       googleConfiguration: Schema.optional(Schema.NonEmptyString),
-      // The issuer sets this from the Console Workspace callback binding.
+      // Workspace membership established on a Console-bound Google sign-in.
       consoleWorkspace: Schema.optional(Schema.Literal(true)),
       verifiedAt: Schema.Number.pipe(Schema.check(Schema.isInt())),
       expiresAt: Schema.Number.pipe(Schema.check(Schema.isInt())),

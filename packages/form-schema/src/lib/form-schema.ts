@@ -756,17 +756,20 @@ export type TableFieldMarker = { readonly __tableField: unique symbol }
  *
  * The row field labels become the table column headings. Table fields are for
  * display only and are excluded from form submissions via the read-only marker.
+ * A nonempty group-start column cell marks the first row of a group.
  */
 export const TableField = <Fields extends Schema.Struct.Fields>(
   itemFields: Fields & StableFormFields<NoInfer<Fields>>,
   options?: Omit<
     FieldOptions<ReadonlyArray<Schema.Struct.Encoded<Fields>>>,
     "permission" | "readOnly"
-  >,
+  > & { readonly groupStartColumn?: keyof Fields & string },
 ) =>
   applyFieldAnnotations(
     Schema.Array(Schema.Struct<Fields>(itemFields)).annotate({
-      [FormTableInput]: true,
+      [FormTableInput]: options?.groupStartColumn
+        ? { groupStartColumn: options.groupStartColumn }
+        : true,
     }),
     { ...options, readOnly: true },
   ) as Schema.Codec<

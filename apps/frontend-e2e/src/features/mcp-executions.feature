@@ -6,6 +6,10 @@ Feature: Follow Execution progress over MCP
     Then read-only MCP clients can page and inspect only their visible purchase Executions
 
   @timeout:180000
+  Scenario: Process State requires its own permission
+    Then only MCP delegations with Process State permission can read stored state
+
+  @timeout:180000
   Scenario: Detail includes simultaneous current Steps without inventing an estimate
     Given I use the disposable onboarding browser account with Administrator permission
     When I open the onboarding start form

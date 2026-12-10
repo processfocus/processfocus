@@ -129,7 +129,7 @@ describe("createMobileTodoList", () => {
     expect(item.status).toBe("Overdue")
     expect(item.cue).toBe("Overdue")
     expect(item.dueAt).toBe(dueAt)
-    expect(item.actionLabel).toBe("Do")
+    expect(item.actionLabel).toBe("View")
   })
 
   test("links correction-required todos to email correction", () => {
@@ -194,6 +194,6 @@ describe("createMobileTodoList", () => {
     expect(item.status).toBe("Active")
     expect(item.cue).toBe("Active")
     expect(item.dueAt).toBe(dueAt)
-    expect(item.actionLabel).toBe("Do")
+    expect(item.actionLabel).toBe("View")
   })
 })

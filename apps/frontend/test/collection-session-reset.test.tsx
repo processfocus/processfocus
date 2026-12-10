@@ -101,7 +101,7 @@ test.each(["local", "aws"])(
     })
     mock.module("../lib/collections/rxdb-provider", () => ({
       useRxDb: () => ({ state: { status: "ready", db } }),
-      cleanupRxDb: async () => undefined,
+      resetAndReloadRxDb: async () => undefined,
     }))
     const { createCollectionProvider } = await import(
       "../lib/collections/collection-provider-factory"

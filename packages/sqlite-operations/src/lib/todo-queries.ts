@@ -144,7 +144,7 @@ export const SqliteTodoQueriesLive = Layer.effect(
           const isLiveBackfill = mode.kind === "live-backfill"
 
           if (isLiveBackfill) {
-            conditions.push(eq(schema.toDo._deleted, false))
+            conditions.push(eq(schema.toDo._deleted, sql`0`))
           }
 
           if (mode.kind === "live-backfill" && mode.head) {
@@ -218,7 +218,7 @@ export const SqliteTodoQueriesLive = Layer.effect(
           if (query.state) {
             switch (query.state.kind) {
               case "open":
-                conditions.push(eq(schema.toDo._deleted, false))
+                conditions.push(eq(schema.toDo._deleted, sql`0`))
                 break
               case "correction-required":
                 conditions.push(isNotNull(schema.toDo.correctionRequiredAt))

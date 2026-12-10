@@ -1,11 +1,7 @@
+import { generateKeyPairSync, sign } from "node:crypto"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { createClient } from "@pf/openauth/client"
-import {
-  InvalidAccessTokenError,
-  InvalidRefreshTokenError,
-  InvalidSubjectError,
-  OAuthMetadataFetchError,
-} from "@pf/openauth/error"
+import { InvalidSubjectError } from "@pf/openauth/error"
 import { mock } from "bun:test"
 
 mock.module("server-only", () => ({}))
@@ -14,8 +10,44 @@ import { NextRequest } from "next/server"
 import * as authClient from "../lib/auth/client"
 import { isPublicPath } from "../lib/auth/config"
 
+mock.module("../lib/graphql/endpoint", () => ({
+  getGraphqlEndpoint: () => "https://graphql.example.com/graphql",
+}))
+
 const sessionAdmission = await import("../lib/auth/ssr-session")
 const { proxy } = await import("../proxy")
+
+const issuer = "https://issuer.example.com"
+const { privateKey, publicKey } = generateKeyPairSync("ec", {
+  namedCurve: "P-256",
+})
+const jwk = { ...publicKey.export({ format: "jwk" }), kid: "signing-key" }
+
+function accessJwt(expiresIn = 60, signingKey = privateKey) {
+  const encode = (value: object) =>
+    Buffer.from(JSON.stringify(value)).toString("base64url")
+  const header = encode({ alg: "ES256", kid: jwk.kid })
+  const payload = encode({
+    iss: issuer,
+    aud: "proxy-test",
+    exp: Math.floor(Date.now() / 1000) + expiresIn,
+    mode: "access",
+    type: "providerUser",
+    properties: {
+      userId: "user-123",
+      email: "user@example.com",
+      orgUnitId: "org",
+      orgUnitPath: "/",
+      roles: [],
+    },
+  })
+  const input = `${header}.${payload}`
+  const signature = sign("sha256", Buffer.from(input), {
+    key: signingKey,
+    dsaEncoding: "ieee-p1363",
+  }).toString("base64url")
+  return `${input}.${signature}`
+}
 
 function createRequest(
   path: string,
@@ -51,95 +83,419 @@ describe("proxy", () => {
   })
 
   test.each([
+    { upstream: [429, 200], status: 200, retryAfter: "0" },
+    { upstream: [429, 200], status: 200, retryAfter: "1", minDelayMs: 950 },
+    { upstream: [429, 429, 429], status: 429, retryAfter: null },
     {
-      label: "invalid access token",
-      err: new InvalidAccessTokenError(),
-      errors: 0,
+      upstream: [429, 429, 429],
+      status: 429,
+      retryAfter: "invalid",
+      minDelayMs: 100,
+    },
+    { upstream: [429], status: 429, retryAfter: "120" },
+    {
+      upstream: [429],
+      status: 429,
+      retryAfter: new Date(Date.now() + 120_000).toUTCString(),
     },
     {
-      label: "invalid refresh token",
-      err: new InvalidRefreshTokenError(),
-      errors: 0,
+      upstream: [429],
+      status: 429,
+      retryAfter: "Tuesday, 09-Dec-70 00:00:00 GMT",
+      now: Date.UTC(2026, 11, 9),
     },
-    { label: "invalid subject", err: new InvalidSubjectError(), errors: 0 },
-    { label: "session admission rejection", err: undefined, errors: 0 },
-    {
-      label: "OAuth metadata socket failure",
-      err: new OAuthMetadataFetchError(
-        "https://issuer.example.com/.well-known/oauth-authorization-server",
-        "socket failure",
-        new Error("socket closed"),
-      ),
-      errors: 1,
-    },
-    {
-      label: "unexpected error with credential-like text",
-      err: new Error("Invalid access token"),
-      errors: 1,
-    },
+    { upstream: [429, 403], status: 307, retryAfter: "0" },
+    { upstream: [401], status: 307, retryAfter: null },
   ])(
-    "logs $label at the appropriate severity and preserves cleanup",
-    async ({ err, errors }) => {
+    "responds $status to GraphQL authority responses $upstream with Retry-After $retryAfter",
+    async ({ upstream, status, retryAfter, minDelayMs, now }) => {
+      if (now !== undefined) vi.spyOn(Date, "now").mockReturnValue(now)
       const client = createClient({
         clientID: "proxy-test",
         issuer: "https://issuer.example.com",
       })
       vi.spyOn(authClient, "getAuthClient").mockReturnValue(client)
-      vi.spyOn(client, "verify").mockResolvedValue(
-        err
-          ? { err }
-          : {
-              aud: "proxy-test",
-              subject: {
-                type: "providerUser",
-                properties: {
-                  userId: "user",
-                  email: "user@example.com",
-                  orgUnitId: "org",
-                  orgUnitPath: "/",
-                  roles: [],
-                },
-              },
-            },
-      )
-      vi.spyOn(sessionAdmission, "acceptVerifiedSession").mockResolvedValue(
-        null,
-      )
-      const consoleError = vi
-        .spyOn(console, "error")
-        .mockImplementation(() => undefined)
+      const verify = vi.spyOn(client, "verify").mockResolvedValue({
+        aud: "proxy-test",
+        subject: {
+          type: "providerUser",
+          properties: {
+            userId: "user",
+            email: "user@example.com",
+            orgUnitId: "org",
+            orgUnitPath: "/",
+            roles: [],
+          },
+        },
+      })
+      const refresh = vi.spyOn(client, "refresh")
+      const authority = vi.spyOn(globalThis, "fetch")
+      let firstReadAt = 0
+      let lastReadAt = 0
+      for (const code of upstream) {
+        authority.mockImplementationOnce(async () => {
+          lastReadAt = performance.now()
+          if (firstReadAt === 0) firstReadAt = lastReadAt
+          return code === 200
+            ? Response.json({ data: { __typename: "Query" } })
+            : new Response(null, {
+                status: code,
+                headers:
+                  retryAfter === null ? {} : { "Retry-After": retryAfter },
+              })
+        })
+      }
+      authority.mockImplementation(async () => {
+        throw new Error("Unexpected request")
+      })
 
       const response = await proxy(
-        new NextRequest("https://example.com/to-dos?filter=urgent", {
+        new NextRequest("https://example.com/to-dos", {
+          headers: { cookie: "access_token=access; refresh_token=refresh" },
+        }),
+      )
+
+      expect(response.status).toBe(status)
+      expect(authority).toHaveBeenCalledTimes(upstream.length)
+      if (minDelayMs !== undefined)
+        expect(lastReadAt - firstReadAt).toBeGreaterThanOrEqual(minDelayMs)
+      expect(verify).toHaveBeenCalledTimes(1)
+      expect(refresh).not.toHaveBeenCalled()
+      if (status === 307) {
+        expect(response.headers.get("location")).toBe(
+          "https://example.com/login?redirect=%2Fto-dos",
+        )
+        expect(response.cookies.getAll().map(({ name }) => name)).toEqual([
+          "access_token",
+          "refresh_token",
+        ])
+      } else {
+        expect(response.headers.get("location")).toBeNull()
+        expect(response.headers.get("set-cookie")).toBeNull()
+      }
+      if (status === 429) {
+        expect(response.headers.get("retry-after")).toBe(
+          retryAfter === null || retryAfter === "invalid" ? "1" : retryAfter,
+        )
+        expect(response.headers.get("cache-control")).toBe("no-store")
+      }
+    },
+  )
+
+  test.each([
+    {
+      path: "/to-dos",
+      stage: "metadata",
+      failure: 429,
+      recovers: true,
+      status: 200,
+      attempts: 2,
+      access: "valid",
+      retryAfter: "1",
+    },
+    {
+      path: "/to-dos",
+      stage: "metadata",
+      failure: 429,
+      status: 429,
+      attempts: 3,
+      access: "valid",
+      category: "http",
+    },
+    {
+      path: "/to-dos",
+      stage: "metadata",
+      failure: 429,
+      status: 429,
+      attempts: 1,
+      access: "valid",
+      category: "http",
+      retryAfter: "120",
+    },
+    {
+      path: "/to-dos",
+      stage: "keys",
+      failure: 503,
+      status: 503,
+      attempts: 3,
+      access: "valid",
+      category: "http",
+    },
+    {
+      path: "/login",
+      stage: "keys",
+      failure: 503,
+      status: 503,
+      attempts: 3,
+      category: "http",
+    },
+    {
+      path: "/login",
+      stage: "keys",
+      failure: "timeout",
+      status: 503,
+      attempts: 3,
+      access: "valid",
+      category: "timeout",
+    },
+    {
+      path: "/to-dos",
+      stage: "refresh",
+      failure: 429,
+      status: 429,
+      attempts: 1,
+      access: "expired",
+      category: "http",
+    },
+    {
+      path: "/to-dos",
+      stage: "refresh",
+      failure: 503,
+      status: 503,
+      attempts: 1,
+      category: "http",
+    },
+    {
+      path: "/login",
+      stage: "refresh",
+      failure: 429,
+      status: 429,
+      attempts: 1,
+      category: "http",
+    },
+    {
+      path: "/to-dos",
+      stage: "refresh",
+      failure: 400,
+      oauthError: "invalid_grant",
+      status: 307,
+      attempts: 1,
+      access: "expired",
+    },
+    {
+      path: "/to-dos",
+      stage: "refresh",
+      failure: 403,
+      oauthError: "unauthorized_client",
+      status: 307,
+      attempts: 1,
+      access: "expired",
+    },
+    {
+      path: "/to-dos",
+      stage: "refresh",
+      failure: 401,
+      oauthError: "invalid_client",
+      status: 503,
+      attempts: 1,
+      access: "expired",
+      category: "http",
+    },
+    {
+      path: "/to-dos",
+      stage: "refresh",
+      failure: 200,
+      status: 307,
+      attempts: 0,
+      access: "bad signature",
+    },
+  ] satisfies {
+    path: string
+    stage: "metadata" | "keys" | "refresh"
+    failure: number | "timeout"
+    oauthError?: string
+    recovers?: boolean
+    status: number
+    attempts: number
+    access?: string
+    category?: string
+    retryAfter?: string
+  }[])(
+    "$path returns $status when $stage responds with $failure (access: $access)",
+    async ({
+      path,
+      stage,
+      failure,
+      oauthError,
+      recovers,
+      status,
+      attempts,
+      access,
+      category,
+      retryAfter = "0",
+    }) => {
+      const jwt =
+        access &&
+        accessJwt(
+          access === "expired" ? -60 : 60,
+          access === "bad signature"
+            ? generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey
+            : privateKey,
+        )
+      const attemptsAt: number[] = []
+      let rotatedAccess: string | undefined
+      const endpoints = {
+        metadata: `${issuer}/.well-known/oauth-authorization-server`,
+        keys: `${issuer}/.well-known/jwks.json`,
+        refresh: `${issuer}/oauth/token`,
+      }
+      const client = createClient({
+        clientID: "proxy-test",
+        issuer,
+        fetch: async (input) => {
+          const url = String(input)
+          if (url === endpoints[stage]) {
+            attemptsAt.push(performance.now())
+            if (!recovers || attemptsAt.length === 1) {
+              if (failure === "timeout")
+                throw new DOMException("timeout", "TimeoutError")
+              if (oauthError)
+                return Response.json(
+                  { error: oauthError },
+                  { status: failure, headers: { "Retry-After": retryAfter } },
+                )
+              return new Response(null, {
+                status: failure,
+                headers: { "Retry-After": retryAfter },
+              })
+            }
+          }
+          if (url === endpoints.metadata)
+            return Response.json({ jwks_uri: endpoints.keys })
+          if (url === endpoints.keys) return Response.json({ keys: [jwk] })
+          if (url === endpoints.refresh) {
+            expect(rotatedAccess).toBeUndefined()
+            rotatedAccess = accessJwt()
+            return Response.json({
+              access_token: rotatedAccess,
+              refresh_token: "rotated-refresh",
+              expires_in: 60,
+            })
+          }
+          throw new Error(`Unexpected issuer request: ${url}`)
+        },
+      })
+      vi.spyOn(authClient, "getAuthClient").mockReturnValue(client)
+      const authority = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async () =>
+          Response.json({ data: { __typename: "Query" } }),
+        )
+      const log = vi.spyOn(console, "error").mockImplementation(() => undefined)
+      const response = await proxy(
+        new NextRequest(`https://example.com${path}`, {
           headers: {
-            host: "example.com",
-            cookie: "access_token=access; refresh_token=refresh",
+            cookie: `${jwt ? `access_token=${jwt}; ` : ""}refresh_token=refresh-secret`,
+            "x-request-id": "request-123",
           },
         }),
       )
 
-      expect(response.status).toBe(307)
-      expect(response.headers.get("location")).toBe(
-        "https://example.com/login?redirect=%2Fto-dos%3Ffilter%3Durgent",
-      )
-      expect(await response.text()).toBe("")
-      expect(response.cookies.getAll()).toEqual([
-        { name: "access_token", value: "", path: "/", expires: new Date(0) },
-        { name: "refresh_token", value: "", path: "/", expires: new Date(0) },
-      ])
-      expect(consoleError).toHaveBeenCalledTimes(errors)
-      if (errors) {
-        expect(consoleError).toHaveBeenCalledWith(
-          "[proxy] Token verification FAILED, redirecting to /login",
+      expect(response.status).toBe(status)
+      expect(attemptsAt).toHaveLength(attempts)
+      const [firstAttempt, secondAttempt] = attemptsAt
+      if (recovers && firstAttempt !== undefined && secondAttempt !== undefined)
+        expect(secondAttempt - firstAttempt).toBeGreaterThanOrEqual(950)
+      if (status === 307) {
+        expect(response.headers.get("location")).toBe(
+          "https://example.com/login?redirect=%2Fto-dos",
+        )
+        expect(
+          response.cookies.getAll().map(({ name, value }) => [name, value]),
+        ).toEqual([
+          ["access_token", ""],
+          ["refresh_token", ""],
+        ])
+      } else {
+        expect(response.headers.get("location")).toBeNull()
+        if (rotatedAccess) {
+          expect(response.cookies.get("access_token")?.value).toBe(
+            rotatedAccess,
+          )
+          expect(response.cookies.get("refresh_token")?.value).toBe(
+            "rotated-refresh",
+          )
+        } else {
+          expect(response.headers.get("set-cookie")).toBeNull()
+        }
+      }
+      if (category) {
+        expect(response.headers.get("cache-control")).toBe("no-store")
+        expect(response.headers.get("retry-after")).toBe(
+          failure === "timeout" ? "1" : retryAfter,
+        )
+        expect(response.headers.has("x-middleware-next")).toBe(false)
+        expect(log).toHaveBeenCalledTimes(1)
+        expect(log).toHaveBeenCalledWith(
+          expect.any(String),
           expect.objectContaining({
-            error: err,
-            pathname: "/to-dos",
-            hadRefreshToken: true,
+            category,
+            requestId: "request-123",
+            ...(jwt || rotatedAccess ? { unverifiedUserId: "user-123" } : {}),
           }),
         )
+        const logged = JSON.stringify(log.mock.calls)
+        expect(logged).not.toContain("refresh-secret")
+        expect(logged).not.toContain("user@example.com")
+        if (jwt) expect(logged).not.toContain(jwt)
+      } else {
+        expect(log).not.toHaveBeenCalled()
       }
+      expect(authority).toHaveBeenCalledTimes(status === 200 ? 1 : 0)
     },
   )
+
+  test.each([
+    { label: "invalid subject", err: new InvalidSubjectError() },
+    { label: "session admission rejection", err: undefined },
+  ])("clears cookies without an ERROR log for $label", async ({ err }) => {
+    const client = createClient({
+      clientID: "proxy-test",
+      issuer: "https://issuer.example.com",
+    })
+    vi.spyOn(authClient, "getAuthClient").mockReturnValue(client)
+    vi.spyOn(client, "verify").mockResolvedValue(
+      err
+        ? { err }
+        : {
+            aud: "proxy-test",
+            subject: {
+              type: "providerUser",
+              properties: {
+                userId: "user",
+                email: "user@example.com",
+                orgUnitId: "org",
+                orgUnitPath: "/",
+                roles: [],
+              },
+            },
+          },
+    )
+    vi.spyOn(sessionAdmission, "acceptVerifiedSession").mockResolvedValue(null)
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined)
+
+    const response = await proxy(
+      new NextRequest("https://example.com/to-dos?filter=urgent", {
+        headers: {
+          host: "example.com",
+          cookie: "access_token=access; refresh_token=refresh",
+        },
+      }),
+    )
+
+    expect(response.status).toBe(307)
+    expect(response.headers.get("location")).toBe(
+      "https://example.com/login?redirect=%2Fto-dos%3Ffilter%3Durgent",
+    )
+    expect(await response.text()).toBe("")
+    expect(response.cookies.getAll()).toEqual([
+      { name: "access_token", value: "", path: "/", expires: new Date(0) },
+      { name: "refresh_token", value: "", path: "/", expires: new Date(0) },
+    ])
+    expect(consoleError).not.toHaveBeenCalled()
+  })
 
   test.each(["GET", "POST"])(
     "lets protected cli-auth own stale-session handling on %s",
@@ -324,7 +680,7 @@ describe("proxy", () => {
     expect(response.headers.get("location")).toBeNull()
     expect(consoleError).toHaveBeenCalledWith(
       "[proxy] Auth client initialization failed for /login; allowing public page render",
-      error,
+      { errorName: error.name },
     )
   })
 })

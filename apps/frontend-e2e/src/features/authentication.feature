@@ -1,3 +1,4 @@
+@deploy-smoke
 Feature: Authentication
 
   Scenario: Unauthenticated user on home page redirects to login without redirect param

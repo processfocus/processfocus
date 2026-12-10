@@ -18,7 +18,8 @@ const {
   pullQueryBuilder,
   pullStreamQueryBuilder,
   deletedField,
-  resetReplicationOnReadyKey: "can-abandon-execution-v10",
+  // Repull from a fresh checkpoint to fill step subtitles on existing executions.
+  replicationIdentifier: "Execution-step-subtitle-v18",
   appSyncChannel: "/rxdb/collection/execution",
   pullResultKey: "pullExecution",
   getRxCollection: (db) => db.execution,

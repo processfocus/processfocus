@@ -102,11 +102,25 @@ function WorkflowFlowInner({
     (node): node is Node<WorkflowSwimlaneData> => node.type === "swimlane",
   )
   const laneWidth = lane?.data.width ?? 0
-  const [requestedViewport, onViewportChange] = useState<Viewport>({
+  const [requestedViewport, setRequestedViewport] = useState<Viewport>({
     x: 0,
     y: 0,
     zoom: 1,
   })
+  const onViewportChange = useCallback((next: Viewport) => {
+    if (
+      Number.isFinite(next.x) &&
+      Number.isFinite(next.y) &&
+      Number.isFinite(next.zoom) &&
+      next.zoom > 0
+    ) {
+      setRequestedViewport(next)
+    } else {
+      // React Flow has already applied the gesture internally. Resend the last
+      // valid viewport so its next pan or zoom starts from finite coordinates.
+      setRequestedViewport((previous) => ({ ...previous }))
+    }
+  }, [])
   const viewport = useMemo(
     () => constrainWorkflowViewport(requestedViewport, canvasWidth, laneWidth),
     [requestedViewport, canvasWidth, laneWidth],
