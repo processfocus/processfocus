@@ -141,3 +141,19 @@ and select "Passkeys":
 You can then rename existing passkeys or add new ones:
 
 ![Passkeys page showing an existing passkey and the form for adding a new one](/images/docs/passkey-management.png)
+
+## Passkeys in Firefox
+
+On Firefox for Linux, including Firefox Nightly on Omarchy, we recommend
+[KeePassXC](https://keepassxc.org/). It stores passkeys in your local encrypted database, so you
+can sign in without a phone or a physical security key.
+
+1. Enable Firefox integration in KeePassXC and connect the [KeePassXC-Browser](https://addons.mozilla.org/firefox/addon/keepassxc-browser/) extension to your unlocked database.
+2. In the **KeePassXC-Browser extension settings**, tick **Enable Passkeys**. Even if your database appears under **Connected Databases**, KeePassXC won't prompt you to save a passkey until you tick this box.
+3. If your Dashboard runs on `http://localhost`, open **Tools → Settings → Browser Integration → Advanced** in the **KeePassXC desktop app**. Tick **Allow using localhost with passkeys** and click **OK**. Without this setting, Firefox may show “Passkeys request canceled” before KeePassXC opens a dialog. Skip this step for a hosted HTTPS Dashboard.
+4. Open your Process Focus registration link, click **Create passkey**, and save the passkey when KeePassXC prompts you.
+
+See the [KeePassXC User Guide](https://keepassxc.org/docs/KeePassXC_UserGuide) for more on browser integration.
+
+If you prefer a vault that syncs across devices, the [Bitwarden](https://addons.mozilla.org/firefox/addon/bitwarden-password-manager/)
+and [1Password](https://addons.mozilla.org/firefox/addon/1password-x-password-manager/) Firefox extensions can also save and use passkeys.

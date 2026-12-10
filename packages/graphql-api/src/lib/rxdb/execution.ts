@@ -37,6 +37,7 @@ import type { RxDbCollectionOps } from "./collection-ops"
  */
 interface ExecutionStepData {
   deadlineActivity?: string
+  subtitle?: string
   id: string
   name: string
   path: string
@@ -260,13 +261,20 @@ export const assembleSteps = (
   }
 
   const startPathKey = toConstructPath(execution.startStepPath)
-  const addTodoStep = (step: ExecutionStepData, todoId: string) => {
+  const addTodoStep = (step: ExecutionStepData, todo: TodoStepRow) => {
     // The start step is prepended from execution metadata; a todo for that
     // same path is not a second timeline entry.
     if (toConstructPath(step.path) === startPathKey) return
-    const deadlineActivity = (
-      executionTodos.find((todo) => todo.todoId === todoId)?.deadlines ?? []
-    )
+    let subtitle: string | undefined
+    if (todo.itemData != null) {
+      // A newer authored formatter may not understand an older saved input.
+      try {
+        subtitle = org.stepByPath(step.path)?.forEachSubtitle(todo.itemData)
+      } catch {
+        subtitle = undefined
+      }
+    }
+    const deadlineActivity = (todo.deadlines ?? [])
       .map((deadline) => {
         const activity = deadline.triggeredAt
           ? `triggered ${deadline.triggeredAt}`
@@ -277,8 +285,12 @@ export const assembleSteps = (
       })
       .join("\n")
     addStep(
-      { ...step, ...(deadlineActivity ? { deadlineActivity } : {}) },
-      todoId,
+      {
+        ...step,
+        ...(subtitle ? { subtitle } : {}),
+        ...(deadlineActivity ? { deadlineActivity } : {}),
+      },
+      todo.todoId,
     )
   }
 
@@ -358,7 +370,7 @@ export const assembleSteps = (
           : (epochMsToIsoOrNull(todo.updatedAt) ??
             epochMsToIsoOrNull(todo.createdAt)),
       },
-      todo.todoId,
+      todo,
     )
   }
 
@@ -397,7 +409,7 @@ export const assembleSteps = (
           epochMsToIsoOrNull(todo.updatedAt) ??
           epochMsToIsoOrNull(todo.createdAt),
       },
-      todo.todoId,
+      todo,
     )
   }
 
@@ -428,7 +440,7 @@ export const assembleSteps = (
         startedAt: epochMsToIsoOrNull(todo.createdAt),
         completedAt: null,
       },
-      todo.todoId,
+      todo,
     )
   }
 
@@ -462,7 +474,7 @@ export const assembleSteps = (
         startedAt: epochMsToIsoOrNull(todo.createdAt),
         completedAt: null, // Not completed yet
       },
-      todo.todoId,
+      todo,
     )
   }
 
@@ -637,6 +649,7 @@ export const calculateSlaWarning = (
  */
 const mapToGraphql = (
   assembled: AssembledExecution,
+  executionSubtitle: string | null,
 ): ExecutionEventDocument => {
   const { execution, slaTargets } = assembled
   const isRunning = execution.status === "Running"
@@ -660,6 +673,7 @@ const mapToGraphql = (
     withoutWaiting: execution.withoutWaiting ?? false,
     processName: execution.processName,
     processPath: execution.processPath,
+    executionSubtitle,
     // Principal-specific permission fields are patched by pull/stream auth paths.
     canAbandonExecution: false,
     canRestartExecution: false,
@@ -690,6 +704,7 @@ const mapToGraphql = (
       path: step.path,
       status: step.status,
       deadlineActivity: step.deadlineActivity ?? null,
+      subtitle: step.subtitle ?? null,
       failureReason: step.failureReason,
       notStartedReason: step.notStartedReason ?? null,
       role: step.completingRoleId
@@ -769,6 +784,11 @@ export const ExecutionCollectionOpsLive = Layer.effect(
     const providerUsers = yield* ProviderUserQueries
     const { organisation: org } = yield* OrganisationProvider
     const slaService = yield* SlaCalculationService
+    const processesByPath = new Map(
+      org
+        .processes()
+        .map((process) => [normalizePath(process.node.path), process]),
+    )
 
     /**
      * Fetch executions and assemble with steps.
@@ -927,7 +947,17 @@ export const ExecutionCollectionOpsLive = Layer.effect(
 
       list: (query) => fetchAndAssemble(queries.listExecutions(query)),
 
-      mapToGraphql: (assembled) => Effect.succeed(mapToGraphql(assembled)),
+      mapToGraphql: (assembled) =>
+        Effect.sync(() => {
+          const { processPath, processState } = assembled.execution
+          const subtitle =
+            processState && !Array.isArray(processState)
+              ? processesByPath
+                  .get(processPath)
+                  ?.props.executionSubtitle?.(processState)
+              : undefined
+          return mapToGraphql(assembled, subtitle?.trim() || null)
+        }),
     }
   }),
 )

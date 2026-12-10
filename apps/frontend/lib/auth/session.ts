@@ -13,6 +13,7 @@ import {
   sealGoogleIdentity,
 } from "./google-revalidation"
 import { decodeJwtPayload } from "./jwt"
+import { SessionAuthorityThrottled } from "./session-authority-throttled"
 import { acceptVerifiedSession } from "./ssr-session"
 
 /**
@@ -115,7 +116,7 @@ export const getSessionWithTokenAndExpiry =
       return null
     }
 
-    // Partial prerenders can already have cookies. Keep the client-cache clock
+    // Partial prerenders can already have cookies. Keep the verification-cache clock
     // and live session verification outside prerendering without caching results.
     await io()
     const authClient = getAuthClient()
@@ -155,7 +156,7 @@ export const getSessionWithTokenAndExpiry =
  * For client-side code, use getSession() and rely on httpOnly cookies
  *
  * Returns an Effect that must be run with Effect.runPromise or provided in a layer.
- * Error types: NoAccessTokenError | ConfigError | JWTVerificationError | ParseError
+ * SessionAuthorityThrottled is distinct from missing or invalid credentials.
  */
 export const getSessionWithToken = Effect.gen(function* () {
   const cookieStore = yield* Effect.promise(() => cookies())
@@ -187,9 +188,15 @@ export const getSessionWithToken = Effect.gen(function* () {
       }),
     )
   }
-  const session = yield* Effect.promise(() =>
-    acceptVerifiedSession(verified.subject.properties, accessToken),
-  )
+  const session = yield* Effect.tryPromise({
+    try: () => acceptVerifiedSession(verified.subject.properties, accessToken),
+    catch: (error) =>
+      error instanceof SessionAuthorityThrottled
+        ? error
+        : new JWTVerificationError({
+            message: "Session is unavailable or invalid",
+          }),
+  })
   if (!session)
     return yield* new JWTVerificationError({
       message: "Session is unavailable or invalid",

@@ -4,6 +4,7 @@ import {
   type TimelineItemData,
 } from "@/components/journey-timeline"
 import { getSessionWithTokenAndExpiry } from "@/lib/auth/session"
+import { withSessionRetry } from "@/lib/auth/with-session-retry"
 import { createServerGraphqlClient } from "@/lib/graphql/server-client"
 
 const graphqlNamePattern = /^[_A-Za-z][_0-9A-Za-z]*$/
@@ -14,7 +15,7 @@ function assertGraphqlName(name: string, label: string) {
   }
 }
 
-async function StatsTimelineData({
+async function StatsTimeline({
   queryName,
   renderer,
 }: {
@@ -90,4 +91,4 @@ async function StatsTimelineData({
   }
 }
 
-export { StatsTimelineData }
+export const StatsTimelineData = withSessionRetry(StatsTimeline)

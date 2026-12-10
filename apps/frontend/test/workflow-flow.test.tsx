@@ -101,7 +101,13 @@ async function measureSteps(height: number) {
   })
 }
 
-test("Strict Mode measurements separate sibling cards, grow lanes, and relayout refreshed workflows", async () => {
+async function withWorkflowCanvas(
+  run: (canvas: {
+    renderWorkflow: () => Promise<void>
+    container: HTMLElement
+    frames: Map<number, FrameRequestCallback>
+  }) => Promise<void>,
+) {
   const dom = new JSDOM("", { url: "https://dashboard.example.test" })
   const previous = {
     window: globalThis.window,
@@ -125,7 +131,7 @@ test("Strict Mode measurements separate sibling cards, grow lanes, and relayout 
   const container = document.createElement("div")
   const root = createRoot(container)
   try {
-    for (const height of [215, 275]) {
+    async function renderWorkflow() {
       const { nodes, edges } = createInitialLayout(workflow)
       await act(async () => {
         root.render(
@@ -139,6 +145,38 @@ test("Strict Mode measurements separate sibling cards, grow lanes, and relayout 
           </StrictMode>,
         )
       })
+    }
+    await run({ renderWorkflow, container, frames })
+  } finally {
+    await act(async () => root.unmount())
+    Object.assign(globalThis, previous)
+    dom.window.close()
+  }
+}
+
+test("invalid pan or zoom updates preserve the last usable workflow viewport", async () => {
+  await withWorkflowCanvas(async ({ renderWorkflow }) => {
+    await renderWorkflow()
+    const viewport = { x: -120, y: 40, zoom: 1.5 }
+    await act(() => flowProps.onViewportChange?.(viewport))
+    expect(flowProps.viewport).toEqual(viewport)
+
+    for (const invalid of [
+      { x: NaN },
+      { y: Infinity },
+      { zoom: NaN },
+      { zoom: 0 },
+    ]) {
+      await act(() => flowProps.onViewportChange?.({ ...viewport, ...invalid }))
+      expect(flowProps.viewport).toEqual(viewport)
+    }
+  })
+})
+
+test("Strict Mode measurements separate sibling cards, grow lanes, and relayout refreshed workflows", async () => {
+  await withWorkflowCanvas(async ({ renderWorkflow, container, frames }) => {
+    for (const height of [215, 275]) {
+      await renderWorkflow()
       await measureSteps(height)
 
       const upper = getNode("upper")
@@ -168,9 +206,5 @@ test("Strict Mode measurements separate sibling cards, grow lanes, and relayout 
       expect(getNode("swimlane-owner").data.height).toBe(lane.data.height)
       expect(frames.size).toBe(0)
     }
-  } finally {
-    await act(async () => root.unmount())
-    Object.assign(globalThis, previous)
-    dom.window.close()
-  }
+  })
 })

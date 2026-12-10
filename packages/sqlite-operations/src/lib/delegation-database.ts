@@ -7,6 +7,7 @@ import {
   lte,
   notInArray,
   or,
+  sql,
 } from "drizzle-orm"
 import { DateTime, Effect, Layer, Option } from "effect"
 import {
@@ -76,7 +77,7 @@ export const SqliteDelegationDatabaseLive = Layer.effect(
               eq(schema.secretGeneration._deleted, false),
               notInArray(schema.secretGeneration.id, superseded),
               eq(schema.delegation._deleted, false),
-              eq(schema.providerUser._deleted, false),
+              eq(schema.providerUser._deleted, sql`0`),
               eq(schema.user._deleted, false),
             ),
           )
@@ -157,7 +158,7 @@ export const SqliteDelegationDatabaseLive = Layer.effect(
           .where(
             and(
               eq(schema.providerUser.userId, userId),
-              eq(schema.providerUser._deleted, false),
+              eq(schema.providerUser._deleted, sql`0`),
               eq(schema.user._deleted, false),
             ),
           )

@@ -17,24 +17,34 @@ test("reissuance parses one response in StrictMode and never reloads a rejected 
   const container = document.createElement("div")
   const root = createRoot(container)
   try {
-    for (const success of [true, false]) {
-      const refresh = mock(async () => Response.json({ success }))
+    for (const outcome of ["renewed", "rejected", "unavailable"]) {
+      const refresh = mock(async () =>
+        outcome === "unavailable"
+          ? new Response(null, { status: 503, headers: { "Retry-After": "1" } })
+          : Response.json({ success: outcome === "renewed" }),
+      )
       Reflect.set(globalThis, "fetch", refresh)
       reload.mockClear()
       await act(async () => {
         root.render(
           <StrictMode>
-            <SessionReissue key={String(success)} />
+            <SessionReissue key={outcome} />
           </StrictMode>,
         )
         await new Promise((resolve) => setTimeout(resolve, 10))
       })
       expect(refresh).toHaveBeenCalledTimes(1)
-      expect(reload).toHaveBeenCalledTimes(success ? 1 : 0)
-      if (!success)
+      expect(reload).toHaveBeenCalledTimes(outcome === "renewed" ? 1 : 0)
+      if (outcome === "rejected")
         expect(container.querySelector("a")?.getAttribute("href")).toBe(
           "/login",
         )
+      if (outcome === "unavailable") {
+        expect(container.querySelector("a")).toBeNull()
+        expect(container.textContent).toContain(
+          "Refresh this page to try again",
+        )
+      }
     }
   } finally {
     await act(async () => root.unmount())

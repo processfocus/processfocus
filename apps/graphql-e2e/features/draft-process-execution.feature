@@ -8,6 +8,7 @@ Feature: Draft Process Execution
     When I query for draft process executions with limit 100
     Then I should receive a valid draft process execution response
 
+  @deploy-smoke
   Scenario: Subscription events are received when pushing draft process executions
     Given I am authenticated as provider user "ci@example.com"
     And I subscribe to draft process execution updates

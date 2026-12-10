@@ -7,11 +7,10 @@ import {
 
 export { getIssuerUrl, validateFrontendJwtIssuer }
 
-const AUTH_CLIENT_CACHE_MS = 60 * 10 * 1000
+const VERIFICATION_CACHE_MAX_AGE_MS = 60 * 10 * 1000
 
 interface CachedAuthClient {
   client: Client
-  expiresAt: number
   jwt: string
   issuer: string
 }
@@ -20,11 +19,9 @@ let cachedAuthClient: CachedAuthClient | undefined
 
 export const getAuthClient = (): Client => {
   const { jwt, issuer } = getFrontendAuthClientConfig()
-  const now = Date.now()
 
   if (
     cachedAuthClient &&
-    cachedAuthClient.expiresAt > now &&
     cachedAuthClient.jwt === jwt &&
     cachedAuthClient.issuer === issuer
   ) {
@@ -34,11 +31,11 @@ export const getAuthClient = (): Client => {
   const client = createClient({
     jwt,
     issuer,
+    verificationCacheMaxAgeMs: VERIFICATION_CACHE_MAX_AGE_MS,
   })
 
   cachedAuthClient = {
     client,
-    expiresAt: now + AUTH_CLIENT_CACHE_MS,
     jwt,
     issuer,
   }

@@ -788,6 +788,124 @@ async function startPurchase(user: PasskeyUser): Promise<string> {
 }
 
 Then(
+  "only MCP delegations with Process State permission can read stored state",
+  async ({ passkeyUser, baseURL }) => {
+    if (!baseURL) throw new Error("Dashboard URL required")
+    const employee = await signInPersona(
+      passkeyUser,
+      baseURL,
+      "employee@example.com",
+    )
+    const admin = await signInPersona(
+      passkeyUser,
+      baseURL,
+      "mcp-abandon-admin@example.com",
+    )
+    const executionId = await startPurchase(employee)
+    const missingId = `pex-${randomUUID()}`
+    const read = await connectMcp({
+      page: admin.page,
+      baseURL,
+      choice: "View work",
+    })
+    const act = await connectMcp({
+      page: admin.page,
+      baseURL,
+      choice: "View and act",
+    })
+    for (const client of [read, act]) {
+      expect(client.listing).toMatchObject({
+        result: {
+          tools: expect.arrayContaining([
+            expect.objectContaining({
+              name: "get_process_state",
+              annotations: { readOnlyHint: true },
+              inputSchema: expect.objectContaining({
+                required: ["executionId"],
+              }),
+            }),
+          ]),
+        },
+      })
+    }
+
+    const {
+      data: { processStateForExecution: processState },
+    } = Schema.decodeUnknownSync(
+      Schema.Struct({
+        data: Schema.Struct({ processStateForExecution: Schema.Unknown }),
+      }),
+    )(
+      await admin.graphql(
+        `query($executionId: ID!) { processStateForExecution(executionId: $executionId) }`,
+        { executionId },
+      ),
+    )
+    expect(processState).toMatchObject({ item: expect.any(String), value: 750 })
+    const outcome = Schema.decodeUnknownSync(
+      Schema.Struct({ result: Schema.Unknown }),
+    )
+    const state = async (id: string) =>
+      outcome(await read("get_process_state", { executionId: id })).result
+    expect(await state(executionId)).toEqual(
+      expect.objectContaining({
+        structuredContent: { executionId, processState },
+      }),
+    )
+
+    const emptyId = `pex-${randomUUID()}`
+    expect(
+      await admin.graphql(
+        `mutation($executionId: ID!) { startOperationsHelloSystemStart(executionId: $executionId) { executionId } }`,
+        { executionId: emptyId },
+      ),
+    ).toMatchObject({
+      data: { startOperationsHelloSystemStart: { executionId: emptyId } },
+    })
+    await expect
+      .poll(() => state(emptyId))
+      .toEqual(
+        expect.objectContaining({
+          structuredContent: { executionId: emptyId, processState: {} },
+        }),
+      )
+    expect(await state(missingId)).toMatchObject({
+      structuredContent: { executionId: missingId, status: "unavailable" },
+    })
+    for (const args of [{}, { executionId: "" }]) {
+      expect(outcome(await read("get_process_state", args)).result).toEqual({
+        isError: true,
+        content: [{ type: "text", text: "Invalid tool arguments." }],
+      })
+    }
+
+    const viewer = await connectMcp({
+      page: employee.page,
+      baseURL,
+      choice: "View work",
+    })
+    const detail = outcome(
+      await viewer("get_execution", { id: executionId }),
+    ).result
+    expect(detail).toMatchObject({ structuredContent: { id: executionId } })
+    expect(detail).not.toHaveProperty("structuredContent.processState")
+    const denied = outcome(
+      await viewer("get_process_state", { executionId }),
+    ).result
+    expect(denied).toEqual({
+      isError: true,
+      content: [
+        { type: "text", text: expect.stringContaining("Process State") },
+      ],
+    })
+    expect(
+      outcome(await viewer("get_process_state", { executionId: missingId }))
+        .result,
+    ).toEqual(denied)
+  },
+)
+
+Then(
   "an acting Administrator MCP client can abandon a purchase Execution but view-only and Employee clients cannot",
   async ({ passkeyUser, baseURL }) => {
     if (!baseURL) throw new Error("Dashboard URL required")

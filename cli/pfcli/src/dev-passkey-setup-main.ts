@@ -1,7 +1,9 @@
+import { once } from "node:events"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
 import { eq } from "drizzle-orm"
 import { Console, Effect, Option, Schema } from "effect"
+import open, { type App } from "open"
 import { isLocalFilePath, resolveDatabasePath } from "@pf/db-info"
 import { invitation as invitationTable } from "@pf/drizzle-sqlite"
 import { SettingsQueries } from "@pf/graphql-db-operations"
@@ -16,7 +18,7 @@ import {
   localRegistrationLinkInput,
   makeLocalRegistrationLinkLayer,
 } from "./utils/local-registration-link"
-import { browserCommand, spawnBrowser } from "./utils/open-browser"
+import { validateBrowserUrl } from "./utils/open-browser"
 
 const ScaffoldMetadata = Schema.fromJsonString(
   Schema.Struct({
@@ -54,7 +56,7 @@ const manualSetup = (
         : ""),
   )
 
-const setup = (frontendOrigin: string, invitationId: string) =>
+const setup = (frontendOrigin: string, invitationId: string, app?: App) =>
   Effect.gen(function* () {
     const queries = yield* SettingsQueries
     if (!(yield* queries.isPasskeyProviderEnabled())) return
@@ -128,13 +130,21 @@ const setup = (frontendOrigin: string, invitationId: string) =>
     yield* Console.log(
       `Opening your browser to register a passkey for ${email}…`,
     )
-    const opened = yield* Effect.tryPromise(() =>
-      spawnBrowser(
-        browserCommand(issued.registrationLinkUrl, process.platform),
-      ),
-    ).pipe(
+    const opened = yield* Effect.tryPromise(async () => {
+      const launcher = await open(
+        validateBrowserUrl(issued.registrationLinkUrl).href,
+        app === undefined ? undefined : { app },
+      )
+      // open can resolve when the launcher starts, before its exit status is
+      // known. Keep the setup process alive to report a failed launch.
+      if (launcher.exitCode === null && launcher.signalCode === null) {
+        launcher.ref()
+        await once(launcher, "close")
+      }
+      return launcher.exitCode === 0
+    }).pipe(
       Effect.match({
-        onSuccess: (code) => code === 0,
+        onSuccess: (success) => success,
         onFailure: () => false,
       }),
     )
@@ -151,6 +161,16 @@ const setup = (frontendOrigin: string, invitationId: string) =>
 const frontendOrigin = process.env["FRONTEND_BASE_URL"]
 const orgPath = process.env["PF_ORG"]
 const databasePath = resolveDatabasePath(orgPath)
+const [browser, ...fallbackBrowsers] = process.argv.slice(2)
+const app =
+  browser === undefined
+    ? undefined
+    : {
+        name:
+          fallbackBrowsers.length === 0
+            ? browser
+            : [browser, ...fallbackBrowsers],
+      }
 if (
   orgPath &&
   frontendOrigin &&
@@ -167,6 +187,7 @@ if (
       setup(
         frontendOrigin,
         metadata.value.processfocus.scaffoldAdminInvitationId,
+        app,
       ).pipe(
         Effect.provide(makeLocalRegistrationLinkLayer(databasePath)),
         // Keep failures nonfatal and never render a cause that could contain a URL.

@@ -1,3 +1,4 @@
+import Link from "next/link"
 import { DateTimeDisplay } from "@pf/shadcn-components/date-time-display"
 import { cn } from "@/lib/utils"
 
@@ -27,6 +28,7 @@ export interface SlaBucket {
 interface LiveExecution {
   id: string
   processName: string
+  executionSubtitle?: string | null | undefined
   status: string
   durationMs: number | null | undefined
   finishedAt: string | null | undefined
@@ -466,12 +468,12 @@ function LiveRecentExecutionsTable({
             Latest finished executions from RxDB
           </p>
         </div>
-        <a
+        <Link
           href="/executions"
           className="rounded-full border border-slate-200 px-3 py-1 text-sm text-slate-600 hover:border-slate-300 hover:text-slate-800 dark:border-slate-700 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:text-slate-200"
         >
           View all
-        </a>
+        </Link>
       </div>
       <div className="mt-4 overflow-x-auto">
         <table className="min-w-full border-separate border-spacing-y-2 text-sm">
@@ -501,11 +503,19 @@ function LiveRecentExecutionsTable({
                   className="rounded-xl border border-slate-200 bg-slate-50/50 text-slate-600 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-300"
                 >
                   <td className="rounded-l-xl px-3 py-3">
-                    <div className="font-semibold text-slate-900 dark:text-slate-100">
+                    <Link
+                      href={`/executions/${encodeURIComponent(exec.id)}`}
+                      prefetch={false}
+                      aria-describedby={`outcome-subtitle-${exec.id}`}
+                      className="rounded-sm font-semibold text-slate-900 no-underline hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-slate-100 dark:hover:text-blue-300"
+                    >
                       {exec.processName}
-                    </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">
-                      {exec.id}
+                    </Link>
+                    <div
+                      id={`outcome-subtitle-${exec.id}`}
+                      className="text-xs text-slate-500 dark:text-slate-400"
+                    >
+                      {exec.executionSubtitle?.trim() || exec.id}
                     </div>
                   </td>
                   <td className="px-3 py-3">

@@ -5,10 +5,8 @@ import { type ExecutionArgs, normalizedExecutor } from "@graphql-tools/executor"
 import { mergeTypeDefs } from "@graphql-tools/merge"
 import type { ExecutionResult, MaybeAsyncIterable } from "@graphql-tools/utils"
 import {
-  createRemoteJwksSigningKeyProvider,
   extractFromConnectionParams,
   extractFromHeader,
-  useJWT,
 } from "@graphql-yoga/plugin-jwt"
 import type { DocumentStoreService, QueueService } from "@processfocus/runtime"
 import type { MaybePromise } from "@whatwg-node/promise-helpers"
@@ -44,7 +42,6 @@ import {
   createSchema,
   createYoga,
 } from "graphql-yoga"
-import { createRemoteJWKSet } from "jose"
 import type { Audit } from "@pf/audit"
 import type { AuthorizationService, CurrentPrincipal } from "@pf/auth-policy"
 import { encodeWorkloadAudit } from "@pf/auth-session"
@@ -85,6 +82,7 @@ import { acceptVerifiedGraphqlJwt } from "./delegation-boundary"
 import type { DraftProcessEvents } from "./draft-process-events"
 import { dynamicSchema } from "./dynamic-resolvers"
 import type { ExecutionEvents } from "./execution-events"
+import { createDelegationJwks, isJwksThrottled, useRemoteJwt } from "./jwks"
 import type { ListExportService } from "./list-export"
 import type { ProcessEvents } from "./process-events"
 import {
@@ -473,7 +471,8 @@ export const YogaLive = Layer.effect(
           return yield* makeDelegationManagementHandler({
             issuerUrls: authConfig.issuerUrls,
             audience: GRAPHQL_AUDIENCE,
-            jwks: createRemoteJWKSet(new URL(authConfig.jwksUri)),
+            jwks: createDelegationJwks(authConfig.jwksUri),
+            isVerificationUnavailable: isJwksThrottled,
           }).pipe(Effect.provideService(DelegationIdentityFacts, db.value))
         }),
       ),
@@ -484,7 +483,7 @@ export const YogaLive = Layer.effect(
     // Executor is closed over ManagedRuntime at this boundary.
     const schema = transformSchemaWithAuthDirective(baseSchema, executor)
 
-    const jwtPlugin = useJWT({
+    const jwtPlugin = useRemoteJwt(authConfig.jwksUri, {
       tokenLookupLocations: [
         extractFromHeader({ name: "authorization", prefix: "Bearer" }),
         // Custom connectionParams extractor that also returns the token
@@ -524,11 +523,6 @@ export const YogaLive = Layer.effect(
             params.request.headers.get("origin"),
           )
         },
-      ],
-      signingKeyProviders: [
-        createRemoteJwksSigningKeyProvider({
-          jwksUri: authConfig.jwksUri,
-        }),
       ],
       tokenVerification: {
         issuer: authConfig.issuerUrls,

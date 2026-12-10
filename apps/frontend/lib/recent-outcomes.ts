@@ -33,6 +33,7 @@ export function recentOutcomes(
     .select(({ execution }) => ({
       id: execution.id,
       processName: execution.processName,
+      executionSubtitle: execution.executionSubtitle,
       status: execution.status,
       durationMs: execution.durationMs,
       finishedAt: execution.finishedAt,

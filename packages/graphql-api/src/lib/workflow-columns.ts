@@ -14,11 +14,59 @@ interface WorkflowFlow {
   targetStepId: string
 }
 
+/** A return to a step on the current path is drawn, but doesn't delay that step. */
+function findLoopReturns(
+  steps: readonly WorkflowStep[],
+  flows: readonly WorkflowFlow[],
+): Set<WorkflowFlow> {
+  const outgoing = Map.groupBy(flows, (flow) => flow.sourceStepId)
+  // Neither workflow query guarantees row order. Break ties consistently when
+  // a cycle has multiple entry points.
+  for (const siblings of outgoing.values()) {
+    siblings.sort((a, b) => a.targetStepId.localeCompare(b.targetStepId))
+  }
+  const starts = steps
+    .filter((step) => step.isStartStep)
+    .map((step) => step.id)
+    .sort()
+  const visited = new Set(starts)
+  const onPath = new Set<string>()
+  const returns = new Set<WorkflowFlow>()
+
+  const frameFor = (id: string) => ({
+    id,
+    flows: (outgoing.get(id) ?? []).values(),
+  })
+  for (const start of starts) {
+    const path = [frameFor(start)]
+    onPath.add(start)
+    for (let frame = path.at(-1); frame; frame = path.at(-1)) {
+      const next = frame.flows.next()
+      if (next.done) {
+        onPath.delete(frame.id)
+        path.pop()
+        continue
+      }
+      const flow = next.value
+      const target = flow.targetStepId
+      if (onPath.has(target)) {
+        returns.add(flow)
+      } else if (!visited.has(target)) {
+        visited.add(target)
+        onPath.add(target)
+        path.push(frameFor(target))
+      }
+    }
+  }
+
+  return returns
+}
+
 /**
  * Calculate column positions for workflow steps for visualization.
  *
  * Assigns each step a column number (1-indexed) such that:
- * - Steps flow left-to-right following the DAG structure
+ * - Steps flow left-to-right except for edges returning to an earlier step
  * - Steps with phases form separate "waves" - a new phase cannot start
  *   until all steps from previous phases are placed
  *
@@ -26,8 +74,8 @@ interface WorkflowFlow {
  *
  * Processes columns iteratively, placing steps when ready:
  *
- * 1. **Ready check**: A step is ready when all predecessors are placed
- *    (or it's a start step with no predecessors)
+ * 1. **Ready check**: A start step is ready immediately; other steps wait for
+ *    their predecessors, excluding loop returns.
  *
  * 2. **Phase-aware placement**: For each column, categorize ready steps:
  *    - No phase: always placed
@@ -56,7 +104,8 @@ interface WorkflowFlow {
  *
  * ## Complexity
  *
- * Time: O(V * C) where V = steps, C = columns (worst case O(V²))
+ * Time: sorting starts and outgoing flows costs O(V log V + E log E) at most;
+ * each of the C column passes checks at most V steps and E predecessors.
  * Space: O(V + E) for adjacency maps
  *
  * @param steps - Workflow steps with id, isStartStep, and optional phaseId
@@ -67,9 +116,10 @@ export function calculateStepColumns(
   steps: readonly WorkflowStep[],
   flows: readonly WorkflowFlow[],
 ): Map<string, number> {
-  // Build reverse map: targetStepId -> sourceStepIds[]
+  const loopReturns = findLoopReturns(steps, flows)
   const flowsToStep = new Map<string, string[]>()
   for (const flow of flows) {
+    if (loopReturns.has(flow)) continue
     const sources = flowsToStep.get(flow.targetStepId) ?? []
     sources.push(flow.sourceStepId)
     flowsToStep.set(flow.targetStepId, sources)

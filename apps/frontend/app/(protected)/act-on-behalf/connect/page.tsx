@@ -9,6 +9,7 @@ import {
 } from "../actions"
 import { ConsentForm } from "./consent-form"
 import { getSessionWithTokenAndExpiry } from "@/lib/auth/session"
+import { withSessionRetry } from "@/lib/auth/with-session-retry"
 import {
   delegationIssuerRequest,
   isMcpClientId,
@@ -28,7 +29,7 @@ type ConsentFailure =
 
 const signInMessage = "Sign in with your own account to connect this app."
 
-export default async function Connect({
+async function Connect({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>
@@ -173,3 +174,5 @@ export default async function Connect({
     </main>
   )
 }
+
+export default withSessionRetry(Connect)

@@ -15,7 +15,6 @@ import type { RxCollection, RxDatabase } from "rxdb/plugins/core"
 import { addRxPlugin } from "rxdb/plugins/core"
 import { RxDBDevModePlugin } from "rxdb/plugins/dev-mode"
 import { RxDBMigrationSchemaPlugin } from "rxdb/plugins/migration-schema"
-import { getRxStorageLocalstorage } from "rxdb/plugins/storage-localstorage"
 import { wrappedValidateAjvStorage } from "rxdb/plugins/validate-ajv"
 import { DatabaseErrorUI } from "./database-error-ui"
 import {
@@ -45,6 +44,7 @@ import {
   getRxDbLastSuccessfulUseKey,
   getRxDbResetChannelName,
   getRxDbResetGenerationKey,
+  getRxDbResetLockName,
   getRxDbResetPendingKey,
   initializeRxDbLifecycle,
   invalidateRxDbScope,
@@ -53,6 +53,7 @@ import {
   requestRxDbResetReload,
   touchRxDbSuccessfulUse,
 } from "./rxdb-lifecycle"
+import { getDashboardLocalStorage, isStorageQuotaError } from "./rxdb-storage"
 import {
   type TodoDocType,
   migrationStrategies as todoMigrationStrategies,
@@ -122,12 +123,17 @@ const RxDbContext = createContext<RxDbContextValue | null>(null)
 let moduleDbRef: ProcessFocusDatabase | null = null
 let pendingDatabaseRemoval: Promise<void> = Promise.resolve()
 let moduleDatabaseName: string | null = null
+let activeResetListener: {
+  scope: RxDbLifecycleScope
+  channel: BroadcastChannel
+  removingCache: boolean
+} | null = null
 
 const SUCCESSFUL_USE_HEARTBEAT_MS = 60_000
 
 const createRxDbStorage = () =>
   wrappedValidateAjvStorage({
-    storage: getRxStorageLocalstorage(),
+    storage: getDashboardLocalStorage(),
   })
 
 const errorMessage = (error: unknown): string =>
@@ -164,19 +170,28 @@ const removeOpenDatabase = async (db: ProcessFocusDatabase): Promise<void> => {
  * Removes the RxDB database. Throws if removal fails.
  */
 export async function cleanupRxDb({
+  expectedDatabaseName,
   removeDatabaseByName,
 }: {
+  readonly expectedDatabaseName?: string
   readonly removeDatabaseByName?: () => Promise<void>
 } = {}): Promise<void> {
   const db = moduleDbRef
+  const databaseName = moduleDatabaseName
+  if (
+    expectedDatabaseName !== undefined &&
+    databaseName !== expectedDatabaseName
+  ) {
+    throw new Error("Browser cache scope changed")
+  }
   clearReplicationRegistry()
   if (db) {
     await removeOpenDatabase(db)
     if (moduleDbRef === db) moduleDbRef = null
   }
   if (removeDatabaseByName) await removeDatabaseByName()
-  else if (moduleDatabaseName) {
-    await removeRxDatabase(moduleDatabaseName, createRxDbStorage())
+  else if (databaseName) {
+    await removeRxDatabase(databaseName, createRxDbStorage())
   }
 }
 
@@ -193,6 +208,56 @@ export async function clearAndReloadRxDb({
     },
   })
   reload()
+}
+
+function announceScopedReset(
+  scope: RxDbLifecycleScope,
+  channel: BroadcastChannel,
+): void {
+  invalidateRxDbScope({
+    scope,
+    storage: localStorage,
+    announceReset: (generation) =>
+      channel.postMessage({ kind: "reset", generation }),
+  })
+}
+
+export async function resetAndReloadRxDb(
+  scope: RxDbLifecycleScope,
+): Promise<void> {
+  const listener = activeResetListener
+  if (
+    !listener ||
+    listener.scope.databaseName !== scope.databaseName ||
+    listener.scope.userId !== scope.userId
+  ) {
+    throw new Error("Browser cache scope changed")
+  }
+  await withBrowserResetLock(
+    getRxDbResetLockName(scope.databaseName),
+    async () => {
+      if (activeResetListener !== listener) {
+        throw new Error("Browser cache scope changed")
+      }
+      listener.removingCache = true
+      try {
+        let needsResetMarker = false
+        try {
+          // Send on the provider's own channel so it never receives its reset.
+          announceScopedReset(scope, listener.channel)
+        } catch (error) {
+          if (!isStorageQuotaError(error)) throw error
+          needsResetMarker = true
+        }
+        await cleanupRxDb({ expectedDatabaseName: scope.databaseName })
+        if (activeResetListener !== listener) return
+        if (needsResetMarker) announceScopedReset(scope, listener.channel)
+      } finally {
+        listener.removingCache = false
+      }
+    },
+  )
+  if (activeResetListener === listener) window.location.reload()
 }
 
 export function RxDbProvider({ children }: { children: ReactNode }) {
@@ -243,12 +308,7 @@ function ScopedRxDbProvider({
         getRxDbResetChannelName(databaseName),
       )
       try {
-        invalidateRxDbScope({
-          scope: { databaseName, userId },
-          storage: localStorage,
-          announceReset: (generation) =>
-            channel.postMessage({ kind: "reset", generation }),
-        })
+        announceScopedReset({ databaseName, userId }, channel)
       } finally {
         channel.close()
       }
@@ -281,6 +341,12 @@ function ScopedRxDbProvider({
     const resetChannel = new BroadcastChannel(
       getRxDbResetChannelName(databaseName),
     )
+    const resetListener = {
+      scope: lifecycleScope,
+      channel: resetChannel,
+      removingCache: false,
+    }
+    activeResetListener = resetListener
     const observedGenerationRef = { current: 0 }
     const resetReloadStartedRef = { current: false }
 
@@ -289,7 +355,7 @@ function ScopedRxDbProvider({
     }
 
     const reloadForReset = (): void => {
-      if (roleSwitchStarted.current) return
+      if (roleSwitchStarted.current || resetListener.removingCache) return
       if (resetReloadStartedRef.current) return
       resetReloadStartedRef.current = true
       cancelled = true
@@ -310,6 +376,7 @@ function ScopedRxDbProvider({
     const checkActivityBeforeTouch = async (): Promise<void> => {
       if (
         roleSwitchStarted.current ||
+        resetListener.removingCache ||
         cancelled ||
         activityCheckInProgress ||
         resetReloadStartedRef.current ||
@@ -528,6 +595,7 @@ function ScopedRxDbProvider({
         window.removeEventListener("pageshow", handleLifecycleEvent)
       }
       window.removeEventListener("storage", handleStorage)
+      if (activeResetListener === resetListener) activeResetListener = null
       resetChannel.close()
       if (dbRef.current) {
         const db = dbRef.current

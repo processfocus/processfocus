@@ -9,13 +9,15 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { Schema } from "effect"
 import Database from "bun:sqlite"
 import { afterEach, describe, expect, it } from "bun:test"
 
 const WORKSPACE_ROOT = resolve(__dirname, "..", "..", "..")
 const PFCLI = join(WORKSPACE_ROOT, "cli/pfcli/src/main.ts")
+const DEV_PASSKEY_SETUP =
+  "node_modules/@processfocus/cli/dist/dev-passkey-setup.mjs"
 
 const findPackedTarball = (directory: string, packagePrefix: string) => {
   const packageDirectory = join(WORKSPACE_ROOT, "dist/packages", directory)
@@ -46,7 +48,7 @@ const googleCredentials = {
 const scaffoldOrg = (
   providers: readonly string[],
   credentials: Record<string, string>,
-  orgArgument = "./my-org",
+  orgArgument = "./my-first-org/",
 ) => {
   const parentDir = mkdtempSync(join(tmpdir(), "test-pfcli-init-"))
   tempDirs.push(parentDir)
@@ -150,10 +152,22 @@ describe("pfcli init slow smoke", () => {
         processfocus: cliPackage.dependencies["processfocus"],
         "@processfocus/runtime-local": cliPackage.dependencies["processfocus"],
       },
+      devDependencies: {
+        "@processfocus/cli": cliPackage.dependencies["processfocus"],
+      },
     })
     expect(packageJson).not.toHaveProperty(
       "dependencies.@processfocus/cloud-deploy",
     )
+    const help = spawnSync(process.execPath, ["run", "pfcli", "--help"], {
+      cwd: orgPath,
+      env: { PATH: dirname(process.execPath) },
+      encoding: "utf8",
+      timeout: 30_000,
+    })
+    expect(help.status, help.stdout + help.stderr).toBe(0)
+    expect(help.stdout).toContain("pfcli <subcommand> [flags]")
+
     const build = spawnSync("bun", [PFCLI, "build", orgPath], {
       cwd: orgPath,
       encoding: "utf8",
@@ -214,8 +228,7 @@ Use Google or Github to sign in to the Dashboard as ${adminEmail}.`)
       credentials: {},
       storedProviders: ["passkey"],
       signIn: "Passkey",
-      setup: `On the first interactive run, your browser will open the registration page. Click Create passkey to register a passkey for ${adminEmail}.
-Automatic passkey setup requires an eligible, pending administrator invitation. It is skipped in CI or with bun run dev --no-open.`,
+      setup: `On the first interactive run, your browser will open the registration page. Click Create passkey to register a passkey for ${adminEmail}.`,
     },
     {
       providers: ["passkey", "google"],
@@ -223,7 +236,6 @@ Automatic passkey setup requires an eligible, pending administrator invitation. 
       storedProviders: ["google", "passkey"],
       signIn: "Passkey and Google",
       setup: `On the first interactive run, answer yes when asked to set up a passkey for ${adminEmail}. When the registration page opens, click Create passkey.
-Automatic passkey setup requires an eligible, pending administrator invitation. It is skipped in CI or with bun run dev --no-open.
 Use Google to sign in to the Dashboard as ${adminEmail}.`,
     },
   ])(
@@ -232,7 +244,7 @@ Use Google to sign in to the Dashboard as ${adminEmail}.`,
       const { orgPath, status, output } = scaffoldOrg(providers, credentials)
       expect(status, output).toBe(0)
       expect(output.trim()).toBe(
-        `Initialising My Org in ${orgPath}
+        `Initialising My First Org in ${orgPath}
 
 [1/4] Creating project files...
 [2/4] Installing dependencies with Bun...
@@ -241,11 +253,11 @@ Use Google to sign in to the Dashboard as ${adminEmail}.`,
       System migrations applied. No custom migrations to apply.
       ${signIn} sign-in configured for local development.
 
-✅ My Org is ready.
+✅ My First Org is ready.
    Start editing in src/org.ts.
 
 Next steps:
-  cd ./my-org/
+  cd my-first-org/
   bun run dev
 
 ${setup}`,
@@ -271,7 +283,7 @@ ${setup}`,
          FROM pf_oauth_provider WHERE provider_name = 'passkey' AND _deleted = 0`,
           )
           .get()
-        expect(passkey).toEqual({ rpName: "My Org", inviteOnly: 1 })
+        expect(passkey).toEqual({ rpName: "My First Org", inviteOnly: 1 })
         const invitation = db
           .query(
             "SELECT email FROM pf_invitation WHERE invitation_id = 'admin' AND _deleted = 0",
@@ -300,7 +312,7 @@ ${setup}`,
       mkdirSync(binDir)
       // Record only the origin, never the registration capability.
       writeFileSync(
-        join(binDir, "xdg-open"),
+        join(binDir, "test-default-browser"),
         `#!/bin/sh
 case "$1" in
   "$TEST_DASHBOARD_ORIGIN"/register/passkey\\#token=?*)
@@ -314,13 +326,7 @@ esac
 
       const startSetup = async (answer: string, project = orgPath) => {
         const child = Bun.spawn(
-          [
-            process.execPath,
-            join(
-              orgPath,
-              "node_modules/@processfocus/cli/dist/dev-passkey-setup.mjs",
-            ),
-          ],
+          [process.execPath, join(orgPath, DEV_PASSKEY_SETUP)],
           {
             cwd: orgPath,
             env: {
@@ -331,6 +337,11 @@ esac
               FRONTEND_BASE_URL: origin,
               TEST_DASHBOARD_ORIGIN: origin,
               TEST_BROWSER_OPENED: opened,
+              DE: "generic",
+              DISPLAY: "",
+              WAYLAND_DISPLAY: "",
+              XDG_CURRENT_DESKTOP: "",
+              BROWSER: "test-default-browser",
               PATH: `${binDir}:${process.env["PATH"]}`,
             },
             stdin: new Blob([answer]),
@@ -390,6 +401,52 @@ esac
     60_000,
   )
 
+  it.skipIf(process.platform !== "linux").each([
+    { launch: "default", args: [], defaultBrowser: "firefox" },
+    { launch: "selected", args: ["firefox"], defaultBrowser: "true" },
+  ])(
+    "prints recovery instructions when the $launch browser launcher fails",
+    ({ args, defaultBrowser }) => {
+      const { orgPath, status, output } = scaffoldOrg(["passkey"], {})
+      expect(status, output).toBe(0)
+      const binDir = join(orgPath, "test-bin")
+      mkdirSync(binDir)
+      writeFileSync(join(binDir, "firefox"), "#!/bin/sh\nexit 42\n", {
+        mode: 0o700,
+      })
+
+      const setup = spawnSync(
+        process.execPath,
+        [join(orgPath, DEV_PASSKEY_SETUP), ...args],
+        {
+          cwd: orgPath,
+          env: {
+            ...process.env,
+            NODE_ENV: "development",
+            PF_ORG: orgPath,
+            SQLITE_DATABASE_PATH: join(orgPath, "db/pf.db"),
+            FRONTEND_BASE_URL: "http://localhost:3102",
+            DE: "generic",
+            DISPLAY: "",
+            WAYLAND_DISPLAY: "",
+            XDG_CURRENT_DESKTOP: "",
+            XDG_RUNTIME_DIR: orgPath,
+            BROWSER: defaultBrowser,
+            PATH: `${binDir}:${process.env["PATH"]}`,
+          },
+          encoding: "utf8",
+          timeout: 30_000,
+        },
+      )
+      expect(setup.status).toBe(0)
+      expect(setup.stdout).toContain("Could not open your browser.")
+      expect(setup.stdout).toContain("invitation registration-link")
+      expect(setup.stdout).toContain("--rotate")
+      expect(setup.stdout + setup.stderr).not.toContain("/register/passkey#")
+    },
+    60_000,
+  )
+
   it("fails init when frontend sign-in setup fails after import", () => {
     const { status, output } = scaffoldOrg(["google"], {
       ...googleCredentials,
@@ -400,7 +457,7 @@ esac
     expect(output).toContain("Importing organisation failed")
     expect(output.match(/Invalid issuer URL: invalid-issuer/g)).toHaveLength(1)
     expect(output).not.toContain("sign-in configured")
-    expect(output).not.toContain("My Org is ready")
+    expect(output).not.toContain("My First Org is ready")
     expect(output).not.toContain("Next steps:")
   }, 60_000)
 })

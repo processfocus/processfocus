@@ -6,7 +6,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js"
 import { Effect } from "effect"
 import type { GraphQLClient } from "graphql-request"
-import { abandonExecutionTool } from "./execution-writes"
+import { abandonExecutionTool, restartExecutionTool } from "./execution-writes"
 import { executionTools } from "./executions"
 import {
   inspectListForm,
@@ -34,7 +34,12 @@ const readTools = [
   reportLostListWrite,
   ...executionTools,
 ]
-const tools = [...readTools, completeTodoTool, ...listWriteTools]
+const tools = [
+  ...readTools,
+  completeTodoTool,
+  ...listWriteTools,
+  restartExecutionTool,
+]
 
 export const handleMcp = async (
   request: Request,

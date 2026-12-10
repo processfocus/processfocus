@@ -29,6 +29,7 @@ export const isExpectedGraphQLError = (error: unknown): boolean => {
     case "ProcessActivationConflict":
     case "InvalidRolePreparation":
     case "ProcessStateNotFound":
+    case "ProjectCreationAccessError":
       return true
     case "ProjectConfigAccessError": {
       // This code also wraps backend failures; only downgrade known client misses.

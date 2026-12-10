@@ -259,6 +259,7 @@ export const PostgresExecutionQueriesLive = Layer.effect(
           .select({
             id: schema.processExecution.id,
             processStateId: schema.processExecution.processStateId,
+            processState: schema.processState.state,
             withoutWaiting: schema.processExecution.withoutWaiting,
             processName: schema.process.name,
             processPath: schema.process.path,
@@ -409,6 +410,7 @@ export const PostgresExecutionQueriesLive = Layer.effect(
           (row): ExecutionRow => ({
             id: row.id,
             processStateId: row.processStateId,
+            processState: row.processState,
             withoutWaiting: row.withoutWaiting,
             processName: row.processName,
             processPath: row.processPath,

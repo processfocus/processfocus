@@ -45,7 +45,9 @@ import {
 } from "@pf/auth-policy"
 import {
   CommittedTables,
+  DatabaseConnectionInfo,
   immediateTransactionRequested,
+  isLocalFilePath,
   isSqlLockError,
 } from "@pf/db-info"
 import {
@@ -3120,6 +3122,66 @@ export const systemSchema = Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient
           return yield* sql
             .withTransaction(cleanupOps.cleanupExecutions())
+            .pipe(
+              Effect.retry({
+                schedule: SQLITE_BUSY_RETRY_SCHEDULE,
+                while: isSqliteBusy,
+              }),
+            )
+        }),
+      cleanupDemoE2e: (
+        _parent: unknown,
+        _args: unknown,
+        context: UserContext,
+      ) =>
+        Effect.gen(function* () {
+          const cleanupOps = yield* CleanupOperations
+          const cleanupIdentities = cleanupOps.cleanupDemoE2eIdentities
+          const dbPath = Option.getOrUndefined(
+            yield* Effect.serviceOption(DatabaseConnectionInfo),
+          )
+          const project = process.env["PF_PROJECT"]
+          const environment = process.env["PF_ENV"]
+          const session = context.jwt?.properties
+          const local =
+            !project &&
+            (!environment || environment === "local") &&
+            !!dbPath &&
+            (dbPath === ":memory:" || isLocalFilePath(dbPath))
+          const demoDev =
+            project === "0000-0000-0001" &&
+            environment === "dev" &&
+            !!dbPath &&
+            /^libsql:\/\/pf-0000-0000-0001-dev-berend(?:\.aws-[a-z0-9-]+)?\.turso\.io$/.test(
+              dbPath,
+            )
+          if (
+            !cleanupIdentities ||
+            !isServiceAccountSession(session) ||
+            !(
+              (local && session.clientId === "ci-pipeline") ||
+              (demoDev &&
+                session.clientId === "github-demo-ci-pipeline" &&
+                session.workload)
+            )
+          ) {
+            return yield* new NotAuthorized({
+              action: "mutation",
+              resource: "Mutation.cleanupDemoE2e",
+              message:
+                "Demo E2E cleanup is restricted to Demo dev and local CI",
+            })
+          }
+
+          const sql = yield* SqlClient.SqlClient
+          return yield* sql
+            .withTransaction(
+              Effect.gen(function* () {
+                const executions = yield* cleanupOps.cleanupExecutions()
+                const identities = yield* cleanupIdentities()
+                return { executions, ...identities }
+              }),
+            )
             .pipe(
               Effect.retry({
                 schedule: SQLITE_BUSY_RETRY_SCHEDULE,

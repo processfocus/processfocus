@@ -149,6 +149,24 @@ test.each([
     reloads: 0,
     redirects: 1,
   },
+  {
+    name: "throttled refresh",
+    scope: cacheScope,
+    success: false,
+    status: 429,
+    reconnects: 0,
+    reloads: 0,
+    redirects: 0,
+  },
+  {
+    name: "issuer unavailable during refresh",
+    scope: cacheScope,
+    success: false,
+    status: 503,
+    reconnects: 0,
+    reloads: 0,
+    redirects: 0,
+  },
 ])("refresh $name reconnects only the same lineage", async (scenario) => {
   const dom = new JSDOM("", { url: "https://dashboard.example.test" })
   const previousWindow = globalThis.window
@@ -167,7 +185,8 @@ test.each([
   Reflect.set(globalThis, "document", dom.window.document)
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   Object.defineProperty(document, "visibilityState", { value: "visible" })
-  const root = createRoot(document.createElement("div"))
+  const container = document.createElement("div")
+  const root = createRoot(container)
   let resolveResponse: (response: Response) => void = () => undefined
   const request = mock(
     () =>
@@ -186,12 +205,18 @@ test.each([
     const recipientId = await getRealtimeRecipientId(session, expiresAt)
     await act(async () => {
       resolveResponse(
-        Response.json({
-          success: scenario.success,
-          cacheScope: scenario.scope,
-          expiresAt,
-          recipientId,
-        }),
+        Response.json(
+          {
+            success: scenario.success,
+            cacheScope: scenario.scope,
+            expiresAt,
+            recipientId,
+          },
+          {
+            status: scenario.status ?? 200,
+            ...(scenario.status === 503 && { headers: { "Retry-After": "1" } }),
+          },
+        ),
       )
       await Bun.sleep(10)
     })
@@ -219,6 +244,16 @@ test.each([
       expect(reconnect).toHaveBeenCalledWith(scenario.scope)
     expect(reload).toHaveBeenCalledTimes(scenario.reloads)
     expect(push).toHaveBeenCalledTimes(scenario.redirects)
+    if (scenario.status === 429 || scenario.status === 503) {
+      await refresh()
+      expect(request).toHaveBeenCalledTimes(1)
+      const retry = container.querySelector("button")
+      expect(retry?.textContent).toBe("Refresh this page")
+      await act(async () => retry?.click())
+      expect(reload).toHaveBeenCalledTimes(1)
+      expect(request).toHaveBeenCalledTimes(1)
+      reload.mockClear()
+    }
     // A new mounted session starts a refresh, then logs out before it resolves.
     await act(async () => {
       root.render(

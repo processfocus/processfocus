@@ -23,7 +23,11 @@ Feature: Authenticated state-aware todo completion
     And the created approval remains absent after a hard refresh
     And the browser has no AJV schema warnings
 
-    Examples:
+    @deploy-smoke
+    Examples: Dashboard approval
+      | surface |
+      | modal   |
+
+    Examples: Direct page approval
       | surface   |
-      | modal     |
       | full-page |

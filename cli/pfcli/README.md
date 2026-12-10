@@ -17,6 +17,19 @@ administrator. Use `bun run dev --no-open` to skip automatic setup. As a
 fallback, run `pfcli invitation registration-link . --email admin@example.com`
 while the runtime is running. Passkeys require no OAuth credentials.
 
+Passkey registration opens in your system default browser. To choose another,
+run `bun run dev --browser firefox`. The browser identifiers are `chrome`,
+`firefox`, `edge`, `brave`, `safari` (macOS), `browser`, and `browserPrivate`
+(private mode for a supported default browser). The `open` package also
+supplies these platform-specific names:
+
+- Linux: `google-chrome`, `google-chrome-stable`, `chromium`, `chromium-browser`,
+  `microsoft-edge`, `microsoft-edge-dev`, and `brave-browser`.
+- Windows: `msedge`.
+
+For example, `bun run dev --browser microsoft-edge-dev` selects Edge Dev on
+Linux. `--no-open` and CI still suppress automatic setup.
+
 To use OAuth, choose a provider such as `google` and set its client ID and
 secret before running `init`. Repeat `--identity-provider` to combine passkeys
 and OAuth or to configure multiple OAuth providers. With passkeys and OAuth

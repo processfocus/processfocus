@@ -16,6 +16,10 @@ import {
 } from "@/lib/collections/process-collection-provider"
 import { cn } from "@/lib/utils"
 
+export type ProcessesPageProps = {
+  hiddenCatalogPaths: readonly string[]
+}
+
 function ProcessesSkeleton() {
   return (
     <div className="flex-1 overflow-y-auto">
@@ -40,7 +44,8 @@ function ProcessesSkeleton() {
 
 function ProcessesPageInner({
   collectionPromise,
-}: {
+  hiddenCatalogPaths,
+}: ProcessesPageProps & {
   collectionPromise: Promise<Collection<ProcessDocType, string>>
 }) {
   "use memo"
@@ -66,9 +71,16 @@ function ProcessesPageInner({
       deepEqual(process, processesCollection.get(process.id)),
     )
 
+  const catalogProcesses = useMemo(
+    () =>
+      processesQuery.data.filter(
+        (process) => !hiddenCatalogPaths.includes(process.path),
+      ),
+    [processesQuery.data, hiddenCatalogPaths],
+  )
+
   const filtered = useMemo(() => {
-    const processes = processesQuery.data ?? []
-    return processes.filter((process) => {
+    return catalogProcesses.filter((process) => {
       const matchesQuery =
         query.trim().length === 0 ||
         process.name.toLowerCase().includes(query.toLowerCase()) ||
@@ -76,7 +88,7 @@ function ProcessesPageInner({
       const matchesFavorite = !filterFavorites || process.isFavorite
       return matchesQuery && matchesFavorite
     })
-  }, [processesQuery.data, filterFavorites, query])
+  }, [catalogProcesses, filterFavorites, query])
 
   const grouped = useMemo(() => {
     return filtered.reduce<Record<string, ProcessDocType[]>>((acc, item) => {
@@ -99,7 +111,7 @@ function ProcessesPageInner({
     [filtered],
   )
 
-  const hasRows = (processesQuery.data?.length ?? 0) > 0
+  const hasRows = catalogProcesses.length > 0
   const emptyTitle =
     query.trim() || filterFavorites
       ? "No matching processes"
@@ -252,12 +264,12 @@ function ProcessesPageInner({
   )
 }
 
-export default function ProcessesPageClient() {
+export default function ProcessesPageClient(props: ProcessesPageProps) {
   const { collectionPromise } = useProcessCollection()
 
   return (
     <Suspense fallback={<ProcessesSkeleton />}>
-      <ProcessesPageInner collectionPromise={collectionPromise} />
+      <ProcessesPageInner collectionPromise={collectionPromise} {...props} />
     </Suspense>
   )
 }

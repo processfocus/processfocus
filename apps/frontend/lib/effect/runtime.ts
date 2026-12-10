@@ -9,6 +9,8 @@ import { CedarAuthorizationLayer } from "./services/authorization"
 import { FormValidationServiceLive } from "./services/form-validation"
 import { GraphQLServiceLive } from "./services/graphql"
 import { getSessionWithToken } from "@/lib/auth/session"
+import type { SessionAuthorityThrottled } from "@/lib/auth/session-authority-throttled"
+import { withSessionRetry } from "@/lib/auth/with-session-retry"
 import { SERVICE_NAME } from "@/lib/telemetry/constants"
 /**
  * OpenNext bypasses NextServer.prepare(), so the instrumentation.ts register()
@@ -84,13 +86,16 @@ const AppWithAuthorizationLiveWithTracer = AppWithAuthorizationLive.pipe(
  */
 const withAccessToken = <A, E, R>(
   pageEffect: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E, R | AccessToken> =>
+): Effect.Effect<A, E | SessionAuthorityThrottled, R | AccessToken> =>
   Effect.gen(function* () {
     const session = yield* getSessionWithToken.pipe(
       Effect.tapError((error) =>
         Effect.logError("Failed to get session with token", error),
       ),
-      Effect.catch(() => Effect.succeed(null)),
+      Effect.catchTags({
+        NoAccessTokenError: () => Effect.succeed(null),
+        JWTVerificationError: () => Effect.succeed(null),
+      }),
     )
     return yield* pageEffect.pipe(
       Effect.provideService(AccessToken, {
@@ -110,17 +115,20 @@ export const BasePage = {
   build: <Args extends unknown[], A>(
     pageEffect: (
       ...args: Args
-    ) => Effect.Effect<A, never, Layer.Success<typeof AppLive>>,
+    ) => Effect.Effect<
+      A,
+      SessionAuthorityThrottled,
+      Layer.Success<typeof AppLive>
+    >,
   ) => {
     const wrappedEffect = (...args: Args) =>
       withAccessToken(pageEffect(...args))
     const Component = nextBasePage.build(wrappedEffect)
-    const BasePage = async (...args: Parameters<typeof Component>) => {
+    return withSessionRetry(async (...args: Parameters<typeof Component>) => {
       await connection()
       await otelRegistration
       return Component(...args)
-    }
-    return BasePage
+    })
   },
 }
 
@@ -141,19 +149,18 @@ export const BasePageWithAuthorization = {
       ...args: Args
     ) => Effect.Effect<
       A,
-      never,
+      SessionAuthorityThrottled,
       Layer.Success<typeof AppWithAuthorizationLive>
     >,
   ) => {
     const wrappedEffect = (...args: Args) =>
       withAccessToken(pageEffect(...args))
     const Component = nextBasePageWithAuth.build(wrappedEffect)
-    const BasePageWithAuth = async (...args: Parameters<typeof Component>) => {
+    return withSessionRetry(async (...args: Parameters<typeof Component>) => {
       await connection()
       await otelRegistration
       return Component(...args)
-    }
-    return BasePageWithAuth
+    })
   },
 }
 

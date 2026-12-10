@@ -4,6 +4,7 @@ import { Effect, Layer } from "effect"
 import * as schema from "@pf/drizzle-sqlite"
 import { type StepRoleInfo, StepRoleQueries } from "@pf/graphql-db-operations"
 import { TypedSqliteDrizzle } from "@pf/service-drizzle-sqlite"
+import { stepCanStartProcess } from "./step-can-start-process"
 
 /**
  * Live implementation of StepRoleQueries service for SQLite.
@@ -13,6 +14,7 @@ export const SqliteStepRoleQueriesLive = Layer.effect(
   StepRoleQueries,
   Effect.gen(function* () {
     const db = yield* TypedSqliteDrizzle
+    const canStartProcess = stepCanStartProcess(db)
 
     // Note: querySupportingRolePaths is intentionally duplicated with
     // postgres-operations/src/lib/step-role-queries.ts. Keep both in sync.
@@ -32,8 +34,8 @@ export const SqliteStepRoleQueriesLive = Layer.effect(
           .where(
             and(
               eq(schema.step.path, stepPath),
-              eq(schema.stepSupportingRole._deleted, false),
-              eq(schema.role._deleted, false),
+              eq(schema.stepSupportingRole._deleted, sql`0`),
+              eq(schema.role._deleted, sql`0`),
             ),
           )
           .orderBy(asc(schema.stepSupportingRole.createdAt))
@@ -54,20 +56,16 @@ export const SqliteStepRoleQueriesLive = Layer.effect(
           const stepInfo = yield* db
             .select({
               rolePath: schema.role.path,
-              canStartProcess: schema.stepItsCanStartProcess.canStartProcess,
+              canStartProcess,
               embedded: schema.step.embedded,
             })
             .from(schema.step)
             .leftJoin(schema.role, eq(schema.step.roleId, schema.role.id))
-            .innerJoin(
-              schema.stepItsCanStartProcess,
-              eq(schema.step.id, schema.stepItsCanStartProcess.id),
-            )
             .where(
               and(
                 eq(schema.step.path, stepPath),
-                eq(schema.step._deleted, false),
-                or(isNull(schema.role.id), eq(schema.role._deleted, false)),
+                eq(schema.step._deleted, sql`0`),
+                or(isNull(schema.role.id), eq(schema.role._deleted, sql`0`)),
               ),
             )
             .limit(1)
@@ -100,15 +98,11 @@ export const SqliteStepRoleQueriesLive = Layer.effect(
               rolePath: schema.role.path,
               roleDeleted: schema.role._deleted,
               supportingRolePath: supportingRole.path,
-              canStartProcess: schema.stepItsCanStartProcess.canStartProcess,
+              canStartProcess,
               embedded: schema.step.embedded,
             })
             .from(schema.step)
             .leftJoin(schema.role, eq(schema.step.roleId, schema.role.id))
-            .innerJoin(
-              schema.stepItsCanStartProcess,
-              eq(schema.step.id, schema.stepItsCanStartProcess.id),
-            )
             .leftJoin(
               schema.stepSupportingRole,
               and(
@@ -120,7 +114,7 @@ export const SqliteStepRoleQueriesLive = Layer.effect(
               supportingRole,
               and(
                 eq(schema.stepSupportingRole.roleId, supportingRole.id),
-                eq(supportingRole._deleted, false),
+                eq(supportingRole._deleted, sql`0`),
               ),
             )
             .where(
@@ -167,7 +161,7 @@ export const SqliteStepRoleQueriesLive = Layer.effect(
             .where(
               and(
                 eq(schema.role.path, rolePath),
-                eq(schema.role._deleted, false),
+                eq(schema.role._deleted, sql`0`),
               ),
             )
             .limit(1)

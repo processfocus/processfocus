@@ -1,5 +1,5 @@
 ---
-title: Custom Cedar permissions
+title: Custom cedar policies
 description: Add custom Cedar policies to your Process Focus organisation.
 reviewed: true
 ---
@@ -51,3 +51,7 @@ Test that the intended identity can perform the action and that it
 cannot perform actions you did not grant. In this example, check that
 `order-reporting` can read Web orders but cannot update them. See
 [Testing permissions](/docs/reference/authorisation/testing-permissions/).
+
+If your policy refers to an entity type or action you define, register its
+schema as described in
+[Custom Cedar schema types](/docs/reference/authorisation/custom-cedar-schema-types/).

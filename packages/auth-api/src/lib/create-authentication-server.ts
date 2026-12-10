@@ -596,6 +596,12 @@ export const createAuthenticationServer = (
                     ...(config.allowedWorkspaceDomains && {
                       allowedWorkspaceDomains: config.allowedWorkspaceDomains,
                     }),
+                    ...(googleConfiguration === "external" &&
+                      "consoleWorkspaceDomains" in config &&
+                      config.consoleWorkspaceDomains && {
+                        workspaceMembershipDomains:
+                          config.consoleWorkspaceDomains,
+                      }),
                   },
                   googleConfiguration,
                 )

@@ -233,14 +233,11 @@ export const VERIFIED_BUNDLED_DEPENDENCIES = {
 } as const
 
 export const PUBLIC_SNAPSHOT_ROOT_INPUTS = [
-  ".github/workflows/public-source.yml",
-  ".github/workflows/public-release.yml",
   "docs/public-release.md",
   "LICENSE.md",
   ".gitignore",
   "GLOSSARY-MAP.md",
   "docs/frontend/dashboard-distributions.md",
-  "README.md",
   "biome.json",
   "bun.lock",
   "bunfig.toml",
@@ -269,8 +266,6 @@ export const PUBLIC_SNAPSHOT_ROOT_INPUTS = [
   "scripts/verify-external-authoring.ts",
   "scripts/verify-external-plugins.ts",
   "scripts/public-release.ts",
-  "scripts/public-release.test.ts",
-  "scripts/check-public-source.ts",
   "tools/public-release/policy.ts",
   "tools/project-boundaries/dashboard-dependency-boundary.ts",
   "tools/project-boundaries/nx-plugin.ts",

@@ -147,6 +147,53 @@ describe("calculateStepColumns", () => {
     expect(columns.get("E")).toBe(4) // max(C=3, D=1) + 1 = 4
   })
 
+  it("lays out a repair loop and keeps the downstream preview after both branches", () => {
+    const steps = [
+      "select",
+      "validate",
+      "repair",
+      "prepare",
+      "record",
+      "preview",
+    ].map((id) => ({ id, isStartStep: id === "select" }))
+    const flows = [
+      { sourceStepId: "repair", targetStepId: "validate" },
+      { sourceStepId: "select", targetStepId: "validate" },
+      { sourceStepId: "validate", targetStepId: "repair" },
+      { sourceStepId: "validate", targetStepId: "prepare" },
+      { sourceStepId: "prepare", targetStepId: "preview" },
+      { sourceStepId: "prepare", targetStepId: "record" },
+      { sourceStepId: "record", targetStepId: "preview" },
+    ]
+
+    expect(Object.fromEntries(calculateStepColumns(steps, flows))).toEqual({
+      select: 1,
+      validate: 2,
+      repair: 3,
+      prepare: 3,
+      record: 4,
+      preview: 5,
+    })
+  })
+
+  it("keeps columns stable when a cycle can be entered from either side", () => {
+    const steps = ["start", "A", "B"].map((id) => ({
+      id,
+      isStartStep: id === "start",
+    }))
+    const flows = [
+      { sourceStepId: "start", targetStepId: "B" },
+      { sourceStepId: "start", targetStepId: "A" },
+      { sourceStepId: "A", targetStepId: "B" },
+      { sourceStepId: "B", targetStepId: "A" },
+    ]
+    const columns = calculateStepColumns(steps, flows)
+    expect(columns.size).toBe(steps.length)
+    expect(
+      calculateStepColumns(steps.toReversed(), flows.toReversed()),
+    ).toEqual(columns)
+  })
+
   it("handles step with no start step flag but is source of flows", () => {
     // This tests a step that has no incoming flows but isn't marked as start
     // Such steps won't get a column assigned (edge case/data integrity issue)

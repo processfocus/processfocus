@@ -1,13 +1,111 @@
 ---
-title: Creating your first process
-description: Build a local organisation where an employee creates a Todo and a manager completes it.
+title: Creating your first organisation
+description: Build a local organisation where an employee requests a purchase and a manager records a decision.
 ---
 
-Start with the Todo process included in the public `0.1.0-next.4` release. An employee enters a title and description; a manager acknowledges the work. Both steps belong to the Operations department.
+Build a simple purchase request: an employee enters a product and its
+price, then a manager records whether to approve it. Both steps belong
+to the Operations department.
 
-1. [Check prerequisites](/docs/creating-your-first-process/prerequisites/) for the CLI and Dashboard.
-2. [Create an organisation](/docs/creating-your-first-process/create-organisation/) with an invitation for your first user.
-3. [Edit the Todo process](/docs/creating-your-first-process/process/) and its form.
-4. [Import and run locally](/docs/creating-your-first-process/import/) to open the Dashboard sign-in page.
+## Prerequisites
 
-Everything runs on your machine. You can reach the sign-in page without a cloud project or Google credentials.
+Install [Bun](https://bun.sh/) to run the CLI and build and serve the local
+Dashboard. This walkthrough was tested with Bun `1.4.5`.
+
+```bash
+bun --version
+```
+
+## Initialise the project
+
+From a directory outside any existing JavaScript project, create an
+organisation with passkey sign-in. Replace `admin@example.com` with the
+address you want to invite as the first administrator. `bunx` runs the
+published CLI without a global install. If Bun enforces a minimum release
+age, see [the package exclusions below](#if-bun-blocks-a-package-by-minimum-release-age).
+
+```bash
+bunx --package @processfocus/cli@latest pfcli init ./my-first-org \
+  --identity-provider passkey --email admin@example.com
+```
+
+This will create a sample organisation in the `my-first-org` directory:
+
+```
+Initialising My First Org in /home/you/my-first-org
+
+[1/4] Creating project files...
+[2/4] Installing dependencies with Bun...
+[3/4] Building organisation...
+[4/4] Importing organisation into db/pf.db...
+      System migrations applied. No custom migrations to apply.
+      Passkey sign-in configured for local development.
+
+✅ My First Org is ready.
+   Start editing in src/org.ts.
+
+Next steps:
+  cd ./my-first-org/
+  bun run dev
+
+On the first interactive run, your browser will open the registration
+page. Click Create passkey to register a passkey for
+admin@example.com.
+```
+
+The project pins its own CLI version. From inside `my-first-org`, use
+`bun run pfcli` for subsequent CLI commands.
+
+## Start the Dashboard and register your passkey
+
+When the CLI says your organisation is ready, run:
+
+```bash
+cd my-first-org/
+bun run dev
+```
+
+On the first interactive run, the runtime opens your browser to the
+administrator’s registration page. Click **Create passkey** and follow
+the prompts to save it. After this you will be logged in
+straight-away and see the dashboard:
+
+![My First Org Dashboard after sign-in, showing zero weekly completions and no executions in progress.](/images/docs/my-first-org-dashboard.webp)
+
+Note: if you use Firefox on Linux, [set up your passkey manager for localhost](/docs/reference/authentication/passkeys/#passkeys-in-firefox)
+before starting the Dashboard.
+
+## Next steps
+
+Open **Processes** to find a **Todo** process under **Operations**. Follow
+[The todo process](/docs/creating-your-first-process/todo-process/) to try it.
+
+![Processes screen showing the Todo process under Operations and its Start process button.](/images/docs/my-first-org-processes.webp)
+
+### If Bun blocks a package by minimum release age
+
+Process Focus is a quickly moving project, and if you have set a
+minimum release age, `bun` might not give you the latest version you
+want to use if you run `pfcli init`.
+
+The easiest way around this is to setup a user-wide Bun config:
+`~/.bunfig.toml`, or `$XDG_CONFIG_HOME/.bunfig.toml` if
+`XDG_CONFIG_HOME` is set. Add the following package names to
+`minimumReleaseAgeExcludes` under `[install]`, keeping your existing
+minimum age and any other exclusions. For example, with a three-day
+minimum:
+
+```toml
+[install]
+minimumReleaseAge = 259200
+minimumReleaseAgeExcludes = [
+  "processfocus",
+  "@processfocus/cli",
+  "@processfocus/runtime",
+  "@processfocus/runtime-local",
+  "@processfocus/cloud-deploy",
+  "@processfocus/hosting-contract",
+]
+```
+
+Use the exact names: Bun `1.4.5` doesn't match `@processfocus/*` here.

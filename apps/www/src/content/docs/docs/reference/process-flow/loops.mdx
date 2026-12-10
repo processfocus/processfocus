@@ -1,0 +1,17 @@
+---
+title: Loops
+description: Keep paths acyclic when modelling repeated work.
+---
+
+Design a process flow as a directed acyclic graph: following the arrows
+from a step must never bring you back to that step. Branches can meet at a
+later step, but do not connect a step to itself or back to an earlier step
+on the same path.
+
+For example, if a manager can request one correction, model **Review request →
+Correct request → Review correction** as three distinct steps. Connecting
+**Correct request** back to **Review request** would create a loop.
+
+If a system step needs another attempt after a temporary failure, configure
+[retries](/docs/reference/process-flow/exception-handling/#decide-whether-to-retry)
+on that step. Retrying an attempt does not add a loop to the flow.

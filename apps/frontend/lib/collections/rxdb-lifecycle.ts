@@ -52,7 +52,7 @@ export const getRxDbResetGenerationKey = (databaseName: string): string =>
 export const getRxDbResetPendingKey = (databaseName: string): string =>
   `pf:${encodeKeyPart(databaseName)}:rxdb:reset-pending:v1`
 
-const getRxDbResetLockName = (databaseName: string): string =>
+export const getRxDbResetLockName = (databaseName: string): string =>
   `pf:${encodeKeyPart(databaseName)}:rxdb:reset-lock:v1`
 
 export const getRxDbResetChannelName = (databaseName: string): string =>
@@ -162,6 +162,9 @@ export const invalidateRxDbScope = ({
   // persistence fails before we can determine the next stored generation.
   let nextGeneration = 1
   try {
+    // Removing the freshness stamp needs no space. A peer that restarts after
+    // a failed marker write must still discard this cache before opening it.
+    storage.removeItem(getRxDbLastSuccessfulUseKey(scope))
     const { generation } = readResetState({
       databaseName: scope.databaseName,
       storage,
@@ -233,11 +236,6 @@ export async function initializeRxDbLifecycle<Database>({
   readonly generation: number
   readonly resetPerformed: boolean
 }> {
-  const generationBeforeLock = readResetState({
-    databaseName: scope.databaseName,
-    storage,
-  }).generation
-
   return withResetLock(getRxDbResetLockName(scope.databaseName), async () => {
     const identityKey = `pf:${encodeKeyPart(scope.databaseName)}:rxdb:identity:v1`
     const identityChanged = storage.getItem(identityKey) !== scope.userId
@@ -249,12 +247,10 @@ export async function initializeRxDbLifecycle<Database>({
       nowMs: currentTimeMs(),
       rawLastSuccessfulUse: storage.getItem(getRxDbLastSuccessfulUseKey(scope)),
     })
-    const peerCompletedResetWhileWaiting =
-      !resetState.isPending && resetState.generation !== generationBeforeLock
+    // A completed peer reset records successful use before releasing the lock.
+    // A changed generation alone can come from a partially written reset.
     const needsReset =
-      identityChanged ||
-      resetState.isPending ||
-      (freshness.kind === "stale" && !peerCompletedResetWhileWaiting)
+      identityChanged || resetState.isPending || freshness.kind === "stale"
     let resetPerformed = false
 
     if (needsReset) {

@@ -115,6 +115,10 @@ export const handleOauth2Success = (
                 ...(value.googleConfiguration
                   ? { googleConfiguration: value.googleConfiguration }
                   : {}),
+                ...(isVerifiedHumanIdentity(value) &&
+                value.googleWorkspaceMember
+                  ? { consoleWorkspace: true as const }
+                  : {}),
                 verifiedAt,
                 expiresAt: verifiedAt + SSO_REVALIDATION_INTERVAL_MS,
               },

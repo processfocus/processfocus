@@ -6,6 +6,7 @@ import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parseArgs } from "node:util"
 import { Schema } from "effect"
+import { apps } from "open"
 import {
   assertDashboardBuild,
   dashboardDirectory,
@@ -26,11 +27,46 @@ export interface LocalRuntimeOptions {
   readonly build?: boolean
   readonly dev?: boolean
   readonly noOpen?: boolean
+  readonly browser?: string
 }
 
 const CliPackageJson = Schema.Struct({
   bin: Schema.Struct({ pfcli: Schema.String }),
 })
+
+const decodeBrowserApp = Schema.decodeUnknownSync(
+  Schema.Union([Schema.String, Schema.Array(Schema.String)]),
+)
+
+const browserApps = (browser: string | undefined): readonly string[] => {
+  if (browser === undefined) return []
+
+  const supported = new Map<string, readonly string[]>()
+  for (const name of Object.keys(apps)) {
+    let app: string | readonly string[]
+    try {
+      app = decodeBrowserApp(Reflect.get(apps, name))
+    } catch {
+      // open.apps getters throw when the browser is unavailable on this platform.
+      continue
+    }
+    const candidates = typeof app === "string" ? [app] : app
+    supported.set(name, candidates)
+    for (const candidate of candidates) {
+      // Accept named channel/binary variants, rather than executable paths.
+      if (/^[a-z0-9-]+$/.test(candidate) && candidate !== name) {
+        supported.set(candidate, [candidate])
+      }
+    }
+  }
+  const selected = supported.get(browser)
+  if (selected === undefined) {
+    throw new Error(
+      `Unsupported --browser value ${JSON.stringify(browser)}. Supported values on ${process.platform}: ${[...supported.keys()].join(", ")}.`,
+    )
+  }
+  return selected
+}
 
 type RuntimeEnvironment = NodeJS.ProcessEnv & {
   readonly PF_RUNTIME_ROOT: string
@@ -93,6 +129,7 @@ const waitForHttp = async (url: string, init?: RequestInit): Promise<void> => {
 export const startLocalRuntime = async (
   options: LocalRuntimeOptions,
 ): Promise<number> => {
+  const passkeyBrowserApps = browserApps(options.browser)
   const runtimeRoot = resolve(
     options.runtimeRoot ?? process.env["PF_RUNTIME_ROOT"] ?? process.cwd(),
   )
@@ -414,6 +451,7 @@ export const startLocalRuntime = async (
       try {
         const setup = spawn({
           command: resolve(dirname(cli), "dev-passkey-setup.mjs"),
+          args: passkeyBrowserApps,
         })
         await Promise.race([runtimeExit, setup.exited])
       } catch {
@@ -445,6 +483,7 @@ if (import.meta.main) {
         "dashboard-port": { type: "string" },
         "no-dashboard": { type: "boolean" },
         "no-open": { type: "boolean" },
+        browser: { type: "string" },
         build: { type: "boolean" },
         dev: { type: "boolean" },
       },
@@ -481,6 +520,9 @@ if (import.meta.main) {
       build: parsed.values.build === true,
       dev: parsed.values.dev === true,
       noOpen: parsed.values["no-open"] === true,
+      ...(parsed.values.browser === undefined
+        ? {}
+        : { browser: parsed.values.browser }),
       dashboard: parsed.values["no-dashboard"] !== true,
     })
   } catch (error) {

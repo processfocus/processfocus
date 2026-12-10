@@ -9,6 +9,7 @@ import {
   getCookieNamesFromHost,
   getRefreshTokenCookieOptions,
 } from "@/lib/auth/session"
+import { SessionAuthorityThrottled } from "@/lib/auth/session-authority-throttled"
 import { acceptVerifiedSession } from "@/lib/auth/ssr-session"
 
 const securityHeaders = {
@@ -86,13 +87,6 @@ async function handoff(request: Request): Promise<Response> {
   let accessToken = cookieStore.get(cookieNames.accessToken)?.value
   const callbackUrl = new URL(`http://localhost:${port}/callback`)
   if (state !== null) callbackUrl.searchParams.set("state", state)
-  const fail = (error: "failed" | "expired") => {
-    callbackUrl.searchParams.set("error", error)
-    return NextResponse.redirect(callbackUrl, {
-      status: 303,
-      headers: securityHeaders,
-    })
-  }
   const confirmationCookie = `${url.protocol === "https:" ? "__Host-" : ""}cli_confirmation_${cookieNames.accessToken}`
   const confirmationOptions = {
     httpOnly: true,
@@ -100,6 +94,23 @@ async function handoff(request: Request): Promise<Response> {
     sameSite: "strict",
     path: "/",
   } satisfies Parameters<typeof cookieStore.set>[2]
+  let confirmationValidated = false
+  const consumeConfirmation = () => {
+    if (!confirmationValidated) return
+    confirmationValidated = false
+    cookieStore.set(confirmationCookie, "", {
+      ...confirmationOptions,
+      maxAge: 0,
+    })
+  }
+  const fail = (error: "failed" | "expired") => {
+    consumeConfirmation()
+    callbackUrl.searchParams.set("error", error)
+    return NextResponse.redirect(callbackUrl, {
+      status: 303,
+      headers: securityHeaders,
+    })
+  }
   // The refresh credential is a session-private MAC key; neither it nor the
   // access credential is embedded in the confirmation page or cookie.
   const sign = (challenge: string) =>
@@ -132,10 +143,7 @@ async function handoff(request: Request): Promise<Response> {
     )
       return fail("failed")
     if (Number(deadline) <= Date.now()) return fail("expired")
-    cookieStore.set(confirmationCookie, "", {
-      ...confirmationOptions,
-      maxAge: 0,
-    })
+    confirmationValidated = true
   }
 
   if (!refreshToken && !accessToken) {
@@ -183,12 +191,17 @@ async function handoff(request: Request): Promise<Response> {
         recovered.tokens.refreshExpiresIn ?? DEFAULT_REFRESH_TOKEN_MAX_AGE,
       ),
     )
-  }
+  } else if (
+    accessToken &&
+    refreshToken &&
+    !(await acceptVerifiedSession(verified.subject.properties, accessToken))
+  )
+    return fail("failed")
   if (!verified || verified.err) return fail("failed")
   if (!refreshToken) return fail("expired")
   if (!accessToken) return fail("expired")
-  if (!(await acceptVerifiedSession(verified.subject.properties, accessToken)))
-    return fail("failed")
+  // Throttling exits before this point and leaves the confirmation usable.
+  consumeConfirmation()
   const delegated = "delegation" in verified.subject.properties
   if (delegated && request.method !== "POST") {
     const challenge = `${Date.now() + 300_000}.${randomBytes(32).toString("hex")}`
@@ -253,10 +266,17 @@ async function handoff(request: Request): Promise<Response> {
   })
 }
 
-export async function GET(request: Request): Promise<Response> {
-  return handoff(request)
+async function handle(request: Request): Promise<Response> {
+  try {
+    return await handoff(request)
+  } catch (error) {
+    if (error instanceof SessionAuthorityThrottled)
+      return new Response(error.message, {
+        ...error.responseInit,
+        headers: { ...securityHeaders, "Retry-After": error.retryAfter },
+      })
+    throw error
+  }
 }
 
-export async function POST(request: Request): Promise<Response> {
-  return handoff(request)
-}
+export { handle as GET, handle as POST }

@@ -106,6 +106,7 @@ Feature: Purchase Request
     Then I should have 0 todos
     And there are no more flows to advance
 
+  @deploy-smoke
   Scenario: Purchase expensive item with websocket todo notifications
     # Setup: authenticate 3 users as provider users (for unique userIds) and subscribe each
     # Using email-based auth ensures each user gets a unique userId for separate subscription channels
@@ -146,6 +147,7 @@ Feature: Purchase Request
 
     # Finance Manager approves
     Given I switch to user "finance_manager"
+    Then I can read the started Execution with its persisted details and capabilities
     When I query for todos with limit 100
     And I complete the first todo with manager approval
     And I wait for flow to advance

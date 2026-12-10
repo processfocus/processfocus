@@ -17,6 +17,18 @@ Then(
   },
 )
 
+Then(
+  "I should not see the {string} process",
+  async ({ page }, processName: string) => {
+    await expect(
+      page.getByText("Loading processes…", { exact: true }),
+    ).toBeHidden()
+    await expect(
+      page.getByRole("heading", { name: processName, exact: true }),
+    ).toHaveCount(0)
+  },
+)
+
 Then("I should see the mobile processes catalog", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "Processes", exact: true }),

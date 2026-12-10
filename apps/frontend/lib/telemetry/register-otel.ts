@@ -3,7 +3,6 @@ import {
   type DiagLogger,
   context,
   diag,
-  metrics,
   propagation,
   trace,
 } from "@opentelemetry/api"
@@ -12,15 +11,8 @@ import {
   ExportResultCode,
   W3CTraceContextPropagator,
 } from "@opentelemetry/core"
-import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http"
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http"
 import { resourceFromAttributes } from "@opentelemetry/resources"
-import {
-  MeterProvider,
-  PeriodicExportingMetricReader,
-  type PushMetricExporter,
-  type ResourceMetrics,
-} from "@opentelemetry/sdk-metrics"
 import {
   BasicTracerProvider,
   BatchSpanProcessor,
@@ -36,7 +28,7 @@ import { SERVICE_NAME } from "./constants"
 import { resolveOtlpConfig } from "./otlp-config"
 
 /**
- * Register the global OTEL TracerProvider and MeterProvider.
+ * Register the global OTEL TracerProvider.
  * Must be called once at server startup before any requests are handled.
  *
  * The global TracerProvider is picked up by:
@@ -47,7 +39,6 @@ import { resolveOtlpConfig } from "./otlp-config"
 // their own copy. Use a globalThis sentinel instead so the guard survives
 // chunk boundaries within the same process.
 const OTEL_REGISTERED_KEY = "__pf_otel_registered__" as const
-const METRIC_FAILURE_LOG_INTERVAL_MS = 60_000
 
 export const readPfScopeFromEnv = (env: NodeJS.ProcessEnv = process.env) => {
   const pfProject = env["PF_PROJECT"] ?? "unknown"
@@ -111,74 +102,6 @@ const createLoggingTraceExporter = (
   }
 }
 
-const countMetricInstruments = (metrics: ResourceMetrics) =>
-  metrics.scopeMetrics.reduce(
-    (total, scopeMetrics) => total + scopeMetrics.metrics.length,
-    0,
-  )
-
-const createLoggingMetricExporter = (
-  delegate: PushMetricExporter,
-  options: {
-    readonly metricsUrl: string
-    readonly pfProject: string
-    readonly pfEnv: string
-    readonly pfScope: string
-  },
-): PushMetricExporter => {
-  let loggedSuccess = false
-  let lastFailureLoggedAt = 0
-  let suppressedFailureCount = 0
-
-  return {
-    export: (metrics: ResourceMetrics, resultCallback) => {
-      const metricInstrumentCount = countMetricInstruments(metrics)
-
-      delegate.export(metrics, (result) => {
-        if (result.code === ExportResultCode.SUCCESS) {
-          lastFailureLoggedAt = 0
-          suppressedFailureCount = 0
-          if (!loggedSuccess) {
-            loggedSuccess = true
-            console.log(
-              `[OTEL] Metric export succeeded: endpoint=${options.metricsUrl} pfProject=${options.pfProject} pfEnv=${options.pfEnv} pfScope=${options.pfScope} metricInstrumentCount=${metricInstrumentCount}`,
-            )
-          }
-        } else {
-          const now = Date.now()
-          if (
-            lastFailureLoggedAt === 0 ||
-            now - lastFailureLoggedAt >= METRIC_FAILURE_LOG_INTERVAL_MS
-          ) {
-            const suppressedText =
-              suppressedFailureCount > 0
-                ? ` suppressedFailureCount=${suppressedFailureCount}`
-                : ""
-            console.error(
-              `[OTEL] Metric export failed: endpoint=${options.metricsUrl} pfProject=${options.pfProject} pfEnv=${options.pfEnv} pfScope=${options.pfScope} metricInstrumentCount=${metricInstrumentCount} error=${formatExportError(result.error)}${suppressedText}`,
-            )
-            lastFailureLoggedAt = now
-            suppressedFailureCount = 0
-          } else {
-            suppressedFailureCount += 1
-          }
-        }
-
-        resultCallback(result)
-      })
-    },
-    forceFlush: () => delegate.forceFlush(),
-    shutdown: () => delegate.shutdown(),
-    ...(delegate.selectAggregation && {
-      selectAggregation: delegate.selectAggregation.bind(delegate),
-    }),
-    ...(delegate.selectAggregationTemporality && {
-      selectAggregationTemporality:
-        delegate.selectAggregationTemporality.bind(delegate),
-    }),
-  }
-}
-
 async function registerOtelOnce(): Promise<void> {
   const isLambda = !!process.env["AWS_LAMBDA_FUNCTION_NAME"]
   const config = isLambda ? await resolveOtlpConfig() : undefined
@@ -197,24 +120,20 @@ async function registerOtelOnce(): Promise<void> {
   )
 
   let tracesUrl: string
-  let metricsUrl: string
   let headers: Record<string, string> | undefined
 
   if (config) {
     tracesUrl = config.tracesUrl
-    metricsUrl = config.metricsUrl
     headers = config.headers
   } else if (otlpEndpoint) {
-    ;({ tracesUrl, metricsUrl } = otlpSignalUrls(otlpEndpoint))
+    tracesUrl = otlpSignalUrls(otlpEndpoint).tracesUrl
     if (grafanaToken) {
       headers = { Authorization: `Basic ${grafanaToken}` }
     }
   } else {
-    // Local development — use local collector or custom URLs
+    // Local development — use the local collector or a custom URL.
     tracesUrl =
       process.env["OTLP_TRACES_URL"] ?? "http://localhost:4318/v1/traces"
-    metricsUrl =
-      process.env["OTLP_METRICS_URL"] ?? "http://localhost:4318/v1/metrics"
   }
 
   const resource = resourceFromAttributes({
@@ -283,35 +202,6 @@ async function registerOtelOnce(): Promise<void> {
 
   // Enable W3C trace context propagation for distributed tracing
   propagation.setGlobalPropagator(new W3CTraceContextPropagator())
-
-  const metricExporterConfig = headers
-    ? { url: metricsUrl, headers }
-    : { url: metricsUrl }
-
-  const metricExporter = createLoggingMetricExporter(
-    new OTLPMetricExporter(metricExporterConfig),
-    {
-      metricsUrl,
-      pfProject,
-      pfEnv,
-      pfScope,
-    },
-  )
-
-  const meterProvider = new MeterProvider({
-    resource,
-    readers: [
-      new PeriodicExportingMetricReader({
-        exporter: metricExporter,
-        exportIntervalMillis: 30000, // 30s for serverless/Lambda environments
-      }),
-    ],
-  })
-  metrics.setGlobalMeterProvider(meterProvider)
-
-  console.log(
-    `[OTEL] Fully initialized: traces=${tracesUrl}, metrics=${metricsUrl}`,
-  )
 }
 
 export function registerOtel(): Promise<void> {

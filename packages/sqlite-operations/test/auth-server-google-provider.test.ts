@@ -17,7 +17,11 @@ import {
 } from "@pf/auth-api"
 import { AuthenticationConfig } from "@pf/auth-config"
 import { ActivePolicyRevision } from "@pf/auth-policy"
-import { isConsoleWorkspaceSession, subjects } from "@pf/auth-session"
+import {
+  hasVerifiedGoogleWorkspace,
+  isConsoleWorkspaceSession,
+  subjects,
+} from "@pf/auth-session"
 import * as schema from "@pf/drizzle-sqlite"
 import { SettingsQueries } from "@pf/graphql-db-operations"
 import { Storage, createTestApp } from "@pf/openauth"
@@ -87,6 +91,7 @@ const runGoogleLogin = (
               configurations: {
                 external: {
                   ...external,
+                  consoleWorkspaceDomains: workspace.allowedWorkspaceDomains,
                   clients: [consoleClient, splitConsoleClient].map(
                     ({ id, redirectUri }) => ({ clientId: id, redirectUri }),
                   ),
@@ -385,7 +390,7 @@ describe("auth-server Google verified human identity", () => {
   it("keeps the same Provider User and roles across both named Google configurations", async () => {
     await Effect.runPromise(
       Effect.gen(function* () {
-        const claims = {
+        const claims: JWTPayload = {
           sub: "migrating-human",
           email: "existing@example.com",
           email_verified: true,
@@ -409,15 +414,17 @@ describe("auth-server Google verified human identity", () => {
           roleId: role!.id,
         })
 
-        for (const [application, configuration] of [
-          [dashboardClient, "workspace"],
-          [sharedDashboardClient, "workspace"],
-          [splitConsoleWorkspace, "workspace"],
-          [legacyConsoleWorkspace, "workspace"],
-          [splitConsoleClient, "external"],
-          [consoleClient, "external"],
+        for (const [application, configuration, domain, consoleMember] of [
+          [dashboardClient, "workspace", "processfocus.com", false],
+          [sharedDashboardClient, "workspace", "processfocus.com", false],
+          [splitConsoleWorkspace, "workspace", "processfocus.com", true],
+          [legacyConsoleWorkspace, "workspace", "processfocus.com", true],
+          [splitConsoleClient, "external", "processfocus.com", true],
+          [consoleClient, "external", "processfocus.com", true],
+          [splitConsoleClient, "external", "other.example.com", false],
+          [consoleClient, "external", undefined, false],
         ] as const) {
-          if (configuration === "external") claims.hd = ""
+          claims["hd"] = domain
           const { callbackResponse, challenge, client } = yield* login(
             undefined,
             {
@@ -475,9 +482,11 @@ describe("auth-server Google verified human identity", () => {
             },
           })
           expect(isConsoleWorkspaceSession(verified.subject.properties)).toBe(
-            application === splitConsoleWorkspace ||
-              application === legacyConsoleWorkspace,
+            consoleMember,
           )
+          expect(
+            hasVerifiedGoogleWorkspace(verified.subject.properties, Date.now()),
+          ).toBe(configuration === "workspace" || consoleMember)
         }
 
         claims.sub = "different-google-subject"
@@ -659,9 +668,10 @@ describe("auth-server Google verified human identity", () => {
     )
   })
 
-  it.each(["external", "workspace"] as const)(
+  it.each(["legacy", "external", "workspace"] as const)(
     "bounds refresh rotation, role switching and CLI export for %s to the original upstream callback",
-    async (configuration) => {
+    async (binding) => {
+      const configuration = binding === "legacy" ? "external" : binding
       let now = Date.now()
       const clock = Object.assign(
         Object.create(Effect.runSync(Clock.Clock)) as Clock.Clock,
@@ -679,7 +689,7 @@ describe("auth-server Google verified human identity", () => {
             configuration === "workspace" ? dashboardClient : consoleClient
           const behavior = {
             invalidNonce: false,
-            named: configuration === "workspace",
+            named: binding !== "legacy",
             application,
           }
           const googleClaims = {
@@ -737,6 +747,7 @@ describe("auth-server Google verified human identity", () => {
             provider: "google",
             subject: "bounded-human",
             googleConfiguration: configuration,
+            ...(binding === "external" && { consoleWorkspace: true }),
             verifiedAt: now,
             expiresAt: deadline,
           })
@@ -871,9 +882,13 @@ describe("auth-server Google verified human identity", () => {
           )
           expect(wrongDestination.searchParams.get("code")).toBeNull()
           googleClaims.sub = "bounded-human"
+          if (binding === "external") googleClaims.hd = "other.example.com"
           const fresh = yield* result.login("bounded-human")
           const renewed = yield* exchange({ ...result, ...fresh })
           if (renewed.err) throw renewed.err
+          expect(
+            decodeJwt(renewed.tokens.access)["properties"],
+          ).not.toHaveProperty("sso.consoleWorkspace")
           expect(decodeJwt(renewed.tokens.access)["properties"]).toMatchObject({
             sso: {
               googleConfiguration: configuration,

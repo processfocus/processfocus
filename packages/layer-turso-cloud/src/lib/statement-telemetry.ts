@@ -1,6 +1,5 @@
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
-import * as Metric from "effect/Metric"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import type * as Tracer from "effect/Tracer"
@@ -23,11 +22,6 @@ const decodePartialBatchStats = Schema.decodeUnknownOption(
     batchResults: Schema.Array(Schema.NullOr(statementStats)),
   }),
 )
-
-const rowsReadCounter = Metric.counter("pf.turso.rows_read", {
-  description: "Rows read by Turso statements",
-  incremental: true,
-})
 
 const sqlTelemetryTokens = new RegExp(
   [
@@ -68,7 +62,6 @@ export const sqlForTelemetry = (sql: string): string => {
 export const recordTursoStatement = (
   stats: TursoStatementStats,
   sql: string,
-  operation: "execute" | "read_batch" | "batch",
   span?: Tracer.Span,
 ): Effect.Effect<void> =>
   Effect.gen(function* () {
@@ -79,14 +72,8 @@ export const recordTursoStatement = (
       span?.attribute("db.turso.rows_written", rowsWritten)
     if (typeof queryDurationMs === "number")
       span?.attribute("db.turso.server_duration_ms", queryDurationMs)
-    if (typeof rowsRead !== "number") return
-
-    const service = yield* TursoTelemetryServiceName
-    yield* Metric.update(
-      Metric.withAttributes(rowsReadCounter, { service, operation }),
-      rowsRead,
-    )
-    if (rowsRead > 1_000) {
+    if (typeof rowsRead === "number" && rowsRead > 1_000) {
+      const service = yield* TursoTelemetryServiceName
       yield* Effect.logWarning(
         "Turso statement read more than 1,000 rows",
       ).pipe(Effect.annotateLogs({ rowsRead, service, sql: sql.slice(0, 240) }))
@@ -123,7 +110,7 @@ export const withTursoBatchTelemetry = (
               "effect.sql.method": operation,
             },
           },
-          (span) => recordTursoStatement(stats, sql, operation, span),
+          (span) => recordTursoStatement(stats, sql, span),
         )
       },
       { discard: true },

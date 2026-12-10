@@ -16,8 +16,11 @@ import {
 } from "../tools/project-boundaries/policy"
 import { preparePublicSourceWorkspace } from "./prepare-public-source-workspace"
 
+export const PUBLIC_MIRROR_README = "README.md"
+
 // These exclusions are export policy, not changes to the private source tree.
 export const SNAPSHOT_EXCLUSIONS = [
+  PUBLIC_MIRROR_README,
   "apps/www/cdk",
   "apps/www/cdk.json",
   "apps/www/cdk.context.json",

@@ -1,70 +1,82 @@
 ---
-title: Edit the Todo process
-description: Follow the two Todo steps and change the form an employee fills in.
+title: Adding a purchase request process
+description: Add a second process in Operations so an employee can request a purchase and a manager can approve or decline it.
 ---
 
-In `src/org.ts`, the organisation places Todo in the Operations department. It passes the organisation-wide Employee role and the department's Manager role to the process:
+Keep the Todo process and add **Purchase request** alongside it in Operations.
+Both processes use the same Employee and Manager roles, but each has its own
+forms and appears separately on the Dashboard.
 
-```ts
-const operations = new OrgUnit(org, "operations", {
-  name: "Operations",
-  type: "department",
-})
-const operations_manager = new Role(operations, "Manager", {
-  name: "Manager",
-})
+## Define the request and review forms
 
-new Todo(operations, "todo", employee, operations_manager)
-```
-
-## Connect the two steps
-
-Open `src/todo.ts`. Each `Form` pairs a schema with the role responsible for the step. The `browser` entry tells the Dashboard where to load that same schema. The last line makes the employee's form the start and the manager's acknowledgement the end:
-
-```ts
-import { Form, type OrgUnit, Process, type Role } from "processfocus"
-import { completeTodoForm, createTodoForm } from "./todo-forms"
-
-export class Todo extends Process {
-  constructor(scope: OrgUnit, id: string, employeeRole: Role, managerRole: Role) {
-    super(scope, id, {
-      name: "Todo",
-      purpose: "Simple task management process",
-    })
-
-    const create_todo = new Form(this, "Create todo", {
-      name: "Create new todo",
-      form: createTodoForm,
-      browser: { entrypoint: "src/todo-forms.ts", exportName: "createTodoForm" },
-      role: employeeRole,
-    })
-
-    const complete_todo = new Form(this, "Complete todo", {
-      name: "Complete and acknowledge",
-      form: completeTodoForm,
-      browser: { entrypoint: "src/todo-forms.ts", exportName: "completeTodoForm" },
-      role: managerRole,
-    })
-
-    this.start(create_todo).end(complete_todo)
-  }
-}
-```
-
-## Change the employee's form
-
-In `src/todo-forms.ts`, change the label on `description` to a question. Here's the complete file after the edit:
+Create `src/purchase-request-forms.ts`:
 
 ```ts
 import { Schema as ES } from "effect"
 import { FormLabel } from "processfocus/forms"
 
-export const createTodoForm = ES.Struct({
-  title: ES.String.annotate({ [FormLabel]: "Title" }),
-  description: ES.String.annotate({ [FormLabel]: "What needs to be done?" }),
+export const requestForm = ES.Struct({
+  product: ES.String.annotate({ [FormLabel]: "Product" }),
+  price: ES.Number.annotate({ [FormLabel]: "Price" }),
 })
 
-export const completeTodoForm = ES.Struct({})
+export const reviewForm = ES.Struct({
+  approved: ES.Boolean.annotate({ [FormLabel]: "Approve this purchase" }),
+})
 ```
 
-The employee sees **What needs to be done?**, but the answer is still stored as `description`. The manager can acknowledge the Todo without entering any more data because `completeTodoForm` has no fields. Save the file before building the Dashboard.
+## Connect the steps
+
+Create `src/purchase-request.ts`. The Employee submits the product and price.
+The Manager reviews the request and records the decision.
+
+```ts
+import { Form, type OrgUnit, Process, type Role } from "processfocus"
+import { reviewForm, requestForm } from "./purchase-request-forms"
+
+export class PurchaseRequest extends Process {
+  constructor(scope: OrgUnit, id: string, employeeRole: Role, managerRole: Role) {
+    super(scope, id, {
+      name: "Purchase request",
+      purpose: "Request a purchase and record a manager's decision",
+    })
+
+    const request = new Form(this, "request", {
+      name: "Request a purchase",
+      form: requestForm,
+      browser: { entrypoint: "src/purchase-request-forms.ts", exportName: "requestForm" },
+      role: employeeRole,
+    })
+
+    const review = new Form(this, "review", {
+      name: "Review purchase request",
+      form: reviewForm,
+      browser: { entrypoint: "src/purchase-request-forms.ts", exportName: "reviewForm" },
+      role: managerRole,
+    })
+
+    this.start(request).end(review)
+  }
+}
+```
+
+## Add the process to Operations
+
+In `src/org.ts`, add this import beside the Todo import:
+
+```ts
+import { PurchaseRequest } from "./purchase-request"
+```
+
+Keep the existing Todo registration and add the purchase request directly below it:
+
+```ts
+new Todo(operations, "todo", employee, operations_manager)
+new PurchaseRequest(operations, "purchase-request", employee, operations_manager)
+```
+
+Restart `bun run dev` and open **Processes**. Under **Operations**, you should
+see both **Todo** and **Purchase request**. Start **Purchase request**, enter a
+product and price, and submit. On the Manager’s **Review purchase request**
+step, check **Approve this purchase** to approve it or leave it unchecked to
+decline. Submitting the review ends this execution.

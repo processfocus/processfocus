@@ -52,7 +52,9 @@ export function hasVerifiedGoogleWorkspace(
     !session.workload &&
     !session.authenticationMethod &&
     session.sso?.provider === "google" &&
-    session.sso.googleConfiguration === WORKSPACE_GOOGLE_CONFIGURATION &&
+    (session.sso.googleConfiguration === WORKSPACE_GOOGLE_CONFIGURATION ||
+      (session.sso.googleConfiguration === "external" &&
+        session.sso.consoleWorkspace === true)) &&
     session.sso.verifiedAt <= now &&
     now < session.sso.expiresAt
   )

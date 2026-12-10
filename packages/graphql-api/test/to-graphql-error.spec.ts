@@ -19,6 +19,7 @@ import { transformSchemaWithAuthDirective } from "../src/lib/auth-directive-plug
 import { createResolverExecutor } from "../src/lib/resolver-utils"
 import {
   extractErrorFromCause,
+  isExpectedGraphQLError,
   toGraphQLError,
 } from "../src/lib/to-graphql-error"
 import type { UserContext } from "../src/lib/types"
@@ -129,6 +130,20 @@ const captureLogs = () => {
   })
   return { logs, logger }
 }
+
+describe("isExpectedGraphQLError", () => {
+  const denial = {
+    _tag: "ProjectCreationAccessError",
+    message: "Project creation access denied",
+  }
+
+  it.each([
+    ["tagged resolver failure", denial],
+    ["serialized GraphQL error", toGraphQLError(denial).toJSON()],
+  ])("treats project creation denial as expected: %s", (_shape, error) => {
+    expect(isExpectedGraphQLError(error)).toBe(true)
+  })
+})
 
 describe("toGraphQLError", () => {
   it("redacts SqlError to a generic database message", () => {

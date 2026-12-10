@@ -9,7 +9,6 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
-import * as Metric from "effect/Metric"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Ref from "effect/Ref"
@@ -35,7 +34,6 @@ import {
   concurrentTransactionCommitError,
   concurrentTransactionRequested,
   deferredTransactionRequested,
-  getTursoHttpStatus,
   immediateTransactionRequested,
   isSqlLockError,
   isSqlWriteWriteConflictError,
@@ -141,10 +139,6 @@ interface TursoResultSet extends TursoStatementStats {
 export interface TursoCloudClientOptions {
   readonly deferredTransactions?: boolean
   readonly authToken?: Redacted.Redacted<string>
-  /** Deployment dimensions for metric backends that do not promote resources. */
-  readonly metricDimensions?: {
-    readonly environment: string
-  }
   readonly refreshAuthToken?: Effect.Effect<
     Redacted.Redacted<string> | undefined,
     never,
@@ -212,40 +206,6 @@ const isTursoReadsBlocked = (cause: unknown): boolean =>
       message.includes("SQL read operations are forbidden") ||
       message.includes("reads are blocked"),
   )
-
-const requests = Metric.counter("pf.turso.requests", {
-  description: "Completed Turso client requests",
-  incremental: true,
-})
-
-type RequestOperation =
-  | "execute"
-  | "read_batch"
-  | "batch"
-  | "begin"
-  | "commit"
-  | "rollback"
-
-const requestErrorAttributes = (cause: unknown): Metric.Metric.Attributes => {
-  const status = getTursoHttpStatus(cause)
-  if (status !== undefined) return { "http.status_code": String(status) }
-  const errorType = isTursoReadsBlocked(cause)
-    ? "reads_blocked"
-    : causeChainIncludes(cause, (message) => /econnreset/iu.test(message), {
-          codePredicate: (code) => code === "ECONNRESET",
-        })
-      ? "econnreset"
-      : causeChainIncludes(
-            cause,
-            (message) => /socket.*closed/iu.test(message),
-            {
-              codePredicate: (code) => code === "UND_ERR_SOCKET",
-            },
-          )
-        ? "socket_closed"
-        : "other"
-  return { "error.type": errorType }
-}
 
 const makeSqlError = (message: string, cause: unknown) =>
   new SqlError({
@@ -351,55 +311,6 @@ const makeClient = (
       [ATTR_DB_SYSTEM_NAME, "sqlite"],
     ]
     const refreshAuthToken = options?.refreshAuthToken
-    const dimensions = options?.metricDimensions
-    const requestCounter = dimensions
-      ? Metric.withAttributes(requests, {
-          "pf.env": dimensions.environment,
-        })
-      : requests
-
-    const trackRequest = async <A>(
-      context: Context.Context<never>,
-      operation: RequestOperation,
-      run: () => PromiseLike<A>,
-    ): Promise<A> => {
-      // Count attempts before retries, even if a non-abortable SDK call
-      // finishes after its caller was interrupted.
-      let value: A
-      try {
-        value = await run()
-      } catch (cause) {
-        requestCounter
-          .pipe(
-            Metric.withAttributes(requestErrorAttributes(cause)),
-            Metric.withAttributes({ operation, outcome: "error" }),
-          )
-          .updateUnsafe(1, context)
-        throw cause
-      }
-      Metric.withAttributes(requestCounter, {
-        operation,
-        outcome: "ok",
-      }).updateUnsafe(1, context)
-      return value
-    }
-
-    const tursoRequest = <A, E>(
-      operation: RequestOperation,
-      {
-        try: run,
-        catch: mapError,
-      }: {
-        readonly try: () => PromiseLike<A>
-        readonly catch: (cause: unknown) => E
-      },
-    ): Effect.Effect<A, E> =>
-      Effect.contextWith((context) =>
-        Effect.tryPromise({
-          try: () => trackRequest(context, operation, run),
-          catch: mapError,
-        }),
-      )
     const createSdk = (nextAuthToken: Redacted.Redacted<string> | undefined) =>
       Effect.map(
         Semaphore.make(1),
@@ -737,7 +648,7 @@ const makeClient = (
         if (sdk.pragmasExecuted || !this.runPragmas) return Effect.void
         return this.initialization(
           "pragma",
-          tursoRequest("execute", {
+          Effect.tryPromise({
             try: async () => {
               await sdk.session.execute("PRAGMA foreign_keys = ON", [])
               sdk.pragmasExecuted = true
@@ -770,7 +681,7 @@ const makeClient = (
             this.withStatementSdkEffect((session, sdk) => {
               const initialize = this.runPragmas && !sdk.pragmasExecuted
               const input = { sql, args: Array.from(params) }
-              const execute = tursoRequest("execute", {
+              const execute = Effect.tryPromise({
                 try: async () => {
                   // Session.execute uses a cursor decoder that drops stats.
                   // A pipeline batch without a mode uses the current
@@ -808,7 +719,7 @@ const makeClient = (
                 : execute
             }),
           )
-          yield* recordTursoStatement(result, query, "execute", span)
+          yield* recordTursoStatement(result, query, span)
           return result
         })
       }
@@ -826,7 +737,7 @@ const makeClient = (
             sql,
             args: Array.from(params),
           }))
-          const execute = tursoRequest("read_batch", {
+          const execute = Effect.tryPromise({
             try: async () => {
               const results: ServerlessResultSet[] = await session.batch(
                 initialize ? ["PRAGMA foreign_keys = ON", ...input] : input,
@@ -926,7 +837,7 @@ const makeClient = (
             this.withStatementSdkEffect((session, sdk) =>
               Effect.gen({ self: this }, function* () {
                 yield* this.ensurePragmas(sdk)
-                yield* tursoRequest("batch", {
+                yield* Effect.tryPromise({
                   try: () => executeBatch(session),
                   catch: (cause) => cause,
                 }).pipe(
@@ -944,17 +855,12 @@ const makeClient = (
 
         yield* this.withStatementSdkEffect((session, sdk) =>
           Effect.gen({ self: this }, function* () {
-            const context = yield* Effect.context<never>()
             sdk.pragmasExecuted = false
             const batchAttempt = yield* this.retryTursoLock(
               Effect.tryPromise({
                 try: async () => {
-                  await trackRequest(context, "execute", () =>
-                    session.execute("PRAGMA foreign_keys = OFF", []),
-                  )
-                  return trackRequest(context, "batch", () =>
-                    executeBatch(session),
-                  )
+                  await session.execute("PRAGMA foreign_keys = OFF", [])
+                  return executeBatch(session)
                 },
                 catch: (cause) => cause,
               }).pipe(
@@ -972,7 +878,7 @@ const makeClient = (
             )
 
             const restoreAttempt = yield* this.retryTursoLock(
-              tursoRequest("execute", {
+              Effect.tryPromise({
                 try: () =>
                   session
                     .execute("PRAGMA foreign_keys = ON", [])
@@ -1082,7 +988,7 @@ const makeClient = (
             )
           yield* this.initialization(
             "begin",
-            tursoRequest("begin", {
+            Effect.tryPromise({
               try: async () => {
                 // Keep foreign-key enforcement ahead of BEGIN; the lease
                 // tracks that the session has applied it.
@@ -1158,7 +1064,7 @@ const makeClient = (
 
         return Effect.uninterruptible(
           this.retryTursoLock(
-            tursoRequest("commit", {
+            Effect.tryPromise({
               try: () => lease.sdk.session.sequence("COMMIT"),
               catch: (cause) =>
                 makeSqlError("Failed to commit transaction", cause),
@@ -1194,7 +1100,7 @@ const makeClient = (
         }
 
         return this.retryTursoLock(
-          tursoRequest("rollback", {
+          Effect.tryPromise({
             try: () => lease.sdk.session.sequence("ROLLBACK"),
             catch: (cause) =>
               makeSqlError("Failed to rollback transaction", cause),

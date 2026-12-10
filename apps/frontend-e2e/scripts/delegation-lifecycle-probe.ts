@@ -2295,15 +2295,15 @@ try {
           }),
         ),
       )(JSON.parse(await ab(agent, ["snapshot", "-i"])))
-      const doRef = Object.entries(todoSnapshot[0]?.result.refs ?? {}).find(
+      const viewRef = Object.entries(todoSnapshot[0]?.result.refs ?? {}).find(
         ([, ref]) =>
           ref.role === "link" &&
-          (ref.name === "Do" || ref.name === "Do Review request"),
+          (ref.name === "View" || ref.name === "View Review request"),
       )?.[0]
-      assert(doRef, "No accessible Todo Do link")
+      assert(viewRef, "No accessible Todo View link")
       await ab(
         agent,
-        ["click", `@${doRef}`],
+        ["click", `@${viewRef}`],
         ["wait", "input[name=decision]"],
         [
           "fill",

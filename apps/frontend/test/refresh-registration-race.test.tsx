@@ -150,7 +150,7 @@ test("collections mounted during exchange and delayed renewal use committed cred
   })
   mock.module("../lib/collections/rxdb-provider", () => ({
     useRxDb: () => ({ state: { status: "ready", db } }),
-    cleanupRxDb: async () => {},
+    resetAndReloadRxDb: async () => {},
   }))
   const { createCollectionProvider } = await import(
     "../lib/collections/collection-provider-factory"

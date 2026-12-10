@@ -1,0 +1,65 @@
+---
+title: Custom Cedar schema types
+description: Define and register Cedar entity types and actions for your organisation.
+---
+
+Use a custom Cedar schema when your organisation code checks permissions
+for an entity type or action outside the built-in `PF` schema. A schema
+declares what an authorisation request can contain. Your code must make
+the check, and a Cedar policy must grant the permission.
+
+## Define the entity type and action
+
+Create `cedar/custom.cedarschema` relative to your organisation package
+root. Use your own namespace for custom declarations. For example:
+
+```text
+namespace Org {
+    entity Project;
+
+    action viewAllProjects appliesTo {
+        principal: [PF::ProviderUser, PF::Delegation],
+        resource: Project,
+        context: PF::RequestContext,
+    };
+}
+```
+
+This declares `Org::Project` and tells Cedar which principal types,
+resource type, and request context `Org::Action::"viewAllProjects"` accepts.
+The custom schema is loaded alongside the built-in schema, so it can
+reference types such as `PF::RequestContext`.
+
+## Register the schema file
+
+In the organisation module loaded by the build, attach
+`CustomEntitiesConfig` directly to your existing `org`:
+
+```typescript
+import { CustomEntitiesConfig } from "@pf/auth-config"
+
+new CustomEntitiesConfig(org, "custom-entities", {
+  schemaFiles: ["cedar/custom.cedarschema"],
+})
+```
+
+Paths in `schemaFiles` are relative to the organisation package root.
+The build copies the registered schema files into the deployment artifact.
+Rebuild and redeploy to apply changes in a deployed environment.
+
+## Use the types in a policy
+
+For example, if your organisation code checks `viewAllProjects` against
+an `Org::Project` resource, this policy grants the action to eligible
+principals in the `/Employee` role:
+
+```cedar
+permit (
+    principal in PF::Role::"/Employee",
+    action == Org::Action::"viewAllProjects",
+    resource is Org::Project
+);
+```
+
+Register the policy file separately using
+[`PoliciesConfig`](/docs/reference/authorisation/custom-cedar-permissions/#register-the-policy-file).

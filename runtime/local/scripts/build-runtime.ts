@@ -23,6 +23,7 @@ const external = [
   "@tursodatabase/serverless",
   "@tursodatabase/sync",
   "effect",
+  "open",
 ]
 
 rmSync(dist, { force: true, recursive: true })

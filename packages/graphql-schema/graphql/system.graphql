@@ -1091,6 +1091,23 @@ type CleanupResult {
   jobsDeleted: Int!
 }
 
+"""
+Rows removed by the Demo E2E start-of-run cleanup.
+"""
+type DemoE2eCleanupResult {
+  executions: CleanupResult!
+  usersDeleted: Int!
+  providerUsersDeleted: Int!
+  invitationsDeleted: Int!
+  invitationRolesDeleted: Int!
+  passkeysDeleted: Int!
+  fixturePasskeysDeleted: Int!
+  registrationSessionsDeleted: Int!
+  providerUserRolesDeleted: Int!
+  permittedRolesDeleted: Int!
+  userSettingsDeleted: Int!
+}
+
 type TodoChatCompletion {
   executionId: ID!
   stepPath: String!
@@ -1257,6 +1274,10 @@ type Mutation {
   IMPORTANT: Only use in test environments.
   """
   cleanupExecutions: CleanupResult! @auth(tag: "ci")
+  """
+  Clear residual execution and generated identity data before Demo E2E.
+  """
+  cleanupDemoE2e: DemoE2eCleanupResult! @auth(tag: "ci")
   """
   Update a provider user's details and role assignments
   """

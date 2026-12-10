@@ -4,6 +4,7 @@ import { NextResponse } from "next/server"
 import { subjects } from "@pf/auth-session"
 import { getAuthClient } from "@/lib/auth/client"
 import { getCookieNames, setTokenCookies } from "@/lib/auth/session"
+import { SessionAuthorityThrottled } from "@/lib/auth/session-authority-throttled"
 import { acceptVerifiedSession } from "@/lib/auth/ssr-session"
 import { getGraphqlEndpoint } from "@/lib/graphql/endpoint"
 import { requestRole } from "@/lib/graphql/provider-user-queries"
@@ -166,7 +167,12 @@ export async function POST(
         },
       },
     )
-  } catch {
+  } catch (error) {
+    if (error instanceof SessionAuthorityThrottled)
+      return NextResponse.json(
+        { success: false, error: error.message },
+        error.responseInit,
+      )
     return NextResponse.json({
       success: false,
       error: "Unable to switch role",

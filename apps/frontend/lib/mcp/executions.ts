@@ -1,6 +1,7 @@
 import { Data, Effect, Schema } from "effect"
 import { defineReadTool } from "./read-tool"
 import { graphql } from "@/lib/generated/gql"
+import { fetchProcessStateForExecution } from "@/lib/graphql/execution-queries"
 
 const executionsQuery = graphql(`
   query McpExecutions($page: Int!, $limit: Int!, $processPath: String, $status: String) {
@@ -112,4 +113,26 @@ const executionDetailTool = defineReadTool({
     }),
 })
 
-export const executionTools = [executionListTool, executionDetailTool]
+const processStateTool = defineReadTool({
+  name: "get_process_state",
+  description:
+    "Read the stored Process State JSON for one Execution by ID. Requires the showProcessState permission.",
+  args: Schema.Struct({ executionId: Schema.NonEmptyString }),
+  failure: "The runtime did not authorize or return Process State.",
+  read: ({ client }, { executionId }) =>
+    Effect.tryPromise(() =>
+      fetchProcessStateForExecution(client, executionId),
+    ).pipe(
+      Effect.map((processState) =>
+        processState == null
+          ? { executionId, status: "unavailable" }
+          : { executionId, processState },
+      ),
+    ),
+})
+
+export const executionTools = [
+  executionListTool,
+  executionDetailTool,
+  processStateTool,
+]

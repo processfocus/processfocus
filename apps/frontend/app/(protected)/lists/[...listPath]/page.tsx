@@ -4,6 +4,7 @@ import { Suspense } from "react"
 import { ListProcessDialog } from "../lib/list-process-dialog"
 import { ListControlsClient, ListTableClient } from "./list-page-client"
 import { getSessionWithToken } from "@/lib/auth/session"
+import { withSessionRetry } from "@/lib/auth/with-session-retry"
 import { BasePage, runEffect } from "@/lib/effect/runtime"
 import { GraphQLService } from "@/lib/effect/services/graphql"
 import {
@@ -109,7 +110,7 @@ function ListLoadError() {
   )
 }
 
-async function ListDataSection({
+const ListDataSection = withSessionRetry(async function ListDataSection({
   currentList,
   listPath,
   page,
@@ -119,7 +120,12 @@ async function ListDataSection({
 }: ListDataSectionProps) {
   "use memo"
   const session = await runEffect(
-    getSessionWithToken.pipe(Effect.catch(() => Effect.succeed(null))),
+    getSessionWithToken.pipe(
+      Effect.catchTags({
+        NoAccessTokenError: () => Effect.succeed(null),
+        JWTVerificationError: () => Effect.succeed(null),
+      }),
+    ),
   )
 
   if (!session) {
@@ -159,7 +165,7 @@ async function ListDataSection({
       </div>
     )
   }
-}
+})
 
 const ListPage = Effect.fn("ListPage")(function* (props: PageProps) {
   const [{ listPath: listPathArray }, searchParams] = yield* Effect.all([

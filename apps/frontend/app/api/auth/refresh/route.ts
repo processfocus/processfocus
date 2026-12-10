@@ -2,10 +2,16 @@ import { cookies } from "next/headers"
 import { NextResponse } from "next/server"
 import { subjects } from "@pf/auth-session"
 import { getRealtimeRecipientId } from "@pf/auth-session/realtime-recipient"
+import { OAuthUnavailableError } from "@pf/openauth/error"
 import { getAuthClient } from "@/lib/auth/client"
 import { decodeJwtPayload } from "@/lib/auth/jwt"
+import {
+  oauthRetryMessage,
+  oauthUnavailableResponse,
+} from "@/lib/auth/oauth-unavailable"
 import { matchesRealtimeSessionToken } from "@/lib/auth/realtime-session-token"
 import { getCookieNames, setTokenCookies } from "@/lib/auth/session"
+import { SessionAuthorityThrottled } from "@/lib/auth/session-authority-throttled"
 import { getSessionCacheScope } from "@/lib/auth/session-cache-scope"
 import { acceptVerifiedSession } from "@/lib/auth/ssr-session"
 
@@ -22,7 +28,10 @@ interface RefreshFailureResponse {
   redirect: string
 }
 
-type RefreshResponse = RefreshSuccessResponse | RefreshFailureResponse
+type RefreshResponse =
+  | RefreshSuccessResponse
+  | RefreshFailureResponse
+  | { success: false; error: string }
 
 /**
  * POST /api/auth/refresh
@@ -37,8 +46,24 @@ type RefreshResponse = RefreshSuccessResponse | RefreshFailureResponse
  * Returns:
  * - { success: true, expiresAt: number } on successful refresh
  * - { success: false, redirect: "/login" } when refresh fails (requires re-login)
+ * - 429 or 503 with Retry-After when session verification is unavailable
  */
 export async function POST(
+  request: Request,
+): Promise<NextResponse<RefreshResponse>> {
+  try {
+    return await refresh(request)
+  } catch (error) {
+    if (error instanceof SessionAuthorityThrottled)
+      return NextResponse.json(
+        { success: false, error: error.message },
+        error.responseInit,
+      )
+    throw error
+  }
+}
+
+async function refresh(
   request: Request,
 ): Promise<NextResponse<RefreshResponse>> {
   const respond = (body: RefreshResponse, status = 200) =>
@@ -64,6 +89,15 @@ export async function POST(
   // Call refresh() directly to always get new tokens
   // (verify() only refreshes when token is expired, but we want proactive refresh)
   const result = await authClient.refresh(refreshToken)
+  if (result.err instanceof OAuthUnavailableError)
+    return NextResponse.json(
+      { success: false, error: oauthRetryMessage },
+      oauthUnavailableResponse(
+        request,
+        result.err,
+        cookieStore.get(names.accessToken)?.value,
+      ),
+    )
 
   if (result.err || !result.tokens) {
     // Refresh failed - clear cookies and instruct client to redirect to login
@@ -77,6 +111,14 @@ export async function POST(
     result.tokens.access,
     undefined,
   )
+  if (verified.err instanceof OAuthUnavailableError) {
+    // Keep a received rotation even though verification cannot finish yet.
+    await setTokenCookies(cookieStore, result.tokens)
+    return NextResponse.json(
+      { success: false, error: oauthRetryMessage },
+      oauthUnavailableResponse(request, verified.err, result.tokens.access),
+    )
+  }
   if (verified.err) {
     cookieStore.delete(names.accessToken)
     cookieStore.delete(names.refreshToken)

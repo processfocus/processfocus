@@ -1,3 +1,4 @@
+@deploy-smoke
 Feature: JWT Authentication
   As a GraphQL API
   I need to enforce JWT authentication

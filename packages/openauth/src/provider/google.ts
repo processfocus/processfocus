@@ -54,6 +54,8 @@ export const googleConfigurationFromRoute = (route: string): string | undefined 
 export interface GoogleConfig extends Oauth2WrappedConfig {
   /** Require a signed hd claim from one of these Google Workspace domains. */
   allowedWorkspaceDomains?: readonly string[]
+  /** Attest membership for matching accounts without restricting sign-in. */
+  workspaceMembershipDomains?: readonly string[]
 }
 export interface GoogleOidcConfig extends OidcWrappedConfig {}
 
@@ -74,6 +76,9 @@ export function GoogleProvider(config: GoogleConfig, configurationId?: string) {
   // Existing single-domain hd configuration is enforced, not merely hinted.
   const domains = config.allowedWorkspaceDomains ??
     (config.query?.["hd"] && config.query["hd"] !== "*" ? [config.query["hd"]] : undefined)
+  const matchesDomain = (hd: unknown, allowed: readonly string[]): boolean =>
+    typeof hd === "string" &&
+    allowed.some((domain) => domain.toLowerCase() === hd.toLowerCase())
   return Oauth2Provider({
     ...config,
     type: "google",
@@ -90,11 +95,14 @@ export function GoogleProvider(config: GoogleConfig, configurationId?: string) {
       url.searchParams.delete("access_type")
     },
     validateIdTokenClaims: (payload) => domains === undefined ||
-      (typeof payload["hd"] === "string" && domains.some(
-        (domain) => domain.toLowerCase() === String(payload["hd"]).toLowerCase(),
-      )),
-    mapVerifiedHumanIdentity: (payload) =>
-      verifiedOidcIdentity("google", payload),
+      matchesDomain(payload["hd"], domains),
+    mapVerifiedHumanIdentity: (payload) => {
+      const identity = verifiedOidcIdentity("google", payload)
+      return identity && config.workspaceMembershipDomains &&
+        matchesDomain(payload["hd"], config.workspaceMembershipDomains)
+        ? { ...identity, googleWorkspaceMember: true }
+        : identity
+    },
   })
 }
 

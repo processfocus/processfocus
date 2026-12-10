@@ -2,15 +2,27 @@ import { useLiveQuery } from "@tanstack/react-db"
 import { JSDOM } from "jsdom"
 import { Suspense, act, use } from "react"
 import { createRoot } from "react-dom/client"
-import { type RxCollection, createRxDatabase, newRxError } from "rxdb"
+import {
+  type RxCollection,
+  type RxStorage,
+  createRxDatabase,
+  newRxError,
+} from "rxdb"
 import { replicateRxCollection } from "rxdb/plugins/replication"
 import { getRxStorageMemory } from "rxdb/plugins/storage-memory"
-import { clearReplicationRegistry } from "../lib/collections/replication-registry"
+import { getSessionCacheScope } from "../lib/auth/session-cache-scope"
+import {
+  beginReplicationCredentialRefresh,
+  clearReplicationRegistry,
+  refreshReplicationCredentials,
+} from "../lib/collections/replication-registry"
+import { getDashboardLocalStorage } from "../lib/collections/rxdb-storage"
 import { expect, mock, test } from "bun:test"
 
-type Doc = { id: string; updatedAt: number }
+type Doc = { id: string; updatedAt: number; steps?: { name: string }[] }
 type Page = { documents: Doc[]; checkpoint: { id: string; updatedAt: number } }
 const empty: Page = { documents: [], checkpoint: { id: "", updatedAt: 0 } }
+const storageQuota = 100_000
 const human = {
   userId: "owner",
   email: "owner@example.test",
@@ -19,7 +31,10 @@ const human = {
   roles: ["/Administrator"],
 }
 let session = human
+let pullBatchSize = 1
+let nextCheckpointError: DOMException | undefined
 const pulls: ReturnType<typeof Promise.withResolvers<Page>>[] = []
+const checkpoints: (Page["checkpoint"] | undefined)[] = []
 const replications: ReturnType<
   typeof replicateRxCollection<Doc, Page["checkpoint"]>
 >[] = []
@@ -43,27 +58,47 @@ mock.module("../lib/collections/replication-factory", () => ({
       waitForLeadership: false,
       retryTime: 20,
       pull: {
-        batchSize: 1,
-        handler: () => {
+        batchSize: pullBatchSize,
+        handler: (checkpoint) => {
+          checkpoints.push(checkpoint)
           const pull = Promise.withResolvers<Page>()
           pulls.push(pull)
           return pull.promise
         },
       },
     })
+    const checkpointError = nextCheckpointError
+    if (checkpointError) {
+      const awaitInitialReplication =
+        replication.awaitInitialReplication.bind(replication)
+      replication.awaitInitialReplication = async () => {
+        await awaitInitialReplication()
+        const state = replication.internalReplicationState
+        if (!state) throw new Error("Replication did not start")
+        // Model the checkpoint promise rejecting without an error$ event. RxDB
+        // does not await it before resolving the first replication.
+        const failed = state.checkpointQueue.then(() => {
+          throw checkpointError
+        })
+        void failed.catch(() => {})
+        state.checkpointQueue = failed
+      }
+    }
     replications.push(replication)
     return replication
   },
 }))
 
-const createDatabase = async () => {
-  const db = await createRxDatabase<{ documents: RxCollection<Doc> }>({
+const createDatabase = async (
+  storage: RxStorage<unknown, unknown> = getRxStorageMemory(),
+) => {
+  const db = await createRxDatabase<{ execution: RxCollection<Doc> }>({
     name: `initial-sync-${crypto.randomUUID()}`,
-    storage: getRxStorageMemory(),
+    storage,
     multiInstance: false,
   })
   await db.addCollections({
-    documents: {
+    execution: {
       schema: {
         version: 0,
         primaryKey: "id",
@@ -71,6 +106,14 @@ const createDatabase = async () => {
         properties: {
           id: { type: "string", maxLength: 100 },
           updatedAt: { type: "number" },
+          steps: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: { name: { type: "string" } },
+              required: ["name"],
+            },
+          },
         },
         required: ["id", "updatedAt"],
       },
@@ -89,12 +132,49 @@ test.each([
   "scope reset",
   "query catch-up",
   "destructive reset",
+  "failed recreation preflight",
+  "wide repull",
+  "tight repull",
+  "partial reset",
+  "exhausted pull",
+  "exhausted checkpoint",
+  "denied checkpoint",
 ])("initial sync: %s", async (scenario) => {
   session = human
+  pullBatchSize = 1
+  nextCheckpointError = undefined
   pulls.length = 0
+  checkpoints.length = 0
   replications.length = 0
   clearReplicationRegistry()
-  const dom = new JSDOM("", { url: "https://dashboard.example.test" })
+  const checkpointError =
+    scenario === "exhausted checkpoint"
+      ? new DOMException(
+          "The browser quota has been exceeded",
+          "QuotaExceededError",
+        )
+      : scenario === "denied checkpoint"
+        ? new DOMException("Storage denied", "SecurityError")
+        : undefined
+  const recreating =
+    checkpointError !== undefined ||
+    [
+      "destructive reset",
+      "failed recreation preflight",
+      "wide repull",
+      "tight repull",
+      "partial reset",
+      "exhausted pull",
+    ].includes(scenario)
+  const dom = new JSDOM("", {
+    url: "https://dashboard.example.test",
+    storageQuota:
+      scenario === "wide repull"
+        ? 145_000
+        : scenario === "tight repull"
+          ? 50_000
+          : storageQuota,
+  })
   const previous = {
     window: globalThis.window,
     document: globalThis.document,
@@ -105,28 +185,35 @@ test.each([
   Reflect.set(globalThis, "document", dom.window.document)
   Reflect.set(globalThis, "localStorage", dom.window.localStorage)
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
-  let db = await createDatabase()
+  let db = await createDatabase(
+    recreating ? getDashboardLocalStorage() : undefined,
+  )
   const databases = [db]
   const queryGate = Promise.withResolvers<void>()
   if (scenario === "query catch-up") {
-    const query = db.documents.storageInstance.query.bind(
-      db.documents.storageInstance,
+    const query = db.execution.storageInstance.query.bind(
+      db.execution.storageInstance,
     )
-    db.documents.storageInstance.query = async (prepared) => {
+    db.execution.storageInstance.query = async (prepared) => {
       if (prepared.query.selector._deleted === false) await queryGate.promise
       return query(prepared)
     }
   }
+  const resetAndReloadRxDb = mock(
+    async (_scope: { databaseName: string; userId: string }) => {
+      throw new Error("Browser storage unavailable")
+    },
+  )
   mock.module("../lib/collections/rxdb-provider", () => ({
     useRxDb: () => ({ state: { status: "ready", db } }),
-    cleanupRxDb: async () => {},
+    resetAndReloadRxDb,
   }))
   const { createCollectionProvider } = await import(
     "../lib/collections/collection-provider-factory"
   )
   const provider = createCollectionProvider({
     name: "InitialSync",
-    getRxCollection: () => db.documents,
+    getRxCollection: () => db.execution,
     pullQueryBuilder: () => ({ query: "", variables: {} }),
     deletedField: "_deleted",
     appSyncChannel: "",
@@ -176,7 +263,24 @@ test.each([
       pulls[index]?.resolve(page)
     })
   }
+  const timeline = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      name: `${index}: ${"Synthetic execution step. ".repeat(5)}`,
+    }))
   try {
+    if (scenario === "partial reset") {
+      // Cache rows with no replication metadata to free during recreation.
+      await db.execution.insert({
+        id: "first",
+        updatedAt: 1,
+        steps: timeline(5),
+      })
+      await db.execution.insert({
+        id: "last",
+        updatedAt: 2,
+        steps: timeline(120),
+      })
+    }
     await render()
     await until(() => current?.state.status === "ready" && pulls.length === 1)
     expect(current?.initialSync?.status ?? "complete").toBe("loading")
@@ -211,6 +315,8 @@ test.each([
       await replications[0]?.awaitInitialReplication()
       expect(current?.initialSync.status).toBe("loading")
       await act(async () => queryGate.resolve())
+    } else if (scenario === "partial reset") {
+      await resolvePull(0, empty)
     } else if (scenario === "empty") {
       // A stream failure does not prove a required pull failed.
       await act(async () => {
@@ -229,14 +335,15 @@ test.each([
         expect(current?.initialSync.status).toBe("loading")
         first = 1
       }
+      const steps = scenario === "destructive reset" ? timeline(120) : undefined
       await resolvePull(first, {
-        documents: [{ id: "first", updatedAt: 1 }],
+        documents: [{ id: "first", updatedAt: 1, steps }],
         checkpoint: { id: "first", updatedAt: 1 },
       })
       await until(() => container.textContent === "first")
       expect(current?.initialSync.status).not.toBe("complete")
       await resolvePull(first + 1, {
-        documents: [{ id: "last", updatedAt: 2 }],
+        documents: [{ id: "last", updatedAt: 2, steps }],
         checkpoint: { id: "last", updatedAt: 2 },
       })
       await until(() => container.textContent?.includes("last") === true)
@@ -244,15 +351,14 @@ test.each([
       await resolvePull(first + 2, empty)
     }
     await until(() => current?.initialSync.status === "complete")
-    const expected = ["pages", "recovery", "destructive reset"].includes(
-      scenario,
-    )
-      ? ["first", "last"]
-      : scenario === "scope reset"
-        ? ["current-role"]
-        : []
+    const expected =
+      recreating || ["pages", "recovery"].includes(scenario)
+        ? ["first", "last"]
+        : scenario === "scope reset"
+          ? ["current-role"]
+          : []
     expect(
-      (await db.documents.find().exec()).map((doc) => doc.id).sort(),
+      (await db.execution.find().exec()).map((doc) => doc.id).sort(),
     ).toEqual(expected)
     expect(renders.some((render) => render.status === "complete")).toBe(true)
     expect(
@@ -269,25 +375,169 @@ test.each([
     })
     await render()
     expect(current?.initialSync.status).toBe("complete")
-    if (scenario === "destructive reset") {
+    if (recreating) {
       const nextPull = pulls.length
-      await act(async () => {
-        await current?.recreateReplication({
-          userId: human.userId,
-          graphqlEndpoint: "https://example.test/graphql",
-          wsEndpoint: "",
-          appSyncEventsHttpEndpoint: "",
+      const firstResetRender = renders.length
+      const recreate = current?.recreateReplication
+      if (!recreate) throw new Error("Collection not ready")
+      const runtimeConfig = {
+        userId: human.userId,
+        graphqlEndpoint: "https://example.test/graphql",
+        wsEndpoint: "",
+        appSyncEventsHttpEndpoint: "",
+      }
+      if (scenario === "failed recreation preflight") {
+        const cacheScope = getSessionCacheScope(human)
+        await act(async () => {
+          const invalidate = beginReplicationCredentialRefresh(cacheScope)
+          const recreation = recreate(runtimeConfig)
+          invalidate()
+          await expect(recreation).rejects.toThrow("Session refresh failed")
         })
+        expect(container.textContent).toBe("first,last")
+        await act(async () => {
+          await refreshReplicationCredentials(2_000_000_060, cacheScope)
+        })
+      }
+      if (scenario === "partial reset") {
+        // Consume remaining space with unrelated storage. The first deletion
+        // fits, but the next needs two copies of the larger cached timeline.
+        const storage = dom.window.localStorage
+        let used = 0
+        for (let index = 0; index < storage.length; index++) {
+          const key = storage.key(index)
+          if (key !== null)
+            used += key.length + (storage.getItem(key)?.length ?? 0)
+        }
+        storage.setItem("unrelated", "x".repeat(storageQuota - 1_000 - used))
+        await act(async () => {
+          await expect(recreate(runtimeConfig)).rejects.toThrow(
+            "Browser storage unavailable",
+          )
+        })
+        expect(resetAndReloadRxDb).toHaveBeenCalledTimes(1)
+        expect(pulls).toHaveLength(nextPull)
+      } else {
+        if (scenario === "wide repull" || scenario === "tight repull")
+          pullBatchSize = 100
+        nextCheckpointError = checkpointError
+        await act(async () => {
+          await recreate(runtimeConfig)
+        })
+        expect(current?.initialSync.status).toBe("loading")
+        await until(() => container.textContent === "")
+        if (scenario === "wide repull" || scenario === "tight repull") {
+          const tight = scenario === "tight repull"
+          if (tight) {
+            const storage = dom.window.localStorage
+            let used = 0
+            for (let index = 0; index < storage.length; index++) {
+              const key = storage.key(index)
+              if (key !== null)
+                used += key.length + (storage.getItem(key)?.length ?? 0)
+            }
+            storage.setItem("unrelated", "x".repeat(50_000 - 32_500 - used))
+          }
+          const documents = Array.from(
+            { length: tight ? 2 : 4 },
+            (_, index) => ({
+              id: `current-${index}`,
+              updatedAt: index + 3,
+              steps: timeline(tight ? 50 : 120),
+            }),
+          )
+          await resolvePull(nextPull, {
+            documents,
+            checkpoint: {
+              id: tight ? "current-1" : "current-3",
+              updatedAt: tight ? 4 : 6,
+            },
+          })
+          await until(() => current?.initialSync.status === "complete")
+          expect(container.textContent).toBe(
+            documents.map(({ id }) => id).join(","),
+          )
+          expect(resetAndReloadRxDb).not.toHaveBeenCalled()
+          return
+        }
+        const pulledId = checkpointError ? "current-execution" : "first"
+        await resolvePull(nextPull, {
+          documents: [
+            {
+              id: pulledId,
+              updatedAt: 3,
+              steps: scenario === "exhausted pull" ? timeline(800) : [],
+            },
+          ],
+          checkpoint: { id: pulledId, updatedAt: 3 },
+        })
+        expect(checkpoints[nextPull]).toBeUndefined()
+        if (checkpointError) await resolvePull(nextPull + 1, empty)
+      }
+      if (
+        scenario === "destructive reset" ||
+        scenario === "failed recreation preflight"
+      ) {
+        await resolvePull(nextPull + 1, empty)
+        await until(() => current?.initialSync.status === "complete")
+        expect(container.textContent).toBe("first")
+        expect(
+          (await db.execution.find().exec()).map((doc) => [
+            doc.id,
+            doc.updatedAt,
+          ]),
+        ).toEqual([["first", 3]])
+        expect(resetAndReloadRxDb).not.toHaveBeenCalled()
+        return
+      }
+
+      await until(
+        () =>
+          !!container.querySelector('[role="alert"]') ||
+          current?.initialSync.status === "complete",
+      )
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+        scenario === "partial reset"
+          ? "Browser storage unavailable"
+          : scenario === "denied checkpoint"
+            ? "Storage denied"
+            : "Browser storage is full",
+      )
+      expect(container.querySelector("output")).toBeNull()
+      await until(() => replications.at(-1)?.isStopped() === true)
+      await act(async () => {
+        container.querySelector("button")?.click()
       })
-      expect(current?.initialSync.status).toBe("loading")
-      await until(() => container.textContent === "")
-      await resolvePull(nextPull, empty)
-      await until(() => current?.initialSync.status === "complete")
-      expect(await db.documents.find().exec()).toHaveLength(0)
+      expect(resetAndReloadRxDb).toHaveBeenCalledTimes(
+        scenario === "partial reset" ? 2 : 1,
+      )
+      expect(resetAndReloadRxDb).toHaveBeenLastCalledWith({
+        databaseName: db.name,
+        userId: getSessionCacheScope(human),
+      })
+      expect(container.querySelector("output")).toBeNull()
+      expect(container.querySelector("button")?.disabled).toBe(false)
+      expect(
+        renders
+          .slice(firstResetRender)
+          .every(
+            ({ ids, status }) =>
+              status !== "complete" &&
+              (ids.length === 0 ||
+                (checkpointError &&
+                  ids.length === 1 &&
+                  ids[0] === "current-execution")),
+          ),
+      ).toBe(true)
     }
   } finally {
+    dom.window.localStorage.removeItem("unrelated")
     queryGate.resolve()
     await act(async () => root.unmount())
+    if (checkpointError) {
+      const state = replications.at(-1)?.internalReplicationState
+      if (state) state.checkpointQueue = state.checkpointQueue.catch(() => {})
+    }
     await provider.cleanup()
     for (const pull of pulls) pull.resolve(empty)
     for (const database of databases) await database.remove()

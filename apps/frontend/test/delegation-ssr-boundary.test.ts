@@ -59,6 +59,26 @@ test("both SSR accepting paths reject verified delegates without live facts", as
   globalThis.fetch = originalFetch
 })
 
+test("both SSR session entry points distinguish throttling from denial", async () => {
+  delegated = false
+  globalThis.fetch = mock(
+    async () =>
+      new Response(null, { status: 429, headers: { "Retry-After": "120" } }),
+  )
+  try {
+    await expect(getSessionWithTokenAndExpiry()).rejects.toMatchObject({
+      _tag: "SessionAuthorityThrottled",
+      retryAfter: "120",
+    })
+    await expect(Effect.runPromise(getSessionWithToken)).rejects.toMatchObject({
+      _tag: "SessionAuthorityThrottled",
+      retryAfter: "120",
+    })
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
 test("human session remains independent of delegation availability", async () => {
   delegated = false
   globalThis.fetch = mock(async () =>

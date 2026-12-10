@@ -555,10 +555,8 @@ export function EffectSchemaForm({
           path.includes("[") ? values : defaultValues,
           path,
         )
-        if (
-          fieldAnnotation(property.type, FormTableInput) &&
-          property.type._tag === "Arrays"
-        ) {
+        const table = fieldAnnotation(property.type, FormTableInput)
+        if (table && property.type._tag === "Arrays") {
           const item = property.type.rest[0]
           if (item?._tag !== "Objects")
             throw new Error("Browser form tables must contain structs")
@@ -573,6 +571,12 @@ export function EffectSchemaForm({
             }
           })
           const rows: readonly unknown[] = Array.isArray(value) ? value : []
+          const groupStartColumn =
+            typeof table === "object" &&
+            "groupStartColumn" in table &&
+            typeof table.groupStartColumn === "string"
+              ? table.groupStartColumn
+              : undefined
           return (
             <div key={path} className="min-w-0 max-w-full overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -605,25 +609,36 @@ export function EffectSchemaForm({
                       </td>
                     </tr>
                   )}
-                  {rows.map((row, index) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: static read-only rows can repeat
-                    <tr key={index} className="border-b align-top">
-                      {columns.map((column) => {
-                        const cell =
-                          row !== null && typeof row === "object"
-                            ? Reflect.get(row, column.name)
-                            : undefined
-                        return (
+                  {rows.map((row, index) => {
+                    const cellValue = (name: string) =>
+                      row !== null && typeof row === "object"
+                        ? String(Reflect.get(row, name) ?? "")
+                        : ""
+                    const startsGroup =
+                      index > 0 &&
+                      groupStartColumn !== undefined &&
+                      cellValue(groupStartColumn) !== ""
+                    return (
+                      <tr
+                        // biome-ignore lint/suspicious/noArrayIndexKey: static read-only rows can repeat
+                        key={index}
+                        className={
+                          startsGroup
+                            ? "border-b align-top dark:border-t-2 dark:border-t-slate-500"
+                            : "border-b align-top"
+                        }
+                      >
+                        {columns.map((column) => (
                           <td
                             key={column.name}
                             className="whitespace-pre-wrap px-2 py-1"
                           >
-                            {String(cell ?? "")}
+                            {cellValue(column.name)}
                           </td>
-                        )
-                      })}
-                    </tr>
-                  ))}
+                        ))}
+                      </tr>
+                    )
+                  })}
                 </tbody>
               </table>
             </div>

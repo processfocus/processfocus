@@ -1,6 +1,6 @@
 # O'Saasy License Agreement
 
-Copyright © 2026, Xplain Technology Ltd.
+Copyright © 2026, Xplain Technology Limited, trading as Process Focus.
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
@@ -13,8 +13,8 @@ the following conditions:
 1. The above copyright notice and this permission notice shall be
    included in all copies or substantial portions of the Software.
 2. No licensee or downstream recipient may use the Software (including
-   any modified or derivative versions) to directly compete with the
-   original Licensor by offering it to third parties as a hosted,
+   any modified or derivative versions) to directly compete with Xplain Technology
+   Limited (trading as Process Focus) by offering it to third parties as a hosted,
    managed, or Software-as-a-Service (SaaS) product or cloud service
    where the primary value of the service is the functionality of the
    Software itself.

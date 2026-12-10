@@ -22,6 +22,12 @@
     "processPath": {
       "type": "string"
     },
+    "executionSubtitle": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "canAbandonExecution": {
       "type": [
         "boolean",
@@ -83,6 +89,12 @@
         "type": "object",
         "properties": {
           "deadlineActivity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subtitle": {
             "type": [
               "string",
               "null"

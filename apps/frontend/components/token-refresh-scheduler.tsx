@@ -1,11 +1,14 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useCallback, useEffect, useRef } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import type { Session } from "@pf/auth-session"
 import { getRealtimeRecipientId } from "@pf/auth-session/realtime-recipient"
 import { disconnectAllAdapters } from "@/lib/appsync-events/reconnect-registry"
-import { REFRESH_BUFFER_SECONDS } from "@/lib/auth/config"
+import {
+  REFRESH_BUFFER_SECONDS,
+  isSessionRefreshUnavailable,
+} from "@/lib/auth/config"
 import { getValidRedirect } from "@/lib/auth/redirect"
 import { getSessionCacheScope } from "@/lib/auth/session-cache-scope"
 import { beginReplicationCredentialRefresh } from "@/lib/collections/replication-registry"
@@ -49,6 +52,8 @@ export function TokenRefreshScheduler({
   const expiresAtRef = useRef(initialExpiresAt)
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const retryCountRef = useRef(0)
+  const throttledExpiryRef = useRef<number | null>(null)
+  const [throttledExpiry, setThrottledExpiry] = useState<number | null>(null)
   const cancelRefreshRef = useRef<(() => void) | null>(null)
   const isMountedRef = useRef(true)
   const hasRedirectedRef = useRef(false)
@@ -98,6 +103,7 @@ export function TokenRefreshScheduler({
   }, [googleDeadline, redirectToLogin])
 
   const refreshToken = useCallback(async (): Promise<boolean | null> => {
+    if (throttledExpiryRef.current === expiresAtRef.current) return null
     // The issuer rounds access-token expiry down to seconds. Let the separate
     // SSO deadline timer navigate when a refresh cannot extend the token.
     if (googleDeadline !== undefined && googleDeadline - Date.now() <= 2_000)
@@ -123,6 +129,13 @@ export function TokenRefreshScheduler({
         credentials: "include",
       })
       if (cancelled) return null
+      if (isSessionRefreshUnavailable(response)) {
+        // This POST may have rotated credentials at the issuer. Leave recovery
+        // to the next navigation instead of replaying this refresh sequence.
+        throttledExpiryRef.current = expiresAtRef.current
+        setThrottledExpiry(expiresAtRef.current)
+        return null
+      }
 
       if (!response.ok) {
         // Server error - might be temporary, allow retry
@@ -327,5 +340,21 @@ export function TokenRefreshScheduler({
     }
   }, [scheduleRefresh, handleVisibilityChange, clearScheduledRefresh])
 
-  return null
+  return (
+    <div aria-live="polite">
+      {throttledExpiry === initialExpiresAt && (
+        <p>
+          Session verification is temporarily busy.{" "}
+          <button
+            type="button"
+            className="min-h-6 underline"
+            onClick={() => window.location.reload()}
+          >
+            Refresh this page
+          </button>{" "}
+          to try again.
+        </p>
+      )}
+    </div>
+  )
 }

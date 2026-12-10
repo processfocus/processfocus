@@ -93,7 +93,7 @@ export const SqliteSettingsQueriesLive = Layer.effect(
           .where(
             and(
               eq(schema.invitationRole.invitationId, invitationId),
-              eq(schema.invitationRole._deleted, false),
+              eq(schema.invitationRole._deleted, sql`0`),
               eq(schema.role._deleted, false),
             ),
           )
@@ -322,7 +322,7 @@ export const SqliteSettingsQueriesLive = Layer.effect(
               schema.providerUser,
               and(
                 eq(schema.providerUser.userId, schema.user.id),
-                eq(schema.providerUser._deleted, false),
+                eq(schema.providerUser._deleted, sql`0`),
               ),
             )
             .where(eq(schema.user._deleted, false))
@@ -515,7 +515,7 @@ export const SqliteSettingsQueriesLive = Layer.effect(
               schema.providerUser,
               and(
                 eq(schema.providerUser.userId, schema.user.id),
-                eq(schema.providerUser._deleted, false),
+                eq(schema.providerUser._deleted, sql`0`),
               ),
             )
             .leftJoin(
@@ -613,7 +613,7 @@ export const SqliteSettingsQueriesLive = Layer.effect(
             .where(
               and(
                 eq(schema.providerUser.id, providerUserId),
-                eq(schema.providerUser._deleted, false),
+                eq(schema.providerUser._deleted, sql`0`),
               ),
             )
             .limit(1)
@@ -675,7 +675,7 @@ export const SqliteSettingsQueriesLive = Layer.effect(
             .where(
               and(
                 eq(schema.providerUser.id, providerUserId),
-                eq(schema.providerUser._deleted, false),
+                eq(schema.providerUser._deleted, sql`0`),
               ),
             )
         }),
@@ -1113,7 +1113,7 @@ export const SqliteSettingsQueriesLive = Layer.effect(
             .where(
               and(
                 eq(schema.invitationRole.invitationId, invitationId),
-                eq(schema.invitationRole._deleted, false),
+                eq(schema.invitationRole._deleted, sql`0`),
               ),
             )
 
@@ -1414,7 +1414,7 @@ export const SqliteSettingsQueriesLive = Layer.effect(
             .where(
               and(
                 sql`lower(${schema.providerUser.email}) = ${normalizedEmail}`,
-                eq(schema.providerUser._deleted, false),
+                eq(schema.providerUser._deleted, sql`0`),
               ),
             )
             .limit(1)

@@ -6,8 +6,67 @@ import {
   requiresGoogleWorkspace,
   subjects,
 } from "@pf/auth-session"
+import { retryAfterDelay } from "@pf/openauth/client"
 import { decodeJwtPayload } from "./jwt"
+import {
+  SessionAuthorityThrottled,
+  sessionAuthorityRetryMessage,
+} from "./session-authority-throttled"
 import { getGraphqlEndpoint } from "@/lib/graphql/endpoint"
+
+const AUTHORITY_ATTEMPTS = 3
+const AUTHORITY_BUDGET_MS = 10_000
+const AUTHORITY_BACKOFF_MS = 125
+
+async function fetchSessionAuthority(
+  endpoint: string,
+  accessToken: string,
+  query:
+    | "query SessionAuthority { __typename }"
+    | "query DelegatedSessionAuthority { delegatedSession }",
+): Promise<Response> {
+  const deadline = performance.now() + AUTHORITY_BUDGET_MS
+  const signal = AbortSignal.timeout(AUTHORITY_BUDGET_MS)
+  const options = {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ query }),
+    cache: "no-store",
+    redirect: "error",
+    signal,
+  } satisfies RequestInit
+
+  let response = await fetch(endpoint, options)
+  for (let attempt = 1; response.status === 429; attempt += 1) {
+    const retryAfter = response.headers.get("Retry-After")?.trim() ?? null
+    const delay = retryAfterDelay(retryAfter)
+    const backoff = AUTHORITY_BACKOFF_MS * 2 ** (attempt - 1)
+    const throttled = new SessionAuthorityThrottled({
+      message: sessionAuthorityRetryMessage,
+      retryAfter:
+        retryAfter !== null && delay !== undefined
+          ? retryAfter
+          : String(Math.ceil(backoff / 1000)),
+    })
+    void response.body?.cancel().catch(() => undefined)
+    const wait = delay ?? backoff
+    if (attempt >= AUTHORITY_ATTEMPTS || wait >= deadline - performance.now())
+      throw throttled
+    if (wait > 0)
+      await new Promise<void>((resolve) => setTimeout(resolve, wait))
+    if (signal.aborted || performance.now() >= deadline) throw throttled
+    try {
+      response = await fetch(endpoint, options)
+    } catch {
+      // No new authority response arrived; the last result is still retryable.
+      throw throttled
+    }
+  }
+  return response
+}
 
 /** Call only after signature, issuer, audience and expiry verification. No caching. */
 export async function acceptVerifiedSession(
@@ -71,19 +130,11 @@ export async function acceptVerifiedSession(
       !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
     )
       return null
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        query: "query DelegatedSessionAuthority { delegatedSession }",
-      }),
-      cache: "no-store",
-      redirect: "error",
-      signal: AbortSignal.timeout(10_000),
-    })
+    const response = await fetchSessionAuthority(
+      endpoint,
+      accessToken,
+      "query DelegatedSessionAuthority { delegatedSession }",
+    )
     if (!response.ok) return null
     const body: unknown = await response.json()
     if (
@@ -116,7 +167,8 @@ export async function acceptVerifiedSession(
     )
       return null
     return current
-  } catch {
+  } catch (error) {
+    if (error instanceof SessionAuthorityThrottled) throw error
     // Never propagate credential-bearing transport/schema error objects.
     return null
   }
@@ -128,17 +180,11 @@ async function acceptCurrentProviderUser(
   accessToken: string,
 ): Promise<Session | null> {
   try {
-    const response = await fetch(getGraphqlEndpoint(), {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ query: "query SessionAuthority { __typename }" }),
-      cache: "no-store",
-      redirect: "error",
-      signal: AbortSignal.timeout(10_000),
-    })
+    const response = await fetchSessionAuthority(
+      getGraphqlEndpoint(),
+      accessToken,
+      "query SessionAuthority { __typename }",
+    )
     if (!response.ok) return null
     const body: unknown = await response.json()
     if (
@@ -150,7 +196,8 @@ async function acceptCurrentProviderUser(
     )
       return null
     return session
-  } catch {
+  } catch (error) {
+    if (error instanceof SessionAuthorityThrottled) throw error
     return null
   }
 }

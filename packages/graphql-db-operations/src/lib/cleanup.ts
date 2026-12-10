@@ -17,6 +17,19 @@ export interface CleanupResult {
   readonly jobsDeleted: number
 }
 
+export interface DemoE2eIdentityCleanupResult {
+  readonly usersDeleted: number
+  readonly providerUsersDeleted: number
+  readonly invitationsDeleted: number
+  readonly invitationRolesDeleted: number
+  readonly passkeysDeleted: number
+  readonly fixturePasskeysDeleted: number
+  readonly registrationSessionsDeleted: number
+  readonly providerUserRolesDeleted: number
+  readonly permittedRolesDeleted: number
+  readonly userSettingsDeleted: number
+}
+
 /**
  * Service providing cleanup operations for test isolation.
  *
@@ -37,5 +50,10 @@ export class CleanupOperations extends Context.Service<
      * Returns counts of deleted records for each table.
      */
     readonly cleanupExecutions: () => Effect.Effect<CleanupResult, SqlError>
+    /** Supported by the SQLite runtime used for deployed Demo and local E2E. */
+    readonly cleanupDemoE2eIdentities?: () => Effect.Effect<
+      DemoE2eIdentityCleanupResult,
+      SqlError
+    >
   }
 >()("@pf/graphql-db-operations/CleanupOperations") {}

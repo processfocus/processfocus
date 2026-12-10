@@ -7,6 +7,7 @@ import {
   decideRxDbLifecycleEvent,
   getRxDbLastSuccessfulUseKey,
   getRxDbResetGenerationKey,
+  getRxDbResetLockName,
   getRxDbResetPendingKey,
   initializeRxDbLifecycle,
   invalidateRxDbScope,
@@ -404,6 +405,62 @@ test("Role invalidation persists a reset for suspended peers even with a fresh c
     }),
   ).toEqual({ kind: "reload-peer-reset" })
 })
+
+test.each(["before", "after"])(
+  "a peer starting %s a failed reset-marker write discards the cache",
+  async (startTime) => {
+    const storage = new MemoryStorage()
+    const events: string[] = []
+    const withResetLock = createSerialLock()
+    const initialize = () =>
+      initializeRxDbLifecycle({
+        scope,
+        storage,
+        currentTimeMs: () => NOW_MS,
+        withResetLock,
+        announceReset: () => undefined,
+        removeDatabase: async () => {
+          events.push("remove")
+        },
+        createReadyDatabase: async () => "database",
+        publishReadyDatabase: () => events.push("ready"),
+      })
+    await initialize()
+    events.length = 0
+
+    const invalidate = Promise.withResolvers<void>()
+    const interruptedReset = withResetLock(
+      getRxDbResetLockName(scope.databaseName),
+      async () => {
+        await invalidate.promise
+        const setItem = storage.setItem.bind(storage)
+        storage.setItem = (key, value) => {
+          if (key === getRxDbResetPendingKey(scope.databaseName)) {
+            throw new DOMException(
+              "No space for the reset marker",
+              "QuotaExceededError",
+            )
+          }
+          setItem(key, value)
+        }
+        expect(() =>
+          invalidateRxDbScope({
+            scope,
+            storage,
+            announceReset: () => events.push("announce"),
+          }),
+        ).toThrow("No space for the reset marker")
+        // The initiating tab exits after the announcement without removing the cache.
+        storage.setItem = setItem
+      },
+    )
+    const waitingPeer = startTime === "before" ? initialize() : undefined
+    invalidate.resolve()
+    await interruptedReset
+    await (waitingPeer ?? initialize())
+    expect(events).toEqual(["announce", "remove", "ready"])
+  },
+)
 
 test.each(["read", "generation-write", "pending-write"])(
   "Role invalidation sends a peer-accepted reset when storage fails at %s",

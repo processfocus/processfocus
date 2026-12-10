@@ -26,10 +26,18 @@ import { expect, spyOn, test } from "bun:test"
 test("Lambda GraphQL logs request and field failures at the right level with verified identity", async () => {
   const { publicKey, privateKey } = await generateKeyPair("ES256")
   const jwk = await exportJWK(publicKey)
+  let throttled = true
+  let throttleOnce = false
   const jwks = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch: () => Response.json({ keys: [{ ...jwk, alg: "ES256" }] }),
+    fetch: () => {
+      if (throttled || throttleOnce) {
+        throttleOnce = false
+        return Response.json({ message: "Rate Exceeded." }, { status: 429 })
+      }
+      return Response.json({ keys: [{ ...jwk, alg: "ES256" }] })
+    },
   })
   const previousFunctionName = process.env["AWS_LAMBDA_FUNCTION_NAME"]
   const stubServices = Context.makeUnsafe<unknown>(new Map())
@@ -164,6 +172,44 @@ test("Lambda GraphQL logs request and field failures at the right level with ver
         Effect.provideService(ResolverRuntime, runtime),
       ),
     )
+    const activityRequest = () =>
+      yoga.fetch("http://localhost/graphql", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json",
+          authorization: `Bearer ${token}`,
+          origin: "https://dashboard.example.com",
+        },
+        body: JSON.stringify({ query: "query DashboardActivity { denied }" }),
+      })
+    const unavailable = await activityRequest()
+    expect(unavailable.status).toBe(503)
+    expect(unavailable.headers.get("retry-after")).toBe("1")
+    expect(await unavailable.json()).toMatchObject({
+      errors: [{ extensions: { code: "AUTHENTICATION_UNAVAILABLE" } }],
+    })
+    expect(
+      writes
+        .filter((line) => line.startsWith("{"))
+        .map((line) => JSON.parse(line)),
+    ).toContainEqual(
+      expect.objectContaining({
+        level: "ERROR",
+        operation: "DashboardActivity",
+        origin: "https://dashboard.example.com",
+      }),
+    )
+    expect(writes.join("")).not.toContain(token)
+
+    throttled = false
+    throttleOnce = true
+    const recovered = await activityRequest()
+    expect(await recovered.json()).toMatchObject({
+      errors: [{ extensions: { code: "NotAuthorized" } }],
+    })
+
+    throttled = true
     for (const { query, authenticated, error, alarm } of [
       { error: { extensions: { code: "BAD_REQUEST" } } },
       {

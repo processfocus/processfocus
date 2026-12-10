@@ -1,4 +1,5 @@
 import type { getAuthClient } from "../lib/auth/client"
+import { SessionAuthorityThrottled } from "../lib/auth/session-authority-throttled"
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test"
 
 mock.module("server-only", () => ({}))
@@ -233,23 +234,48 @@ describe("GET /cli-auth", () => {
     expect(setCookie).not.toHaveBeenCalled()
   })
 
-  test("consumes browser confirmation so a repeated POST cannot export again", async () => {
-    refreshToken = "refresh-token"
-    delegated = true
-    refreshResult = {
-      err: false,
-      tokens: { access: "exported", expiresIn: 60 },
-    }
-    const form = await confirmationForm()
-    const { POST } = await import("../app/cli-auth/route")
-    expect((await POST(postRequest(form))).status).toBe(303)
-    const replay = await POST(postRequest(form))
-    expect(replay.status).toBe(303)
-    expect(
-      new URL(replay.headers.get("location") ?? "").searchParams.get("error"),
-    ).toBe("failed")
-    expect(refresh).toHaveBeenCalledTimes(1)
-  })
+  test.each([false, true])(
+    "allows exactly one export with the same browser confirmation after throttling=%s",
+    async (throttled) => {
+      refreshToken = "refresh-token"
+      delegated = true
+      refreshResult = {
+        err: false,
+        tokens: { access: "exported", expiresIn: 60 },
+      }
+      const form = await confirmationForm()
+      const { POST } = await import("../app/cli-auth/route")
+      if (throttled) {
+        setCookie.mockClear()
+        acceptSession.mockRejectedValueOnce(
+          new SessionAuthorityThrottled({
+            message: "Session verification is temporarily busy.",
+            retryAfter: "15",
+          }),
+        )
+        const response = await POST(postRequest(form))
+        expect(response.status).toBe(429)
+        expect(response.headers.get("retry-after")).toBe("15")
+        expect(response.headers.get("cache-control")).toBe("no-store")
+        expect(response.headers.get("location")).toBeNull()
+        expect(refresh).not.toHaveBeenCalled()
+        expect(setCookie).not.toHaveBeenCalled()
+      }
+      const exported = await POST(postRequest(form))
+      expect(exported.status).toBe(303)
+      expect(
+        new URL(exported.headers.get("location") ?? "").searchParams.get(
+          "access_token",
+        ),
+      ).toBe("exported")
+      const replay = await POST(postRequest(form))
+      expect(replay.status).toBe(303)
+      expect(
+        new URL(replay.headers.get("location") ?? "").searchParams.get("error"),
+      ).toBe("failed")
+      expect(refresh).toHaveBeenCalledTimes(1)
+    },
+  )
 
   test.each(["access_token", "refresh_token", "both"])(
     "finishes expired handoff when %s disappears between confirmation GET and POST",
@@ -345,6 +371,11 @@ describe("GET /cli-auth", () => {
     const response = await POST(postRequest(form))
     expect(
       new URL(response.headers.get("location") ?? "").searchParams.get("error"),
+    ).toBe("failed")
+    live = true
+    const replay = await POST(postRequest(form))
+    expect(
+      new URL(replay.headers.get("location") ?? "").searchParams.get("error"),
     ).toBe("failed")
     expect(acceptSession).toHaveBeenCalledTimes(2)
     expect(refresh).not.toHaveBeenCalled()

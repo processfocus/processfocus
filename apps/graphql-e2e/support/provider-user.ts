@@ -50,7 +50,7 @@ const createUser = async (persona: string): Promise<PasskeyUser> => {
     createPasskeyUser(activeBrowser, {
       baseURL,
       graphqlEndpoint: endpoint,
-      verifyAt: process.env["BASE_URL"] ? "dashboard" : "graphql",
+      verifyAt: "graphql",
       workerIndex: Number(process.env["CUCUMBER_WORKER_ID"] ?? 0),
       invite: async (email) => {
         const machine = await runAuthenticate()
@@ -172,9 +172,9 @@ export const planProviderUsers = (
   }
 }
 
-// Limit the lookahead to four buffered identities. All scenario steps stay serial.
+// Limit the lookahead to two buffered identities. All scenario steps stay serial.
 const prepareUpcoming = () => {
-  for (const slot of pending.slice(0, 4)) {
+  for (const slot of pending.slice(0, 2)) {
     if (slot.ready) continue
     slot.ready = createUser(slot.persona)
     // The owning Given observes the same failure when it reaches this slot.

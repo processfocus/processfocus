@@ -1,23 +1,25 @@
 import type { NextRequest } from "next/server"
 import { NextResponse } from "next/server"
 import { subjects } from "@pf/auth-session"
-import {
-  InvalidAccessTokenError,
-  InvalidRefreshTokenError,
-  InvalidSubjectError,
-} from "@pf/openauth/error"
+import type { Tokens } from "@pf/openauth/client"
+import { OAuthUnavailableError } from "@pf/openauth/error"
 import { getAuthClient } from "@/lib/auth/client"
 import { DEFAULT_REFRESH_TOKEN_MAX_AGE, isPublicPath } from "@/lib/auth/config"
 import {
   dashboardGoogleRevalidationIdentity,
   isDocumentNavigation,
 } from "@/lib/auth/google-revalidation"
+import {
+  oauthRetryMessage,
+  oauthUnavailableResponse,
+} from "@/lib/auth/oauth-unavailable"
 import { getValidRedirect } from "@/lib/auth/redirect"
 import {
   getAccessTokenCookieOptions,
   getCookieNamesFromHost,
   getRefreshTokenCookieOptions,
 } from "@/lib/auth/session"
+import { SessionAuthorityThrottled } from "@/lib/auth/session-authority-throttled"
 import { acceptVerifiedSession } from "@/lib/auth/ssr-session"
 
 function dashboardReturnTo(request: NextRequest): string {
@@ -49,7 +51,7 @@ function createLoginRedirect(request: NextRequest): NextResponse {
   return NextResponse.redirect(loginUrl)
 }
 
-export const proxy = async (request: NextRequest) => {
+export async function proxy(request: NextRequest): Promise<NextResponse> {
   const { pathname } = request.nextUrl
 
   // Propagate pathname to the root layout via request header so it can
@@ -91,93 +93,12 @@ export const proxy = async (request: NextRequest) => {
     googleRevalidation,
   } = getCookieNamesFromHost(host)
 
-  // Allow public paths
-  if (isPublicPath(pathname)) {
-    // Redirect already-authenticated users away from /login
-    if (pathname === "/login") {
-      const accessToken = request.cookies.get(AT)?.value
-      const refreshToken = request.cookies.get(RT)?.value
-
-      if (accessToken || refreshToken) {
-        try {
-          const authClient = getAuthClient()
-
-          if (accessToken) {
-            const verified = await authClient.verify(
-              subjects,
-              accessToken,
-              undefined,
-            )
-            if (
-              !verified.err &&
-              (await acceptVerifiedSession(
-                verified.subject.properties,
-                accessToken,
-              ))
-            ) {
-              const redirectTo = getValidRedirect(
-                request.nextUrl.searchParams.get("redirect"),
-              )
-              return NextResponse.redirect(new URL(redirectTo, request.url))
-            }
-          } else if (refreshToken) {
-            // AT cookie expired but RT still valid — refresh and redirect
-            const authClient = getAuthClient()
-            const refreshed = await authClient.refresh(refreshToken)
-            if (!refreshed.err && refreshed.tokens) {
-              const checked = await authClient.verify(
-                subjects,
-                refreshed.tokens.access,
-                undefined,
-              )
-              if (
-                checked.err ||
-                !(await acceptVerifiedSession(
-                  checked.subject.properties,
-                  refreshed.tokens.access,
-                ))
-              ) {
-                const response = NextResponse.next({
-                  request: { headers: requestHeaders },
-                })
-                response.cookies.delete(AT)
-                response.cookies.delete(RT)
-                return response
-              }
-              const redirectTo = getValidRedirect(
-                request.nextUrl.searchParams.get("redirect"),
-              )
-              const response = NextResponse.redirect(
-                new URL(redirectTo, request.url),
-              )
-              response.cookies.set(
-                AT,
-                refreshed.tokens.access,
-                getAccessTokenCookieOptions(refreshed.tokens.expiresIn),
-              )
-              response.cookies.set(
-                RT,
-                refreshed.tokens.refresh,
-                getRefreshTokenCookieOptions(
-                  refreshed.tokens.refreshExpiresIn ??
-                    DEFAULT_REFRESH_TOKEN_MAX_AGE,
-                ),
-              )
-              return response
-            }
-          }
-        } catch (error) {
-          console.error(
-            "[proxy] Auth client initialization failed for /login; allowing public page render",
-            error,
-          )
-        }
-      }
-    }
-    return NextResponse.next({ request: { headers: requestHeaders } })
-  }
+  const next = () => NextResponse.next({ request: { headers: requestHeaders } })
+  const onLoginPage = pathname === "/login"
+  if (!onLoginPage && isPublicPath(pathname)) return next()
 
   if (
+    !onLoginPage &&
     isDocumentNavigation(request) &&
     !pathname.startsWith("/api/") &&
     dashboardGoogleRevalidationIdentity(
@@ -194,132 +115,97 @@ export const proxy = async (request: NextRequest) => {
   const accessToken = request.cookies.get(AT)?.value
   const refreshToken = request.cookies.get(RT)?.value
 
-  // Case 1: No access token but have refresh token
-  // This happens when the access token cookie expired (Max-Age reached) but the
-  // refresh token is still valid. The browser automatically removes expired cookies,
-  // so we won't receive the access token even though the refresh token is still present.
-  // We attempt to get new tokens using the refresh token.
-  if (!accessToken) {
-    if (!refreshToken) {
-      console.log("[proxy] No tokens, redirecting to /login", { pathname })
-      return createLoginRedirect(request)
-    }
-    console.log("[proxy] Access token expired, attempting refresh", {
-      pathname,
-    })
-    const authClient = getAuthClient()
-    const refreshed = await authClient.refresh(refreshToken)
+  if (!accessToken && !refreshToken)
+    return onLoginPage ? next() : createLoginRedirect(request)
 
-    if (refreshed.err || !refreshed.tokens) {
-      console.log("[proxy] Refresh failed, redirecting to /login", {
-        pathname,
-        error: refreshed.err,
-      })
-      const response = createLoginRedirect(request)
-      response.cookies.delete(AT)
-      response.cookies.delete(RT)
-      return response
-    }
-
-    const checked = await authClient.verify(
-      subjects,
-      refreshed.tokens.access,
-      undefined,
-    )
-    if (
-      checked.err ||
-      !(await acceptVerifiedSession(
-        checked.subject.properties,
-        refreshed.tokens.access,
-      ))
-    ) {
-      const response = createLoginRedirect(request)
-      response.cookies.delete(AT)
-      response.cookies.delete(RT)
-      return response
-    }
-
-    // Refresh succeeded - set new cookies and continue
-    console.log("[proxy] Refresh succeeded, setting new cookies", { pathname })
-    const response = NextResponse.next({ request: { headers: requestHeaders } })
-    response.cookies.set(
-      AT,
-      refreshed.tokens.access,
-      getAccessTokenCookieOptions(refreshed.tokens.expiresIn),
-    )
-    response.cookies.set(
-      RT,
-      refreshed.tokens.refresh,
-      getRefreshTokenCookieOptions(
-        refreshed.tokens.refreshExpiresIn ?? DEFAULT_REFRESH_TOKEN_MAX_AGE,
-      ),
-    )
-    return response
-  }
-
-  // Case 2: Have access token - verify it (will auto-refresh if JWT expired)
-  const authClient = getAuthClient()
-  const verified = await authClient.verify(
-    subjects,
-    accessToken,
-    refreshToken ? { refresh: refreshToken } : undefined,
-  )
-
-  if (
-    verified.err ||
-    !(await acceptVerifiedSession(
-      verified.subject.properties,
-      verified.tokens?.access ?? accessToken ?? "",
-    ))
-  ) {
-    // Expected credential or session-admission rejection needs no error log.
-    if (
-      verified.err &&
-      !(verified.err instanceof InvalidAccessTokenError) &&
-      !(verified.err instanceof InvalidRefreshTokenError) &&
-      !(verified.err instanceof InvalidSubjectError)
-    ) {
-      console.error(
-        "[proxy] Token verification FAILED, redirecting to /login",
-        {
-          error: verified.err,
-          errorName: verified.err?.constructor?.name,
-          errorMessage:
-            verified.err instanceof Error
-              ? verified.err.message
-              : String(verified.err),
-          pathname,
-          hadRefreshToken: !!refreshToken,
-        },
-      )
-    }
-    const response = createLoginRedirect(request)
+  const rejected = (clearCookiesOnLogin = false) => {
+    const response = onLoginPage ? next() : createLoginRedirect(request)
+    if (onLoginPage && !clearCookiesOnLogin) return response
     response.cookies.delete(AT)
     response.cookies.delete(RT)
     return response
   }
 
-  // If tokens were refreshed, update cookies
-  if (verified.tokens) {
-    const response = NextResponse.next({ request: { headers: requestHeaders } })
-    response.cookies.set(
-      AT,
-      verified.tokens.access,
-      getAccessTokenCookieOptions(verified.tokens.expiresIn),
+  let authClient: ReturnType<typeof getAuthClient>
+  try {
+    authClient = getAuthClient()
+  } catch (error) {
+    if (!onLoginPage) throw error
+    console.error(
+      "[proxy] Auth client initialization failed for /login; allowing public page render",
+      { errorName: error instanceof Error ? error.name : undefined },
     )
-    if (verified.tokens.refresh) {
-      response.cookies.set(
-        RT,
-        verified.tokens.refresh,
-        getRefreshTokenCookieOptions(
-          verified.tokens.refreshExpiresIn ?? DEFAULT_REFRESH_TOKEN_MAX_AGE,
-        ),
-      )
-    }
-    return response
+    return next()
   }
 
-  return NextResponse.next({ request: { headers: requestHeaders } })
+  let tokens: Tokens | undefined
+  let access = accessToken
+  try {
+    if (!access && refreshToken) {
+      const refreshed = await authClient.refresh(refreshToken)
+      if (refreshed.err instanceof OAuthUnavailableError) throw refreshed.err
+      if (refreshed.err || !refreshed.tokens) return rejected()
+      tokens = refreshed.tokens
+      access = tokens.access
+    }
+    if (!access) return rejected()
+    const verified = await authClient.verify(
+      subjects,
+      access,
+      accessToken && refreshToken && !onLoginPage
+        ? { refresh: refreshToken }
+        : undefined,
+    )
+    tokens ??= verified.tokens
+    if (verified.err instanceof OAuthUnavailableError) throw verified.err
+    if (
+      verified.err ||
+      !(await acceptVerifiedSession(
+        verified.subject.properties,
+        tokens?.access ?? access,
+      ))
+    )
+      return rejected(tokens !== undefined)
+  } catch (error) {
+    let response: NextResponse
+    if (error instanceof OAuthUnavailableError)
+      response = new NextResponse(
+        oauthRetryMessage,
+        oauthUnavailableResponse(request, error, tokens?.access ?? access),
+      )
+    else if (error instanceof SessionAuthorityThrottled)
+      response = new NextResponse(error.message, error.responseInit)
+    else throw error
+    // A successful refresh may already have rotated the browser's credentials.
+    return withTokens(response, tokens)
+  }
+
+  const redirectTo = onLoginPage
+    ? getValidRedirect(request.nextUrl.searchParams.get("redirect"))
+    : undefined
+  const response =
+    redirectTo === undefined
+      ? next()
+      : NextResponse.redirect(new URL(redirectTo, request.url))
+  return withTokens(response, tokens)
+
+  function withTokens(response: NextResponse, tokens: Tokens | undefined) {
+    if (!tokens) return response
+    response.cookies.set(
+      AT,
+      tokens.access,
+      getAccessTokenCookieOptions(tokens.expiresIn),
+    )
+    if (tokens.refresh)
+      response.cookies.set(
+        RT,
+        tokens.refresh,
+        getRefreshTokenCookieOptions(
+          tokens.refreshExpiresIn ?? DEFAULT_REFRESH_TOKEN_MAX_AGE,
+        ),
+      )
+    return response
+  }
 }
 
 export const config = {

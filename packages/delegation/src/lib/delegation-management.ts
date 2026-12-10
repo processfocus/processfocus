@@ -103,6 +103,7 @@ export const makeDelegationManagementHandler = (verification: {
   readonly issuerUrls: string[]
   readonly audience: string | string[]
   readonly jwks: JWTVerifyGetKey
+  readonly isVerificationUnavailable?: (cause: unknown) => boolean
 }): Effect.Effect<
   Issuer,
   never,
@@ -149,8 +150,12 @@ export const makeDelegationManagementHandler = (verification: {
             requiredClaims: ["exp", "sub"],
             currentDate: DateTime.toDateUtc(now),
           }),
-        catch: () =>
-          new DelegationRequestError({ status: 401, error: "invalid_token" }),
+        catch: (cause) =>
+          new DelegationRequestError(
+            verification.isVerificationUnavailable?.(cause)
+              ? { status: 503, error: "authentication_unavailable" }
+              : { status: 401, error: "invalid_token" },
+          ),
       })
       const expiresAt = verified.payload.exp
       if (
@@ -789,7 +794,17 @@ export const makeDelegationManagementHandler = (verification: {
           }),
       ),
       Effect.catchTag("DelegationRequestError", ({ status, error }) =>
-        Effect.succeed(json({ error }, status)),
+        Effect.gen(function* () {
+          const response = json({ error }, status)
+          if (status !== 503) return response
+
+          const request = yield* HttpServerRequest.HttpServerRequest
+          yield* Effect.logError("Delegation authentication unavailable", {
+            operation: `${request.method} /delegations`,
+            origin: request.headers["origin"],
+          })
+          return HttpServerResponse.setHeader(response, "retry-after", "1")
+        }),
       ),
       // SQL errors can contain query parameters. Never log their cause on this boundary.
       Effect.catch(() =>

@@ -217,6 +217,39 @@ describe("verify", () => {
     )
   })
 
+  test("reuses warm discovery and keys, including stale keys when renewal is throttled", async () => {
+    const requests: string[] = []
+    let issuerThrottled = false
+    const client = createClient({
+      issuer: "https://auth1.example.com",
+      clientID: "123",
+      verificationCacheMaxAgeMs: 1_000,
+      fetch: async (url, init) => {
+        requests.push(new URL(String(url)).pathname)
+        if (issuerThrottled)
+          return new Response(null, { status: 429, headers: { "Retry-After": "120" } })
+        return auth.request(url, init)
+      },
+    })
+    const verified = await Promise.all([
+      client.verify(subjects, tokens.access),
+      client.verify(subjects, tokens.access),
+    ])
+    expect(verified.every((result) => !result.err)).toBe(true)
+    expect(requests).toEqual([
+      "/.well-known/oauth-authorization-server",
+      "/.well-known/jwks.json",
+    ])
+
+    issuerThrottled = true
+    expect((await client.verify(subjects, tokens.access)).err).toBeUndefined()
+    expect(requests).toHaveLength(2)
+    setSystemTime(Date.now() + 2_000)
+    expect((await client.verify(subjects, tokens.access)).err).toBeUndefined()
+    expect(requests.at(-1)).toBe("/.well-known/oauth-authorization-server")
+    expect(requests).toHaveLength(3)
+  })
+
   test("success with explicit audience override", async () => {
     // Create a client with a different clientID
     const differentClient = createClient({

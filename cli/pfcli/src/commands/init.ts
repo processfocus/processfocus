@@ -159,6 +159,7 @@ const makePackageJson = (packageName: string) =>
         processfocus: CLI_ORGANISATION_SDK_VERSION,
       },
       devDependencies: {
+        "@processfocus/cli": CLI_ORGANISATION_SDK_VERSION,
         "drizzle-kit": DRIZZLE_KIT_VERSION,
       },
     },
@@ -199,8 +200,8 @@ export class Todo extends Process {
      * This process flow has two steps.
      *
      * First, an employee creates a todo. Then a manager completes and
-     * acknowledges it. The final line below wires those steps into a simple
-     * start-to-end flow.
+     * acknowledges it. The flow carries the submitted title to the manager's
+     * To-Do card.
      */
     const create_todo = new Form(this, "Create todo", {
       name: "Create new todo",
@@ -209,14 +210,16 @@ export class Todo extends Process {
       role: employeeRole,
     })
 
-    const complete_todo = new Form(this, "Complete todo", {
+    const flow = this.start(create_todo)
+    const complete_todo = new Form(flow, "Complete todo", {
       name: "Complete and acknowledge",
       form: completeTodoForm,
       browser: { entrypoint: "src/todo-forms.ts", exportName: "completeTodoForm" },
       role: managerRole,
+      summary: (state) => ({ Title: state.title }),
     })
 
-    this.start(create_todo).end(complete_todo)
+    flow.end(complete_todo)
   }
 }
 `
@@ -674,11 +677,18 @@ export const runInit = (
       const relativePath = path.relative(cwd, absolutePath)
       if (relativePath) {
         const directory = `${relativePath.split(path.sep).join("/")}/`
+        const quotedDirectory = shellQuote(directory)
+        const simpleName =
+          relativePath === dirName &&
+          !directory.startsWith("-") &&
+          quotedDirectory === directory
         const cdPath =
-          path.isAbsolute(relativePath) || directory.startsWith("../")
-            ? directory
-            : `./${directory}`
-        nextSteps.push(`  cd ${shellQuote(cdPath)}`)
+          simpleName ||
+          path.isAbsolute(relativePath) ||
+          directory.startsWith("../")
+            ? quotedDirectory
+            : shellQuote(`./${directory}`)
+        nextSteps.push(`  cd ${cdPath}`)
       }
       nextSteps.push("  bun run dev", "")
 
@@ -687,10 +697,7 @@ export const runInit = (
           oauthNames.length === 0
             ? `On the first interactive run, your browser will open the registration page. Click Create passkey to register a passkey for ${adminEmail}.`
             : `On the first interactive run, answer yes when asked to set up a passkey for ${adminEmail}. When the registration page opens, click Create passkey.`
-        nextSteps.push(
-          passkeySetup,
-          "Automatic passkey setup requires an eligible, pending administrator invitation. It is skipped in CI or with bun run dev --no-open.",
-        )
+        nextSteps.push(passkeySetup)
       }
       if (oauthNames.length > 0) {
         nextSteps.push(

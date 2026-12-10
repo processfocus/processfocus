@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, or } from "drizzle-orm"
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm"
 import { Effect, Layer } from "effect"
 import * as schema from "@pf/drizzle-sqlite"
 import {
@@ -8,6 +8,7 @@ import {
   normalizeTaggedErrors,
 } from "@pf/graphql-db-operations"
 import { TypedSqliteDrizzle } from "@pf/service-drizzle-sqlite"
+import { stepCanStartProcess } from "./step-can-start-process"
 
 /**
  * Live implementation of WorkflowQueries service for SQLite.
@@ -32,7 +33,7 @@ export const SqliteWorkflowQueriesLive = Layer.effect(
             .where(
               and(
                 eq(schema.process.path, processPath),
-                eq(schema.process._deleted, false),
+                eq(schema.process._deleted, sql`0`),
               ),
             )
             .limit(1)
@@ -60,21 +61,20 @@ export const SqliteWorkflowQueriesLive = Layer.effect(
               phaseName: schema.phase.name,
               phasePath: schema.phase.path,
               phaseOrder: schema.phase.phaseOrder,
-              isStartStep: schema.stepItsCanStartProcess.canStartProcess,
+              isStartStep: stepCanStartProcess(db),
               isEmbedded: schema.step.embedded,
             })
             .from(schema.step)
             .leftJoin(schema.role, eq(schema.step.roleId, schema.role.id))
             .leftJoin(schema.phase, eq(schema.step.phaseId, schema.phase.id))
-            .innerJoin(
-              schema.stepItsCanStartProcess,
-              eq(schema.step.id, schema.stepItsCanStartProcess.id),
-            )
             .where(
               and(
                 eq(schema.step.processId, processData.id),
-                eq(schema.step._deleted, false),
-                or(isNull(schema.step.roleId), eq(schema.role._deleted, false)),
+                eq(schema.step._deleted, sql`0`),
+                or(
+                  isNull(schema.step.roleId),
+                  eq(schema.role._deleted, sql`0`),
+                ),
               ),
             )
 
@@ -99,7 +99,7 @@ export const SqliteWorkflowQueriesLive = Layer.effect(
                   .from(schema.flow)
                   .where(
                     and(
-                      eq(schema.flow._deleted, false),
+                      eq(schema.flow._deleted, sql`0`),
                       or(
                         inArray(schema.flow.sourceStepId, stepIds),
                         inArray(schema.flow.targetStepId, stepIds),
@@ -125,8 +125,8 @@ export const SqliteWorkflowQueriesLive = Layer.effect(
             .where(
               and(
                 eq(schema.roleResponsibility.processId, processData.id),
-                eq(schema.roleResponsibility._deleted, false),
-                eq(schema.role._deleted, false),
+                eq(schema.roleResponsibility._deleted, sql`0`),
+                eq(schema.role._deleted, sql`0`),
               ),
             )
 
