@@ -31,7 +31,7 @@ bun run dev
 On the first run, your browser opens the passkey registration page. Click
 **Create passkey** and follow the prompts to sign in to the local Dashboard.
 
-![My First Org Dashboard after sign-in, showing no executions in progress.](apps/www/public/images/docs/my-first-org-dashboard.webp)
+![My First Org Dashboard after sign-in, showing no executions in progress.](docs/images/my-first-org-dashboard.webp)
 
 ### Administrator role
 
