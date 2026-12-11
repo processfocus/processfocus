@@ -1,9 +1,0 @@
-{
-  "$schema": "../../node_modules/nx/schemas/project-schema.json",
-  "tags": ["frontend"],
-  "targets": {
-    "build": {
-      "outputs": ["{projectRoot}/dist"]
-    }
-  }
-}

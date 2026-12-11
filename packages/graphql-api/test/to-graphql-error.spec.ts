@@ -132,16 +132,22 @@ const captureLogs = () => {
 }
 
 describe("isExpectedGraphQLError", () => {
-  const denial = {
-    _tag: "ProjectCreationAccessError",
-    message: "Project creation access denied",
-  }
-
   it.each([
-    ["tagged resolver failure", denial],
-    ["serialized GraphQL error", toGraphQLError(denial).toJSON()],
-  ])("treats project creation denial as expected: %s", (_shape, error) => {
+    {
+      _tag: "EnvironmentDeploysAccessError",
+      message: "Environment access denied",
+    },
+    {
+      _tag: "ProjectCreationAccessError",
+      message: "Project creation access denied",
+    },
+    {
+      _tag: "ProjectWorkloadError",
+      message: "Project owner access required",
+    },
+  ])("treats $_tag as expected before and after serialization", (error) => {
     expect(isExpectedGraphQLError(error)).toBe(true)
+    expect(isExpectedGraphQLError(toGraphQLError(error).toJSON())).toBe(true)
   })
 })
 

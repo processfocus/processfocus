@@ -12,6 +12,7 @@ const orgIdentityQuery = graphql(`
       name
       acronym
       startDayOfWeek
+      locale
     }
   }
 `)

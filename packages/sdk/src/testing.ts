@@ -1,3 +1,5 @@
+export { prepareExecutableSubmission } from "../../form-submission-schema/src/lib/executable-rules.js"
+
 export const validateOrganisation = (organisation: {
   readonly processes: () => ReadonlyArray<{
     readonly node: { readonly path: string }

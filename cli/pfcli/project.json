@@ -36,6 +36,8 @@
         "processfocus:pack-check",
         "@processfocus/runtime:pack-check",
         "@processfocus/cli:pack-check",
+        "@processfocus/cloud-deploy:pack-check",
+        "@processfocus/hosting-contract:pack-check",
         "@processfocus/runtime-local:pack-check"
       ],
       "cache": true,

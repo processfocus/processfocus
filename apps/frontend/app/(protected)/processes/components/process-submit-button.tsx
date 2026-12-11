@@ -1,17 +1,16 @@
 "use client"
 
 import { ChevronDown } from "lucide-react"
-import { useRef } from "react"
+import { useContext, useRef } from "react"
 import { Button } from "@pf/shadcn-components"
+import { PlatformLocaleContext } from "@/components/platform-locale-context"
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-
-const WITHOUT_WAITING_HELP =
-  "Skip scheduled waits for this process run. Tasks and automated actions still run normally."
+import { getPlatformTranslator } from "@/lib/platform-translations"
 
 export function ProcessSubmitButton({
   canSkipScheduleWaits,
@@ -20,6 +19,7 @@ export function ProcessSubmitButton({
   canSkipScheduleWaits: boolean
   isSubmitting: boolean
 }) {
+  const t = getPlatformTranslator(useContext(PlatformLocaleContext))
   const normal = useRef<HTMLButtonElement>(null)
   const withoutWaiting = useRef<HTMLButtonElement>(null)
   return (
@@ -30,7 +30,7 @@ export function ProcessSubmitButton({
         disabled={isSubmitting}
         className={canSkipScheduleWaits ? "rounded-r-none" : undefined}
       >
-        {isSubmitting ? "..." : "Submit"}
+        {isSubmitting ? "..." : t("Submit")}
       </Button>
       {canSkipScheduleWaits && (
         <>
@@ -46,7 +46,7 @@ export function ProcessSubmitButton({
                 type="button"
                 disabled={isSubmitting}
                 className="rounded-l-none border-l border-primary-foreground/30 px-2"
-                aria-label="Submission options"
+                aria-label={t("Submission options")}
               >
                 <ChevronDown className="size-4" />
               </Button>
@@ -58,7 +58,7 @@ export function ProcessSubmitButton({
                   if (button) button.form?.requestSubmit(button)
                 }}
               >
-                Submit
+                {t("Submit")}
               </DropdownMenuItem>
               <DropdownMenuItem
                 className="flex max-w-80 flex-col items-start gap-1"
@@ -67,9 +67,11 @@ export function ProcessSubmitButton({
                   if (button) button.form?.requestSubmit(button)
                 }}
               >
-                <span>Submit without waiting</span>
+                <span>{t("Submit without waiting")}</span>
                 <span className="text-xs text-muted-foreground">
-                  {WITHOUT_WAITING_HELP}
+                  {t(
+                    "Skip scheduled waits for this process run. Tasks and automated actions still run normally.",
+                  )}
                 </span>
               </DropdownMenuItem>
             </DropdownMenuContent>

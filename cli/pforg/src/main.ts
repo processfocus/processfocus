@@ -31,6 +31,7 @@ import { runPasskeysList } from "./commands/passkeys/list"
 import { runProcessStart } from "./commands/process/start"
 import { runProcessList } from "./commands/processes/list"
 import { runRecordMutation } from "./commands/records/mutate"
+import { runRoleChange, runRoleList } from "./commands/role"
 import { runTodoList } from "./commands/todos/list"
 import type { AuthError, CliError } from "./errors"
 
@@ -474,12 +475,39 @@ const invitationCommand = Command.make("invitation", {}).pipe(
   ]),
 )
 
+const roleEmail = Flag.String("email").pipe(
+  Flag.withDescription("Email address of an existing Provider User"),
+)
+const roleChangeFlags = {
+  email: roleEmail,
+  rolePath: Flag.String("role").pipe(Flag.withDescription("Role path")),
+}
+const roleCommand = Command.make("role", {}).pipe(
+  Command.withDescription("Manage roles of existing Backend Provider Users"),
+  Command.withSubcommands([
+    Command.make("grant", roleChangeFlags, (input) =>
+      handleCliError(runRoleChange("grant", input)),
+    ).pipe(Command.withDescription("Grant a role to a Provider User")),
+    Command.make("revoke", roleChangeFlags, (input) =>
+      handleCliError(runRoleChange("revoke", input)),
+    ).pipe(Command.withDescription("Revoke a role from a Provider User")),
+    Command.make("list", { email: roleEmail }, ({ email }) =>
+      handleCliError(runRoleList(email)),
+    ).pipe(
+      Command.withDescription(
+        "List a Provider User's assigned role paths as JSON",
+      ),
+    ),
+  ]),
+)
+
 // Shared with the build-only reference generator. Importing does not run the CLI
 // or provide runtime layers; execution remains behind import.meta.main below.
 export const pforgCommand = Command.make("pforg", {}).pipe(
   Command.withDescription("Process Focus organisation-runtime CLI"),
   Command.withSubcommands([
     invitationCommand,
+    roleCommand,
     passkeysCommand,
     listsCommand,
     recordsCommand,

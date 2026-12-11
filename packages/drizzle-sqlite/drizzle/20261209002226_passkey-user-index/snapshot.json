@@ -1,10 +1,10 @@
 {
-  "id": "dca4fc9e-295b-458a-8383-98b7ea1c33ed",
-  "prevIds": [
-    "5c39c080-6087-421d-9cf3-9398d1544412"
-  ],
   "version": "7",
   "dialect": "sqlite",
+  "id": "96b447ee-3ac3-4987-89e1-6e878521f95c",
+  "prevIds": [
+    "00000000-0000-0000-0000-000000000000"
+  ],
   "ddl": [
     {
       "name": "pf_audit_event",
@@ -6938,7 +6938,7 @@
     },
     {
       "table": "pf_calendar_period",
-      "name": "pf_calendar_period_org_unit_id_pf_org_unit_id_fk",
+      "name": "fk_pf_calendar_period_org_unit_id_pf_org_unit_id_fk",
       "columns": [
         "org_unit_id"
       ],
@@ -6953,7 +6953,7 @@
     },
     {
       "table": "pf_date_exception",
-      "name": "pf_date_exception_org_unit_id_pf_org_unit_id_fk",
+      "name": "fk_pf_date_exception_org_unit_id_pf_org_unit_id_fk",
       "columns": [
         "org_unit_id"
       ],
@@ -7058,7 +7058,7 @@
     },
     {
       "table": "pf_document_store",
-      "name": "pf_document_store_org_unit_id_pf_org_unit_id_fk",
+      "name": "fk_pf_document_store_org_unit_id_pf_org_unit_id_fk",
       "columns": [
         "org_unit_id"
       ],
@@ -7073,7 +7073,7 @@
     },
     {
       "table": "pf_file",
-      "name": "pf_file_document_store_id_pf_document_store_id_fk",
+      "name": "fk_pf_file_document_store_id_pf_document_store_id_fk",
       "columns": [
         "document_store_id"
       ],
@@ -7088,7 +7088,7 @@
     },
     {
       "table": "pf_flow",
-      "name": "pf_flow_source_step_pf_step_id_fk",
+      "name": "fk_pf_flow_source_step_pf_step_id_fk",
       "columns": [
         "source_step"
       ],
@@ -7103,7 +7103,7 @@
     },
     {
       "table": "pf_flow",
-      "name": "pf_flow_target_step_pf_step_id_fk",
+      "name": "fk_pf_flow_target_step_pf_step_id_fk",
       "columns": [
         "target_step"
       ],
@@ -7118,7 +7118,7 @@
     },
     {
       "table": "pf_holiday_instance",
-      "name": "pf_holiday_instance_org_unit_id_pf_org_unit_id_fk",
+      "name": "fk_pf_holiday_instance_org_unit_id_pf_org_unit_id_fk",
       "columns": [
         "org_unit_id"
       ],
@@ -7148,7 +7148,7 @@
     },
     {
       "table": "pf_invitation_role",
-      "name": "pf_invitation_role_invitation_id_pf_invitation_id_fk",
+      "name": "fk_pf_invitation_role_invitation_id_pf_invitation_id_fk",
       "columns": [
         "invitation_id"
       ],
@@ -7163,7 +7163,7 @@
     },
     {
       "table": "pf_invitation_role",
-      "name": "pf_invitation_role_role_id_pf_role_id_fk",
+      "name": "fk_pf_invitation_role_role_id_pf_role_id_fk",
       "columns": [
         "role_id"
       ],
@@ -7178,7 +7178,7 @@
     },
     {
       "table": "pf_org_unit",
-      "name": "pf_org_unit_parent_org_unit_pf_org_unit_id_fk",
+      "name": "fk_pf_org_unit_parent_org_unit_pf_org_unit_id_fk",
       "columns": [
         "parent_org_unit"
       ],
@@ -7208,7 +7208,7 @@
     },
     {
       "table": "pf_permitted_client_role",
-      "name": "pf_permitted_client_role_oauth_client_id_pf_oauth_client_id_fk",
+      "name": "fk_pf_permitted_client_role_oauth_client_id_pf_oauth_client_id_fk",
       "columns": [
         "oauth_client_id"
       ],
@@ -7223,7 +7223,7 @@
     },
     {
       "table": "pf_permitted_client_role",
-      "name": "pf_permitted_client_role_role_id_pf_role_id_fk",
+      "name": "fk_pf_permitted_client_role_role_id_pf_role_id_fk",
       "columns": [
         "role_id"
       ],
@@ -7238,7 +7238,7 @@
     },
     {
       "table": "pf_permitted_role",
-      "name": "pf_permitted_role_provider_user_id_pf_provider_user_id_fk",
+      "name": "fk_pf_permitted_role_provider_user_id_pf_provider_user_id_fk",
       "columns": [
         "provider_user_id"
       ],
@@ -7253,7 +7253,7 @@
     },
     {
       "table": "pf_permitted_role",
-      "name": "pf_permitted_role_role_id_pf_role_id_fk",
+      "name": "fk_pf_permitted_role_role_id_pf_role_id_fk",
       "columns": [
         "role_id"
       ],
@@ -7268,7 +7268,7 @@
     },
     {
       "table": "pf_phase",
-      "name": "pf_phase_process_id_pf_process_id_fk",
+      "name": "fk_pf_phase_process_id_pf_process_id_fk",
       "columns": [
         "process_id"
       ],
@@ -7283,7 +7283,7 @@
     },
     {
       "table": "pf_process",
-      "name": "pf_process_org_unit_id_pf_org_unit_id_fk",
+      "name": "fk_pf_process_org_unit_id_pf_org_unit_id_fk",
       "columns": [
         "org_unit_id"
       ],
@@ -7298,7 +7298,7 @@
     },
     {
       "table": "pf_process_execution",
-      "name": "pf_process_execution_process_state_id_pf_process_state_id_fk",
+      "name": "fk_pf_process_execution_process_state_id_pf_process_state_id_fk",
       "columns": [
         "process_state_id"
       ],
@@ -7313,7 +7313,7 @@
     },
     {
       "table": "pf_process_state",
-      "name": "pf_process_state_process_id_pf_process_id_fk",
+      "name": "fk_pf_process_state_process_id_pf_process_id_fk",
       "columns": [
         "process_id"
       ],
@@ -7328,7 +7328,7 @@
     },
     {
       "table": "pf_process_state",
-      "name": "pf_process_state_start_step_pf_step_id_fk",
+      "name": "fk_pf_process_state_start_step_pf_step_id_fk",
       "columns": [
         "start_step"
       ],
@@ -7343,7 +7343,7 @@
     },
     {
       "table": "pf_process_state",
-      "name": "pf_process_state_started_by_user_pf_user_id_fk",
+      "name": "fk_pf_process_state_started_by_user_pf_user_id_fk",
       "columns": [
         "started_by_user"
       ],
@@ -7358,7 +7358,7 @@
     },
     {
       "table": "pf_process_state",
-      "name": "pf_process_state_started_by_external_participant_pf_external_participant_id_fk",
+      "name": "fk_pf_process_state_started_by_external_participant_pf_external_participant_id_fk",
       "columns": [
         "started_by_external_participant"
       ],
@@ -7373,7 +7373,7 @@
     },
     {
       "table": "pf_process_state",
-      "name": "pf_process_state_started_by_role_pf_role_id_fk",
+      "name": "fk_pf_process_state_started_by_role_pf_role_id_fk",
       "columns": [
         "started_by_role"
       ],
@@ -7403,7 +7403,7 @@
     },
     {
       "table": "pf_provider_user",
-      "name": "pf_provider_user_user_id_pf_user_id_fk",
+      "name": "fk_pf_provider_user_user_id_pf_user_id_fk",
       "columns": [
         "user_id"
       ],
@@ -7418,7 +7418,7 @@
     },
     {
       "table": "pf_provider_user",
-      "name": "pf_provider_user_org_unit_id_pf_org_unit_id_fk",
+      "name": "fk_pf_provider_user_org_unit_id_pf_org_unit_id_fk",
       "columns": [
         "org_unit_id"
       ],
@@ -7433,7 +7433,7 @@
     },
     {
       "table": "pf_provider_user_role",
-      "name": "pf_provider_user_role_provider_user_id_pf_provider_user_id_fk",
+      "name": "fk_pf_provider_user_role_provider_user_id_pf_provider_user_id_fk",
       "columns": [
         "provider_user_id"
       ],
@@ -7448,7 +7448,7 @@
     },
     {
       "table": "pf_provider_user_role",
-      "name": "pf_provider_user_role_role_id_pf_role_id_fk",
+      "name": "fk_pf_provider_user_role_role_id_pf_role_id_fk",
       "columns": [
         "role_id"
       ],
@@ -7463,7 +7463,7 @@
     },
     {
       "table": "pf_public_completion_invitation_attempt",
-      "name": "pf_public_completion_invitation_attempt_to_do_id_pf_to_do_id_fk",
+      "name": "fk_pf_public_completion_invitation_attempt_to_do_id_pf_to_do_id_fk",
       "columns": [
         "to_do_id"
       ],
@@ -7493,7 +7493,7 @@
     },
     {
       "table": "pf_role",
-      "name": "pf_role_org_unit_id_pf_org_unit_id_fk",
+      "name": "fk_pf_role_org_unit_id_pf_org_unit_id_fk",
       "columns": [
         "org_unit_id"
       ],
@@ -7508,7 +7508,7 @@
     },
     {
       "table": "pf_role_responsibility",
-      "name": "pf_role_responsibility_process_id_pf_process_id_fk",
+      "name": "fk_pf_role_responsibility_process_id_pf_process_id_fk",
       "columns": [
         "process_id"
       ],
@@ -7523,7 +7523,7 @@
     },
     {
       "table": "pf_role_responsibility",
-      "name": "pf_role_responsibility_role_id_pf_role_id_fk",
+      "name": "fk_pf_role_responsibility_role_id_pf_role_id_fk",
       "columns": [
         "role_id"
       ],
@@ -7538,7 +7538,7 @@
     },
     {
       "table": "pf_scheduled_flow",
-      "name": "pf_scheduled_flow_process_execution_id_pf_process_execution_id_fk",
+      "name": "fk_pf_scheduled_flow_process_execution_id_pf_process_execution_id_fk",
       "columns": [
         "process_execution_id"
       ],
@@ -7553,7 +7553,7 @@
     },
     {
       "table": "pf_scheduled_flow",
-      "name": "pf_scheduled_flow_source_step_pf_step_id_fk",
+      "name": "fk_pf_scheduled_flow_source_step_pf_step_id_fk",
       "columns": [
         "source_step"
       ],
@@ -7568,7 +7568,7 @@
     },
     {
       "table": "pf_scheduled_flow",
-      "name": "pf_scheduled_flow_target_step_pf_step_id_fk",
+      "name": "fk_pf_scheduled_flow_target_step_pf_step_id_fk",
       "columns": [
         "target_step"
       ],
@@ -7583,7 +7583,7 @@
     },
     {
       "table": "pf_scheduled_flow",
-      "name": "pf_scheduled_flow_completed_by_role_pf_role_id_fk",
+      "name": "fk_pf_scheduled_flow_completed_by_role_pf_role_id_fk",
       "columns": [
         "completed_by_role"
       ],
@@ -7628,7 +7628,7 @@
     },
     {
       "table": "pf_step",
-      "name": "pf_step_process_id_pf_process_id_fk",
+      "name": "fk_pf_step_process_id_pf_process_id_fk",
       "columns": [
         "process_id"
       ],
@@ -7643,7 +7643,7 @@
     },
     {
       "table": "pf_step",
-      "name": "pf_step_role_id_pf_role_id_fk",
+      "name": "fk_pf_step_role_id_pf_role_id_fk",
       "columns": [
         "role_id"
       ],
@@ -7658,7 +7658,7 @@
     },
     {
       "table": "pf_step",
-      "name": "pf_step_phase_id_pf_phase_id_fk",
+      "name": "fk_pf_step_phase_id_pf_phase_id_fk",
       "columns": [
         "phase_id"
       ],
@@ -7673,7 +7673,7 @@
     },
     {
       "table": "pf_step_document_store",
-      "name": "pf_step_document_store_step_id_pf_step_id_fk",
+      "name": "fk_pf_step_document_store_step_id_pf_step_id_fk",
       "columns": [
         "step_id"
       ],
@@ -7688,7 +7688,7 @@
     },
     {
       "table": "pf_step_document_store",
-      "name": "pf_step_document_store_document_store_id_pf_document_store_id_fk",
+      "name": "fk_pf_step_document_store_document_store_id_pf_document_store_id_fk",
       "columns": [
         "document_store_id"
       ],
@@ -7703,7 +7703,7 @@
     },
     {
       "table": "pf_step_supporting_role",
-      "name": "pf_step_supporting_role_step_id_pf_step_id_fk",
+      "name": "fk_pf_step_supporting_role_step_id_pf_step_id_fk",
       "columns": [
         "step_id"
       ],
@@ -7718,7 +7718,7 @@
     },
     {
       "table": "pf_step_supporting_role",
-      "name": "pf_step_supporting_role_role_id_pf_role_id_fk",
+      "name": "fk_pf_step_supporting_role_role_id_pf_role_id_fk",
       "columns": [
         "role_id"
       ],
@@ -7763,7 +7763,7 @@
     },
     {
       "table": "pf_to_do",
-      "name": "pf_to_do_process_execution_id_pf_process_execution_id_fk",
+      "name": "fk_pf_to_do_process_execution_id_pf_process_execution_id_fk",
       "columns": [
         "process_execution_id"
       ],
@@ -7778,7 +7778,7 @@
     },
     {
       "table": "pf_to_do",
-      "name": "pf_to_do_flow_id_pf_flow_id_fk",
+      "name": "fk_pf_to_do_flow_id_pf_flow_id_fk",
       "columns": [
         "flow_id"
       ],
@@ -7793,7 +7793,7 @@
     },
     {
       "table": "pf_to_do",
-      "name": "pf_to_do_completed_by_user_pf_user_id_fk",
+      "name": "fk_pf_to_do_completed_by_user_pf_user_id_fk",
       "columns": [
         "completed_by_user"
       ],
@@ -7808,7 +7808,7 @@
     },
     {
       "table": "pf_to_do",
-      "name": "pf_to_do_completed_by_external_participant_pf_external_participant_id_fk",
+      "name": "fk_pf_to_do_completed_by_external_participant_pf_external_participant_id_fk",
       "columns": [
         "completed_by_external_participant"
       ],
@@ -7823,7 +7823,7 @@
     },
     {
       "table": "pf_to_do",
-      "name": "pf_to_do_assigned_to_provider_user_pf_provider_user_id_fk",
+      "name": "fk_pf_to_do_assigned_to_provider_user_pf_provider_user_id_fk",
       "columns": [
         "assigned_to_provider_user"
       ],
@@ -7838,7 +7838,7 @@
     },
     {
       "table": "pf_to_do",
-      "name": "pf_to_do_completed_by_role_pf_role_id_fk",
+      "name": "fk_pf_to_do_completed_by_role_pf_role_id_fk",
       "columns": [
         "completed_by_role"
       ],
@@ -7853,7 +7853,7 @@
     },
     {
       "table": "pf_user_settings",
-      "name": "pf_user_settings_user_id_pf_user_id_fk",
+      "name": "fk_pf_user_settings_user_id_pf_user_id_fk",
       "columns": [
         "user_id"
       ],
@@ -7868,7 +7868,7 @@
     },
     {
       "table": "pf_weekly_schedule",
-      "name": "pf_weekly_schedule_org_unit_id_pf_org_unit_id_fk",
+      "name": "fk_pf_weekly_schedule_org_unit_id_pf_org_unit_id_fk",
       "columns": [
         "org_unit_id"
       ],

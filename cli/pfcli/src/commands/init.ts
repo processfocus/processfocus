@@ -26,6 +26,9 @@ const isSupportedProvider = (
 const INDEX_TS = `export * from "./org"
 `
 
+const AGENTS_MD = `When defining or changing a Process Focus organisation, process, form, or rule, read \`node_modules/processfocus/AGENTS.md\` for guidance and examples matching the installed version.
+`
+
 const EFFECT_VERSION = "4.1.4"
 const DRIZZLE_KIT_VERSION = "^1.0.0-rc.4-ca0f029"
 const scaffoldAdminInvitationId = "admin"
@@ -480,6 +483,14 @@ const installDependencies = (orgPath: string) =>
           process.env["PFCLI_INIT_LOCAL_RUNTIME_OVERRIDE"],
         ],
         ["@processfocus/cli", process.env["PFCLI_INIT_CLI_OVERRIDE"]],
+        [
+          "@processfocus/cloud-deploy",
+          process.env["PFCLI_INIT_CLOUD_DEPLOY_OVERRIDE"],
+        ],
+        [
+          "@processfocus/hosting-contract",
+          process.env["PFCLI_INIT_HOSTING_CONTRACT_OVERRIDE"],
+        ],
       ].filter(([, value]) => value !== undefined),
     )
     const hasPackageOverrides = Object.keys(overrides).length > 0
@@ -622,6 +633,7 @@ export const runInit = (
 
       const orgSource = "src/org.ts"
       for (const [file, content] of [
+        ["AGENTS.md", AGENTS_MD],
         ["src/index.ts", INDEX_TS],
         ["src/todo.ts", TODO_TS],
         ["src/todo-forms.ts", TODO_FORMS_TS],

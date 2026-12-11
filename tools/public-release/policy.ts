@@ -16,8 +16,18 @@ export const RELEASE_PACKAGES: readonly string[] = [
   "@processfocus/plugin-xero",
 ]
 
-export const RELEASE_VERSION = "0.1.0-next.12"
-export const RELEASE_TAG = "next"
+export const RELEASE_VERSION = "0.1.0"
+export const stablePattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+export const prereleasePattern =
+  /^((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))-next\.(0|[1-9]\d*)$/
+
+export const releaseTag = (version: string): "latest" | "next" => {
+  if (stablePattern.test(version)) return "latest"
+  if (prereleasePattern.test(version)) return "next"
+  throw new Error(`Expected an exact stable or next.N version: ${version}`)
+}
+
+export const RELEASE_TAG = releaseTag(RELEASE_VERSION)
 export const releaseConfiguration = {
   groups: {
     public: {
@@ -65,7 +75,7 @@ export const assertReleaseManifest = (
     config["tag"] !== RELEASE_TAG
   )
     throw new Error(
-      `Invalid public/next publish configuration: ${expectedName}`,
+      `Invalid public/${RELEASE_TAG} publish configuration: ${expectedName}`,
     )
   if (manifest["license"] !== "SEE LICENSE IN LICENSE.md")
     throw new Error(`Missing canonical license: ${expectedName}`)

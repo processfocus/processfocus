@@ -200,6 +200,7 @@
                   "@pf/school": "Private organisation source is not available to public-source projects.",
                   "@pf/soc2": "Private infrastructure source is not available to public-source projects.",
                   "@pf/tbsnz": "Private organisation source is not available to public-source projects.",
+                  "@pf/www": "Private website source is not available to public-source projects.",
                   "private-processfocus-consumer-fixture": "Private consumer proof source is not available to public-source projects."
                 },
                 "patterns": [
@@ -226,6 +227,7 @@
                       "@pf/school/**",
                       "@pf/soc2/**",
                       "@pf/tbsnz/**",
+                      "@pf/www/**",
                       "private-processfocus-consumer-fixture/**"
                     ],
                     "message": "Public-source projects cannot import private-source packages."

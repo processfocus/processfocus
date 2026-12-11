@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -7,6 +7,7 @@ import {
   QueueService,
   StaleJobClaimError,
 } from "@processfocus/runtime"
+import { readMigrationFiles } from "drizzle-orm/migrator"
 import {
   Clock,
   ConfigProvider,
@@ -875,38 +876,14 @@ describe("SqliteQueueService on Turso", () => {
         ),
       ),
     )
-    // Isolate the queue table; unrelated runtime tables and triggers are not needed.
     const Database = Layer.effectDiscard(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient
-        yield* sql`CREATE TABLE pf_job_queue (
-          id TEXT PRIMARY KEY NOT NULL,
-          queue TEXT NOT NULL,
-          job_payload TEXT NOT NULL,
-          job_attempts INTEGER NOT NULL DEFAULT 0,
-          job_retry_limit INTEGER NOT NULL DEFAULT 5,
-          available_at REAL NOT NULL DEFAULT (julianday('now')),
-          locked_until REAL,
-          claim_receipt TEXT,
-          created_at REAL NOT NULL DEFAULT (julianday('now')),
-          updated_at REAL NOT NULL DEFAULT (julianday('now')),
-          created_by TEXT NOT NULL DEFAULT 'SYSTEM',
-          updated_by TEXT NOT NULL DEFAULT 'SYSTEM',
-          _deleted INTEGER NOT NULL DEFAULT 0
-        )`
-        // Exercise the actual additive upgrade on the legacy queue table with
-        // the local engine, not just a hand-copied post-upgrade schema.
-        const migration = yield* Effect.promise(() =>
-          readFile(
-            new URL(
-              "../../drizzle-sqlite/drizzle/20261024022040_magenta_dreaming_celestial/migration.sql",
-              import.meta.url,
-            ),
-            "utf8",
-          ),
-        )
-        for (const statement of migration.split("--> statement-breakpoint")) {
-          yield* sql.unsafe(statement)
+        const migrationsFolder = yield* MigrationsFolderConfig
+        for (const migration of readMigrationFiles({ migrationsFolder })) {
+          for (const statement of migration.sql) {
+            yield* sql.unsafe(statement)
+          }
         }
       }),
     ).pipe(

@@ -1,1 +1,0 @@
-ALTER TABLE "pf_to_do" ADD COLUMN "external_write_attempt_id" varchar(36);

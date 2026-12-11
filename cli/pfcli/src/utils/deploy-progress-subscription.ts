@@ -18,6 +18,10 @@ export class DeployProgressTransportError extends Data.TaggedError(
   "DeployProgressTransportError",
 )<{ readonly message: string; readonly cause?: unknown }> {}
 
+export class DeployProgressSubscriptionDenied extends Data.TaggedError(
+  "DeployProgressSubscriptionDenied",
+)<{ readonly message: string }> {}
+
 const DEPLOY_PROGRESS_STATUS_VALUES = [
   "progress",
   "completed",
@@ -430,11 +434,13 @@ class AppSyncDeployProgressSocket {
             return
           case "subscribe_error": {
             const firstError = message.errors[0]
-            const error = new Error(
-              firstError
-                ? `${firstError.errorType}: ${firstError.message}`
-                : "AppSync subscription failed",
-            )
+            const description = firstError
+              ? `${firstError.errorType}: ${firstError.message}`
+              : "AppSync subscription failed"
+            const error =
+              firstError?.errorType === "UnauthorizedException"
+                ? new DeployProgressSubscriptionDenied({ message: description })
+                : new Error(description)
             if (rejectConnection(error)) {
               return
             }

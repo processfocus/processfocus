@@ -158,6 +158,8 @@ type OrgUnit {
   acronym: String
   "First day of business week (0=Sunday, 6=Saturday). Defaults to 0."
   startDayOfWeek: Int
+  "The organisation's default locale."
+  locale: String
   level: String!
   subunits: [OrgUnit!]!
   processes: [OldProcess!]!

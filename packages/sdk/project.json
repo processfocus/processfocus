@@ -33,7 +33,8 @@
         "{workspaceRoot}/dist/package-inspection/processfocus"
       ],
       "inputs": [
-        "production",
+        "{projectRoot}/**/*",
+        "sharedGlobals",
         "^production",
         "{workspaceRoot}/scripts/verify-distribution.ts"
       ]

@@ -38,7 +38,7 @@
     },
     {
       "plugin": "@nx/js/typescript",
-      "exclude": ["fixtures/external-plugins/*/host/**", "apps/www/**"],
+      "exclude": ["fixtures/external-plugins/*/host/**"],
       "options": {
         "compiler": "tsgo",
         "typecheck": {

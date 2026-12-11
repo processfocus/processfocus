@@ -25,6 +25,7 @@ const packageRoots = new Map<string, string>(
 )
 
 const EXTRA_PACKED_PREFIXES: Record<string, readonly string[]> = {
+  processfocus: ["AGENTS.md", "examples/"],
   "@processfocus/plugin-docker": ["assets/"],
   "@processfocus/plugin-google-drive": ["styles.css"],
 }

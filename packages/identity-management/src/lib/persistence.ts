@@ -123,3 +123,22 @@ export interface RoleManagementPersistence {
     grantedBy: string,
   ) => Effect.Effect<{ readonly alreadyHadRole: boolean }, SqlError>
 }
+
+export interface RevokeRolePersistence
+  extends Pick<
+    RoleManagementPersistence,
+    "queryProviderUserByEmail" | "queryRoleByPath"
+  > {
+  readonly queryProviderUserRoleIds: (
+    providerUserId: string,
+  ) => Effect.Effect<readonly string[], SqlError>
+  readonly hasOtherRoleHolder: (
+    providerUserId: string,
+    roleId: string,
+  ) => Effect.Effect<boolean, SqlError>
+  readonly removeProviderUserRole: (
+    providerUserId: string,
+    roleId: string,
+    actor: string,
+  ) => Effect.Effect<void, SqlError>
+}

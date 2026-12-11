@@ -1,13 +1,39 @@
 // biome-ignore-all lint/style/noNonNullAssertion: test assertions
 
+import { fileURLToPath } from "node:url"
 import { expect, it } from "@effect/vitest"
+import { readMigrationFiles } from "drizzle-orm/migrator"
 import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
+import { causeChainIncludes } from "@pf/db-info"
 import * as schema from "@pf/drizzle-postgres"
 import { TypedPostgresDrizzle } from "../src/lib/typed-drizzle"
 import { PostgresTest } from "./postgres-test"
 
 it.layer(PostgresTest, { timeout: "60 seconds" })("PgClient", (it) => {
+  it.effect("rejects replay of the system baseline on an existing schema", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const [baseline] = readMigrationFiles({
+        migrationsFolder: fileURLToPath(
+          new URL("../../drizzle-postgres/drizzle/", import.meta.url),
+        ),
+      })
+      const error = yield* sql
+        .withTransaction(
+          Effect.forEach(baseline!.sql, (statement) => sql.unsafe(statement), {
+            discard: true,
+          }),
+        )
+        .pipe(Effect.flip)
+      expect(
+        causeChainIncludes(error, (message) =>
+          message.includes("pre-squash release"),
+        ),
+      ).toBe(true)
+    }),
+  )
+
   it.effect("Test migration", () =>
     Effect.gen(function* () {
       const db = yield* TypedPostgresDrizzle

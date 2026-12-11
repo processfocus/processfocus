@@ -541,6 +541,17 @@ export const runDrizzleMigrations = (opts: {
     if (migrationsToRun.length === 0) {
       return
     }
+    // A non-empty system ledger must already contain its first local migration (the baseline).
+    if (
+      opts.migrationsTable === "__drizzle_migrations_pf" &&
+      refreshedDbMigrations.length > 0 &&
+      migrationsToRun[0]?.name === localMigrations[0]?.name
+    ) {
+      return yield* new MigrationError({
+        reason: `Existing system migration history is missing the baseline ${localMigrations[0]?.name}. Run the pre-squash release's migrations before upgrading.`,
+        cause: undefined,
+      })
+    }
 
     const appliedAt = new Date().toISOString()
     const queries: string[] = ["PRAGMA foreign_keys=ON"]

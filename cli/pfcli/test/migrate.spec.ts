@@ -125,6 +125,19 @@ describe("pfcli migrate", () => {
           )
 
           if (explicit) {
+            // A fully migrated pre-squash database has this name and the hash
+            // of the old index-only SQL. It must skip the full baseline.
+            const oldHash =
+              "1e7d635cd1a6d860f642fbc115f6f78ea83c0538d9fc99c25ed50a8722c48dde"
+            {
+              using db = new Database(dbPath)
+              expect(
+                db
+                  .query(`UPDATE __drizzle_migrations_pf SET hash = ?
+                WHERE name = '20261209002226_passkey-user-index'`)
+                  .run(oldHash).changes,
+              ).toBe(1)
+            }
             const rerun = await runPfcliInProcess([
               "migrate",
               DEMO_ORG,
@@ -132,6 +145,13 @@ describe("pfcli migrate", () => {
               dbPath,
             ])
             expect(rerun.status).toBe(0)
+            using db = new Database(dbPath, { readonly: true })
+            expect(
+              db
+                .query(`SELECT hash FROM __drizzle_migrations_pf
+              WHERE name = '20261209002226_passkey-user-index'`)
+                .get(),
+            ).toEqual({ hash: oldHash })
           } else {
             await runWithNodeContext(runMigrate(DEMO_ORG))
           }
@@ -141,6 +161,29 @@ describe("pfcli migrate", () => {
     },
     60_000,
   )
+
+  it("stops before baseline DDL on a partially migrated system database", async () => {
+    const dbPath = makeDbPath()
+    dbPaths.push(dbPath)
+    {
+      using db = new Database(dbPath, { create: true })
+      db.exec(`CREATE TABLE __drizzle_migrations_pf
+        (id INTEGER PRIMARY KEY, hash TEXT NOT NULL, created_at numeric, name text, applied_at text);
+        INSERT INTO __drizzle_migrations_pf (hash, name) VALUES ('old', '20261206214516_mean_magma')`)
+    }
+    const { status, output } = await runPfcliInProcess([
+      "migrate",
+      DEMO_ORG,
+      "--database-path",
+      dbPath,
+    ])
+    expect(status).toBe(1)
+    expect(output).toContain("pre-squash release")
+    using db = new Database(dbPath, { readonly: true })
+    expect(
+      db.query("SELECT name FROM sqlite_schema WHERE type = 'table'").all(),
+    ).toEqual([{ name: "__drizzle_migrations_pf" }])
+  })
 
   it("executes multi-statement migration scripts through the neutral SQL layer", async () => {
     const dbPath = makeDbPath()

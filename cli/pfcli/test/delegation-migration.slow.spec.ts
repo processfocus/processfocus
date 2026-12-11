@@ -22,30 +22,23 @@ const withDatabase = async (
         for (const migration of readMigrationFiles({
           migrationsFolder: SYSTEM_MIGRATIONS_FOLDER,
         })) {
-          // Exercise upgrade of an existing root, not only an empty database.
-          if (
-            migration.sql.some((statement) =>
-              statement.includes("ADD `parent_secret_generation`"),
-            )
-          ) {
-            yield* sql`INSERT INTO pf_org_unit (id, name, org_unit_level, path)
-              VALUES ('org', 'Organisation', 'root', '/')`
-            for (const id of ["root", "child", "leaf", "new"]) {
-              yield* sql`INSERT INTO pf_user (id, provider, sub, last_logged_in)
-                VALUES (${id}, 'google', ${id}, 1)`
-              yield* sql`INSERT INTO pf_provider_user
-                (id, user_id, email, name, first_name, last_name, picture, locale, org_unit_id)
-                VALUES (${id}, ${id}, ${`${id}@example.com`}, ${id}, ${id}, '', '', 'en', 'org')`
-              yield* sql`INSERT INTO pf_delegation
-                (id, owner_provider_user, delegation_name, active_delegation_name)
-                VALUES (${id}, ${id}, ${id}, ${id})`
-            }
-            yield* sql`INSERT INTO pf_secret_generation
-              (id, delegation_id, secret_verifier, secret_issued_at, secret_expires_at)
-              VALUES ('root', 'root', 'root-verifier', 1, 10)`
-          }
           yield* executeMigrationStatements(migration.sql)
         }
+        yield* sql`INSERT INTO pf_org_unit (id, name, org_unit_level, path)
+          VALUES ('org', 'Organisation', 'root', '/')`
+        for (const id of ["root", "child", "leaf", "new"]) {
+          yield* sql`INSERT INTO pf_user (id, provider, sub)
+            VALUES (${id}, 'google', ${id})`
+          yield* sql`INSERT INTO pf_provider_user
+            (id, user_id, email, name, first_name, last_name, picture, locale, org_unit_id)
+            VALUES (${id}, ${id}, ${`${id}@example.com`}, ${id}, ${id}, '', '', 'en', 'org')`
+          yield* sql`INSERT INTO pf_delegation
+            (id, owner_provider_user, delegation_name, active_delegation_name)
+            VALUES (${id}, ${id}, ${id}, ${id})`
+        }
+        yield* sql`INSERT INTO pf_secret_generation
+          (id, delegation_id, secret_verifier, secret_issued_at, secret_expires_at)
+          VALUES ('root', 'root', 'root-verifier', 1, 10)`
         yield* check
       }).pipe(Effect.provide(makeMigrationLayer(join(directory, "pf.db")))),
     )
@@ -64,7 +57,7 @@ const insertChain = Effect.gen(function* () {
     VALUES ('leaf', 'leaf', 'leaf-verifier', 3, 8, 'child')`
 })
 
-// Full migration history and database-trigger regressions belong to slow-test.
+// Exercise the installed triggers on the same Turso engine as local runtimes.
 describe("delegation migrations on real Turso Local", () => {
   it("accepts roots and children while retaining immutable, bounded ancestry", () =>
     withDatabase(
