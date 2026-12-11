@@ -72,6 +72,7 @@
       "project": ["src/**/*.ts", "test/**/*.ts"]
     },
     "packages/sdk": {
+      "entry": ["examples/verify-delivery.ts"],
       "ignore": ["dist/**"]
     },
     "packages/layer-turso-local": {
@@ -137,6 +138,7 @@
         "@modelcontextprotocol/sdk",
         "rxjs",
         "graphql-request",
+        "i18next",
         "next",
         "ulidx",
         "validator",
@@ -196,10 +198,6 @@
     },
     "cli/pforg": {
       "entry": ["src/main.ts", "test/**/*.spec.ts"]
-    },
-    "apps/www": {
-      "entry": ["src/pages/**/*.astro", "astro.config.mjs", "src/analytics.js"],
-      "ignoreDependencies": ["@astrojs/mdx"]
     },
     "apps/frontend": {
       "entry": [

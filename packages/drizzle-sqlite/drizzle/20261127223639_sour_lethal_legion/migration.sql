@@ -1,1 +1,0 @@
-ALTER TABLE `pf_delegation` ADD `view_only` integer DEFAULT false NOT NULL;

@@ -15,6 +15,7 @@ import {
   ORGANISATION_DEPLOY_MANIFEST_FILE,
   ORGANISATION_DEPLOY_MANIFEST_VERSION,
 } from "@pf/process"
+import { createDeployProgressEventSource } from "../src/utils/deploy-progress-subscription"
 import type {
   DeployProgressEventSource,
   DeployProgressEventSourceConfig,
@@ -63,7 +64,7 @@ type RunDeploy = (
     ) => Effect.Effect<ExecutionEventSource>
     createDeployProgressEventSource?: (
       config: DeployProgressEventSourceConfig,
-    ) => Effect.Effect<DeployProgressEventSource>
+    ) => Effect.Effect<DeployProgressEventSource, unknown>
     buildOrg?: (orgPath: string) => Effect.Effect<unknown>
     prepareArtifact?:
       | ((orgPath: string, artifactPath: string) => Effect.Effect<void>)
@@ -2242,6 +2243,92 @@ process.start(entry).end()
     expect(progressSourceClosed).toBe(true)
     expect(executionSourceCreated).toBe(true)
     expect(executionSourceClosed).toBe(true)
+  })
+
+  it("reports the accepted deployment result when AppSync denies live progress", async () => {
+    const orgPath = createTempOrg()
+    tempPaths.push(orgPath)
+    process.env["PFCLI_CREDENTIALS_PATH"] = createCredentialsFile(
+      orgPath,
+      "https://deploy.example.test",
+      new Date(Date.now() + 60_000).toISOString(),
+      createJwt({ aud: "graphql-api", sub: "user-123" }),
+    )
+    let starts = 0
+    globalThis.fetch = createDeployFetchMock({
+      subscriptionTransportKind: "APPSYNC_EVENTS",
+      appSyncEventsHttpHost: "abc123.appsync-api.us-west-2.amazonaws.com",
+      onStartOperationsDeploy: () => {
+        starts++
+      },
+    })
+
+    const progressClosed = Promise.withResolvers<void>()
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (request, server) =>
+        server.upgrade(request)
+          ? undefined
+          : new Response("upgrade required", { status: 400 }),
+      websocket: {
+        message: (socket, data) => {
+          const message: { type: string; id?: string } = JSON.parse(
+            data.toString(),
+          )
+          if (message.type === "connection_init") {
+            socket.send(JSON.stringify({ type: "connection_ack" }))
+          } else if (message.type === "subscribe") {
+            socket.send(
+              JSON.stringify({
+                type: "subscribe_error",
+                id: message.id,
+                errors: [
+                  {
+                    errorType: "UnauthorizedException",
+                    message: "You are not authorized to make this call.",
+                  },
+                ],
+              }),
+            )
+          }
+        },
+        close: () => progressClosed.resolve(),
+      },
+    })
+
+    try {
+      const deploy = await runDeployEffect(
+        orgPath,
+        "project-123",
+        "env-456",
+        {},
+        {
+          createDeployProgressEventSource: (config) =>
+            createDeployProgressEventSource({
+              ...config,
+              realtimeUrl: `ws://${server.hostname}:${server.port}`,
+            }),
+          createExecutionEventSource: () =>
+            Effect.succeed({
+              close: async () => undefined,
+              async *[Symbol.asyncIterator]() {
+                await progressClosed.promise
+                yield executionSnapshot()
+              },
+            }),
+        },
+      )
+      const output = await captureConsoleLogs(async () => {
+        await Effect.runPromise(deploy)
+      })
+      expect(starts).toBe(1)
+      expect(output.join("\n")).toMatch(
+        /waiting for the persisted deployment result[\s\S]*Deployment completed/,
+      )
+    } finally {
+      await server.stop(true)
+    }
   })
 
   it("does not fall back when AppSync deploy progress fails for another reason", async () => {

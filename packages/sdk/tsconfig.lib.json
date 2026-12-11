@@ -20,6 +20,9 @@
       "path": "../process/tsconfig.lib.json"
     },
     {
+      "path": "../form-submission-schema/tsconfig.lib.json"
+    },
+    {
       "path": "../form-schema/tsconfig.lib.json"
     },
     {

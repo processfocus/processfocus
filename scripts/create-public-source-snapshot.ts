@@ -21,9 +21,6 @@ export const PUBLIC_MIRROR_README = "README.md"
 // These exclusions are export policy, not changes to the private source tree.
 export const SNAPSHOT_EXCLUSIONS = [
   PUBLIC_MIRROR_README,
-  "apps/www/cdk",
-  "apps/www/cdk.json",
-  "apps/www/cdk.context.json",
   // These suites exercise private organisation/runtime implementations. Public
   // CLI unit suites and demo build verification remain in the exported workspace.
   "cli/pfcli/test/build.spec.ts",
@@ -32,6 +29,8 @@ export const SNAPSHOT_EXCLUSIONS = [
   "runtime/local/src/job-worker/startup-check.spec.ts",
   "runtime/local/src/graphql-api/delegation-roundtrip.db.spec.ts",
   "packages/auth-local-cedar/test/delegation.spec.ts",
+  // This suite validates examples in the private documentation site.
+  "packages/auth-local-cedar/test/deployment-context.spec.ts",
   "packages/sqlite-operations/test/delegation-management.test.ts",
   "apps/frontend-e2e/src/steps/school-enquiry.steps.ts",
   "apps/frontend-e2e/src/steps/school-terms.steps.ts",
@@ -49,7 +48,8 @@ export const SNAPSHOT_EXCLUSIONS = [
 
 const excludedPath = (path: string): boolean =>
   SNAPSHOT_EXCLUSIONS.some((root) => within(path, root)) ||
-  /(^|\/)(AGENTS|CLAUDE)\.md$/.test(path)
+  // The SDK guide is customer-facing and ships in the npm package.
+  (path !== "packages/sdk/AGENTS.md" && /(^|\/)(AGENTS|CLAUDE)\.md$/.test(path))
 
 const within = (path: string, root: string): boolean =>
   path === root || path.startsWith(`${root}/`)

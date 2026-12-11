@@ -2979,6 +2979,11 @@ export const systemSchema = Effect.gen(function* () {
       // biome-ignore lint/suspicious/noExplicitAny: graphql resolver type mismatch
     } as any,
     OrgUnit: {
+      locale: () =>
+        Effect.map(
+          OrganisationProvider,
+          ({ organisation }) => organisation.locale,
+        ),
       subunits: (parent: ResolversParentTypes["OrgUnit"]) =>
         orgQueries
           .queryChildren(parent.id)

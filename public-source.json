@@ -4,7 +4,6 @@
     "apps/frontend",
     "apps/frontend-e2e",
     "apps/graphql-e2e",
-    "apps/www",
     "cli/generate-rxdb",
     "cli/generate-triggers",
     "cli/pfcli",

@@ -1,6 +1,6 @@
 {
   "name": "@processfocus/cloud-deploy",
-  "version": "0.1.0-next.12",
+  "version": "0.1.0",
   "license": "SEE LICENSE IN LICENSE.md",
   "repository": {
     "type": "git",
@@ -31,6 +31,6 @@
   },
   "publishConfig": {
     "access": "public",
-    "tag": "next"
+    "tag": "latest"
   }
 }

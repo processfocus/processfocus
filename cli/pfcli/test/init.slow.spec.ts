@@ -19,8 +19,8 @@ const PFCLI = join(WORKSPACE_ROOT, "cli/pfcli/src/main.ts")
 const DEV_PASSKEY_SETUP =
   "node_modules/@processfocus/cli/dist/dev-passkey-setup.mjs"
 
-const findPackedTarball = (directory: string, packagePrefix: string) => {
-  const packageDirectory = join(WORKSPACE_ROOT, "dist/packages", directory)
+const findPackedTarball = (packagePrefix: string) => {
+  const packageDirectory = join(WORKSPACE_ROOT, "dist/packages", packagePrefix)
   const tarballs = readdirSync(packageDirectory).filter(
     (file) => file.startsWith(`${packagePrefix}-`) && file.endsWith(".tgz"),
   )
@@ -54,16 +54,10 @@ const scaffoldOrg = (
   tempDirs.push(parentDir)
 
   const orgPath = resolve(parentDir, orgArgument)
-  const packedRuntime = findPackedTarball(
-    "processfocus-runtime",
-    "processfocus-runtime",
-  )
-  const packedSdk = findPackedTarball("processfocus", "processfocus")
-  const packedLocalRuntime = findPackedTarball(
-    "processfocus-runtime-local",
-    "processfocus-runtime-local",
-  )
-  const packedCli = findPackedTarball("processfocus-cli", "processfocus-cli")
+  const packedRuntime = findPackedTarball("processfocus-runtime")
+  const packedSdk = findPackedTarball("processfocus")
+  const packedLocalRuntime = findPackedTarball("processfocus-runtime-local")
+  const packedCli = findPackedTarball("processfocus-cli")
   const env = Object.fromEntries(
     Object.entries(process.env).filter(
       ([name]) => !/_(CLIENT_ID|CLIENT_SECRET)$/.test(name),
@@ -88,6 +82,8 @@ const scaffoldOrg = (
         PFCLI_INIT_SDK_OVERRIDE: `file:${packedSdk}`,
         PFCLI_INIT_LOCAL_RUNTIME_OVERRIDE: `file:${packedLocalRuntime}`,
         PFCLI_INIT_CLI_OVERRIDE: `file:${packedCli}`,
+        PFCLI_INIT_CLOUD_DEPLOY_OVERRIDE: `file:${findPackedTarball("processfocus-cloud-deploy")}`,
+        PFCLI_INIT_HOSTING_CONTRACT_OVERRIDE: `file:${findPackedTarball("processfocus-hosting-contract")}`,
         SQLITE_DATABASE_PATH: "",
         ...credentials,
       },
@@ -130,6 +126,43 @@ describe("pfcli init slow smoke", () => {
     expect(existsSync(orgFilePath)).toBe(true)
     expect(existsSync(customCedarPath)).toBe(true)
     expect(existsSync(join(orgPath, "src/cloud-deploy.ts"))).toBe(false)
+
+    const guide = "node_modules/processfocus/AGENTS.md"
+    expect(readFileSync(join(orgPath, "AGENTS.md"), "utf8")).toContain(
+      `\`${guide}\``,
+    )
+    const installedGuide = readFileSync(join(orgPath, guide), "utf8")
+    const examples =
+      installedGuide.match(/(?<=\]\()\.\/examples\/[^)]+\.ts(?=\))/g) ?? []
+    expect(examples.length).toBeGreaterThan(0)
+    const typecheck = spawnSync(
+      process.execPath,
+      [
+        join(WORKSPACE_ROOT, "node_modules/typescript/lib/tsc.js"),
+        "--noEmit",
+        "--strict",
+        "--module",
+        "NodeNext",
+        "--target",
+        "ES2022",
+        "--lib",
+        "ES2022,DOM,DOM.Iterable,ESNext.Disposable",
+        ...examples.map((example) => join(dirname(guide), example)),
+      ],
+      { cwd: orgPath, encoding: "utf8", timeout: 30_000 },
+    )
+    expect(typecheck.status, typecheck.stdout + typecheck.stderr).toBe(0)
+
+    const verifyExample = spawnSync(
+      process.execPath,
+      ["node_modules/processfocus/examples/verify-delivery.ts"],
+      { cwd: orgPath, encoding: "utf8", timeout: 30_000 },
+    )
+    expect(
+      verifyExample.status,
+      verifyExample.stdout + verifyExample.stderr,
+    ).toBe(0)
+
     const packageJson: unknown = JSON.parse(
       readFileSync(packageJsonPath, "utf8"),
     )

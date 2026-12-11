@@ -30,6 +30,9 @@ test("public export excludes private projects and has self-contained workspace r
       "packages/auth-local-cedar/test/delegation.spec.ts",
     )
     expect(paths).not.toContain(
+      "packages/auth-local-cedar/test/deployment-context.spec.ts",
+    )
+    expect(paths).not.toContain(
       "packages/sqlite-operations/test/delegation-management.test.ts",
     )
     // Hosted identities must not escape in the standalone demo.
@@ -53,7 +56,10 @@ test("public export excludes private projects and has self-contained workspace r
     const manifest = await Bun.file(join(destination, "package.json")).json()
     expect(manifest.workspaces).toContain("examples/demo")
     expect(manifest.workspaces).not.toContain("examples/school")
+    expect(manifest.workspaces).not.toContain("apps/www")
     expect(manifest.scripts.prepare).toBeUndefined()
+    const knip = await Bun.file(join(destination, "knip.json")).json()
+    expect(knip.workspaces["apps/www"]).toBeUndefined()
     const sqliteOperations = await Bun.file(
       join(destination, "packages/sqlite-operations/package.json"),
     ).json()
@@ -74,7 +80,17 @@ test("public export excludes private projects and has self-contained workspace r
         join(destination, "apps/graphql-e2e/steps/index.ts"),
       ).text(),
     ).not.toContain("cloud-org.steps")
-    const lock = await Bun.file(join(destination, "bun.lock")).json()
+    const lock = Bun.JSONC.parse(
+      await Bun.file(join(destination, "bun.lock")).text(),
+    )
+    if (
+      typeof lock !== "object" ||
+      lock === null ||
+      !("workspaces" in lock) ||
+      typeof lock.workspaces !== "object" ||
+      lock.workspaces === null
+    )
+      throw new Error("Expected workspaces in the exported Bun lockfile")
     expect(Object.keys(lock.workspaces).sort()).toEqual(
       ["", ...manifest.workspaces].sort(),
     )

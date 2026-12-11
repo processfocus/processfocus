@@ -1,6 +1,6 @@
 {
   "name": "processfocus",
-  "version": "0.1.0-next.12",
+  "version": "0.1.0",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE.md",
   "repository": {
@@ -10,6 +10,8 @@
   },
   "files": [
     "dist",
+    "examples",
+    "AGENTS.md",
     "README.md",
     "LICENSE.md"
   ],
@@ -56,7 +58,7 @@
   },
   "publishConfig": {
     "access": "public",
-    "tag": "next"
+    "tag": "latest"
   },
   "nx": {
     "tags": [

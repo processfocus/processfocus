@@ -17,7 +17,7 @@ const parse = (path: string, text: string): Record<string, unknown> => {
 }
 
 const privateReference = (value: string): boolean =>
-  /(?:^|[! /"\s])(?:cloud\/|infra\/|runtime\/aws(?:\/|$)|examples\/(?:school|tbsnz)(?:\/|$)|fixtures\/private-consumer(?:\/|$)|\.agents\/|\.claude\/|\.opencode\/|skills\/|apps\/www\/cdk)/.test(
+  /(?:^|[! /"\s])(?:cloud\/|infra\/|runtime\/aws(?:\/|$)|examples\/(?:school|tbsnz)(?:\/|$)|fixtures\/private-consumer(?:\/|$)|\.agents\/|\.claude\/|\.opencode\/|skills\/|apps\/www(?:\/|$))/.test(
     value,
   )
 
@@ -125,29 +125,9 @@ export const preparePublicSourceWorkspace = (
       "{workspaceRoot}/bun.lock",
       "{workspaceRoot}/nx.json",
     ]
-  json("nx.json", nx)
-  const knip = publicConfiguration(read("knip.json"))
-  if (
-    object(knip) &&
-    object(knip["workspaces"]) &&
-    object(knip["workspaces"]["apps/www"])
-  )
-    knip["workspaces"]["apps/www"]["entry"] = [
-      "src/pages/**/*.astro",
-      "astro.config.mjs",
-      "src/analytics.js",
-    ]
-  json("knip.json", knip)
+  json("nx.json", publicConfiguration(nx))
+  json("knip.json", publicConfiguration(read("knip.json")))
   json("biome.json", publicConfiguration(read("biome.json")))
-  const website = read("apps/www/project.json")
-  if (object(website["targets"])) delete website["targets"]["deploy"]
-  json("apps/www/project.json", website)
-  const websitePackage = read("apps/www/package.json")
-  if (object(websitePackage["dependencies"])) {
-    delete websitePackage["dependencies"]["aws-cdk-lib"]
-    delete websitePackage["dependencies"]["constructs"]
-  }
-  json("apps/www/package.json", websitePackage)
   // Only the excluded private delegation-management test uses this adapter.
   const sqliteOperations = read("packages/sqlite-operations/package.json")
   if (object(sqliteOperations["devDependencies"]))
@@ -217,7 +197,9 @@ export const preparePublicSourceWorkspace = (
       )
     json(demoTsconfigPath, demoTsconfig)
   }
-  const lock = read("bun.lock")
+  const lockPath = join(directory, "bun.lock")
+  const lockBefore = readFileSync(lockPath)
+  const lock = parse("bun.lock", lockBefore.toString("utf8"))
   if (!object(lock["workspaces"]) || !object(lock["packages"]))
     throw new Error("Unsupported Bun lockfile structure")
   for (const root of Object.keys(lock["workspaces"])) {
@@ -247,7 +229,16 @@ export const preparePublicSourceWorkspace = (
     if (workspace && !roots.some((root) => root === workspace))
       delete lock["packages"][name]
   }
-  json("bun.lock", lock)
+  // Bun prunes unused packages and adjusts hoisting after workspace removal.
+  writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`)
+  execFileSync(
+    "bun",
+    ["install", "--lockfile-only", "--ignore-scripts", "--offline"],
+    { cwd: directory },
+  )
+  const lockAfter = readFileSync(lockPath)
+  if (!lockBefore.equals(lockAfter))
+    edits.push({ path: "bun.lock", before: lockBefore, after: lockAfter })
   write(
     "mise.toml",
     readFileSync(join(directory, "mise.toml"), "utf8").replace(
@@ -258,7 +249,7 @@ export const preparePublicSourceWorkspace = (
   json("public-source.json", { schemaVersion: 1, projects: roots })
   write(
     "GLOSSARY-MAP.md",
-    "# Glossary map\n\nThis source workspace owns process authoring, generic execution, authentication,\nforms, the Dashboard, local runtime, CLI, and official plugins. The demo and\non-boarding organisations demonstrate authoring. See each project's README\nand the documentation site in apps/www/src/content/docs/.\n",
+    "# Glossary map\n\nThis source workspace owns process authoring, generic execution, authentication,\nforms, the Dashboard, local runtime, CLI, and official plugins. The demo and\non-boarding organisations demonstrate authoring. See each project's README\nand the [documentation site](https://processfocus.com/docs/).\n",
   )
   return edits
 }

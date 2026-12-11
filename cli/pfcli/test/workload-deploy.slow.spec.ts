@@ -45,8 +45,8 @@ const lifetimeMs = lifetimeSeconds * 1000
 
 // Real issuer, trust database, signed evidence, HTTP and WebSocket transports.
 // The hosted deploy worker is represented by a controlled API fixture: it records
-// one dispatch and completes silently, requiring authoritative polling recovery.
-// The successful machine AppSync case also renews the execution socket.
+// one dispatch, emits the AppSync case's initial update immediately, then
+// completes silently, requiring authoritative polling recovery.
 it.each([false, true])(
   "renews a machine deploy using authorized execution updates (AppSync=%s) without replaying dispatch",
   async (appsync) => {
@@ -101,6 +101,8 @@ it.each([false, true])(
           let dispatches = 0
           let startedAt = 0
           let polls = 0
+          const subscriptionReady = Promise.withResolvers<void>()
+          let publishInitialUpdate: (() => void) | undefined
           const apiTokens = new Set<string>()
           const socketTokens = new Set<string>()
           const issuedAssertions: string[] = []
@@ -240,6 +242,7 @@ it.each([false, true])(
                         ? (() => {
                             dispatches++
                             startedAt = Date.now()
+                            publishInitialUpdate?.()
                             return {
                               startOperationsDeploy: {
                                 executionId: "execution-1",
@@ -286,6 +289,34 @@ it.each([false, true])(
                   socket.data.token = token
                   socketTokens.add(token)
                   socket.send(JSON.stringify({ type: "connection_ack" }))
+                } else if (appsync && frame.type === "subscribe") {
+                  publishInitialUpdate = () =>
+                    socket.send(
+                      JSON.stringify({
+                        id: frame.id,
+                        type: "next",
+                        payload: {
+                          data: {
+                            streamExecution: {
+                              documents: [
+                                {
+                                  id: "execution-1",
+                                  status: "Running",
+                                  steps: [
+                                    {
+                                      name: "Running deployment pipeline",
+                                      path: "/deploy",
+                                      status: "Waiting",
+                                    },
+                                  ],
+                                },
+                              ],
+                            },
+                          },
+                        },
+                      }),
+                    )
+                  subscriptionReady.resolve()
                 }
               },
             },
@@ -355,7 +386,15 @@ it.each([false, true])(
                               kind: "GRAPHQL_WS",
                               wsEndpoint: `${baseUrl.replace("http:", "ws:")}/graphql`,
                               accessToken: config.accessToken,
-                            }),
+                            }).pipe(
+                              Effect.tap(() =>
+                                appsync
+                                  ? Effect.promise(
+                                      () => subscriptionReady.promise,
+                                    )
+                                  : Effect.void,
+                              ),
+                            ),
                           createDeployProgressEventSource: () =>
                             Effect.die(
                               "Unexpected auxiliary machine progress subscription",
@@ -373,6 +412,10 @@ it.each([false, true])(
                     write.mockRestore()
                   }
                   expect(dispatches).toBe(1)
+                  if (appsync)
+                    expect(output.join("")).toContain(
+                      "Step Running deployment pipeline: Waiting",
+                    )
                   expect(polls).toBeGreaterThanOrEqual(2)
                   expect(apiTokens.size).toBeGreaterThanOrEqual(3)
                   expect(socketTokens.size).toBeGreaterThanOrEqual(2)

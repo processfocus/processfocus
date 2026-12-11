@@ -13,9 +13,6 @@
       "path": "./apps/graphql-e2e"
     },
     {
-      "path": "./apps/www"
-    },
-    {
       "path": "./cli/generate-rxdb"
     },
     {

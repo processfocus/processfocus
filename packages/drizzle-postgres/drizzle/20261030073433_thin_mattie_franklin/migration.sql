@@ -1,1 +1,0 @@
-ALTER TABLE "pf_oauth_client" ADD COLUMN "workload_trust" jsonb;

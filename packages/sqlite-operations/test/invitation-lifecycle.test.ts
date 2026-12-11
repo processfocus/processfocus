@@ -69,6 +69,20 @@ const run = <A, E>(
   )
 
 describe("invitation lifecycle", () => {
+  it("allows only one active invitation per pending email", () =>
+    run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const insert = (id: string) => sql`INSERT INTO pf_invitation
+        (id, invitation_id, email, invitation_pending_email)
+        VALUES (${id}, ${id}, 'invite@example.test', 'invite@example.test')`
+        yield* insert("first")
+        expect(yield* insert("second").pipe(Effect.isFailure)).toBe(true)
+        yield* sql`UPDATE pf_invitation SET _deleted = 1 WHERE id = 'first'`
+        yield* insert("second")
+      }),
+    ))
+
   const seedPendingInvitation = (email: string) =>
     Effect.gen(function* () {
       const db = yield* TypedSqliteDrizzle

@@ -17,6 +17,7 @@ import {
 } from "../utils/credentials"
 import {
   DEPLOY_PROGRESS_CONNECTION_LOST_MESSAGE,
+  DeployProgressSubscriptionDenied,
   DeployProgressTransportError,
   createDeployProgressEventSource,
 } from "../utils/deploy-progress-subscription"
@@ -307,7 +308,11 @@ const isRecoverableDeployProgressError = (error: CliError): boolean => {
   let cause: unknown = error
   while (cause instanceof CliError) {
     cause = cause.cause
-    if (cause instanceof DeployProgressTransportError) return true
+    if (
+      cause instanceof DeployProgressTransportError ||
+      cause instanceof DeployProgressSubscriptionDenied
+    )
+      return true
   }
   const message = error.message
   const causeMessage =
@@ -779,7 +784,8 @@ export const runDeploy = (
             executionLabel: "deployment",
             timeoutMs: waitTimeoutMs,
             heartbeatMs: DEPLOY_WAIT_HEARTBEAT_MS,
-            hasPendingInitialLine: !readSnapshot,
+            hasPendingInitialLine:
+              !readSnapshot || Boolean(credentials.workload),
             quiet: readSnapshot && !credentials.workload,
             ...(getLastProgressAt ? { getLastProgressAt } : {}),
             formatLogMessage: formatExecutionLogMessage,
@@ -919,51 +925,58 @@ export const runDeploy = (
         })
       }
 
-      // The executionId determines the deploy-progress channel, so the deploy
-      // has to be started before the CLI can subscribe.
-      const deployStart = yield* startDeployment()
-      // Setup can already be running before either subscription is established.
-      yield* Effect.sync(() =>
-        process.stdout.write(
-          formatExecutionLogMessage("Setting up deployment..."),
+      const subscribeToExecution = Effect.acquireRelease(
+        buildExecutionEventSource({
+          credentials,
+          subscriptionTransport: subscriptionTransport.subscriptionTransport,
+          missingUserIdMessage:
+            "CLI access token is missing userId/sub claims required for execution subscriptions.",
+          createExecutionEventSourceImpl,
+        }).pipe(
+          Effect.timeoutOrElse({
+            duration: "30 seconds",
+            orElse: () =>
+              Effect.fail(
+                new CliError({
+                  message:
+                    "Timed out subscribing to deployment execution updates.",
+                }),
+              ),
+          }),
+          Effect.interruptible,
+        ),
+        (source) =>
+          closeExecutionEventSource(
+            source,
+            "Failed to close execution subscription.",
+          ),
+      )
+      const startAndLogDeployment = startDeployment().pipe(
+        Effect.tap(() =>
+          Effect.sync(() =>
+            process.stdout.write(
+              formatExecutionLogMessage("Setting up deployment..."),
+            ),
+          ),
         ),
       )
       const terminalExecution = yield* Effect.scoped(
         Effect.gen(function* () {
-          const executionEventSource = yield* Effect.acquireRelease(
-            buildExecutionEventSource({
-              credentials,
-              subscriptionTransport:
-                subscriptionTransport.subscriptionTransport,
-              missingUserIdMessage:
-                "CLI access token is missing userId/sub claims required for execution subscriptions.",
-              createExecutionEventSourceImpl,
-            }).pipe(
-              Effect.timeoutOrElse({
-                duration: "30 seconds",
-                orElse: () =>
-                  Effect.fail(
-                    new CliError({
-                      message:
-                        "Timed out subscribing to deployment execution updates.",
-                    }),
-                  ),
-              }),
-              Effect.interruptible,
-            ),
-            (source) =>
-              closeExecutionEventSource(
-                source,
-                "Failed to close execution subscription.",
-              ),
-          )
-          // Machine progress comes from project-authorized execution steps.
-          if (credentials.workload)
+          if (credentials.workload) {
+            // Workloads receive execution updates. Be ready before the Backend
+            // can publish the first step, which may be its only nonterminal event.
+            const executionEventSource = yield* subscribeToExecution
+            const deployStart = yield* startAndLogDeployment
             return yield* waitForExecutionResult(
               executionEventSource,
               deployStart.executionId,
               true,
             )
+          }
+
+          // The human progress channel is addressed by the new execution ID.
+          const deployStart = yield* startAndLogDeployment
+          const executionEventSource = yield* subscribeToExecution
           let lastProgressAt = Date.now()
           return yield* Effect.raceFirst(
             waitForExecutionResult(
@@ -983,9 +996,9 @@ export const runDeploy = (
               Effect.catch((error) =>
                 isRecoverableDeployProgressError(error)
                   ? Console.log(
-                      formatExecutionLogMessage(
-                        "Deploy progress stream closed or quiet; waiting for the persisted deployment result...",
-                      ),
+                      `\n${formatExecutionLogMessage(
+                        "Live deploy progress unavailable; waiting for the persisted deployment result...",
+                      )}`,
                     ).pipe(Effect.andThen(Effect.never))
                   : Effect.fail(error),
               ),

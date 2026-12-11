@@ -10,6 +10,7 @@ import { BrowserOnly } from "@/components/browser-only"
 import { FeaturePermissionsProvider } from "@/components/feature-permissions-provider"
 import { Header, navigation } from "@/components/Header"
 import { OrgSettingsProvider } from "@/components/org-settings-provider"
+import { PlatformLocaleContext } from "@/components/platform-locale-context"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { getSessionCacheScope } from "@/lib/auth/session-cache-scope"
 import type { CurrentProviderUser } from "@/lib/current-provider-user"
@@ -92,7 +93,16 @@ export function AppShell({
                 />
                 <main className="flex-1 px-4 pt-4 pb-10 sm:px-8 sm:pt-6 sm:pb-16 lg:px-12">
                   <DevImportCompletedProvider>
-                    <ListRefreshProvider>{children}</ListRefreshProvider>
+                    <ListRefreshProvider>
+                      <PlatformLocaleContext.Provider
+                        value={{
+                          readerLocale: providerUser?.locale,
+                          organisationLocale: orgIdentity?.locale,
+                        }}
+                      >
+                        {children}
+                      </PlatformLocaleContext.Provider>
+                    </ListRefreshProvider>
                   </DevImportCompletedProvider>
                 </main>
               </div>

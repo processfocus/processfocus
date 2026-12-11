@@ -17,7 +17,6 @@ export const PUBLIC_SOURCE_PROJECT_ROOTS = [
   "apps/frontend",
   "apps/frontend-e2e",
   "apps/graphql-e2e",
-  "apps/www",
   "cli/generate-rxdb",
   "cli/generate-triggers",
   "cli/pfcli",
@@ -96,6 +95,7 @@ export const PUBLIC_SOURCE_PROJECT_ROOTS = [
 ] as const
 
 export const PRIVATE_SOURCE_PROJECT_ROOTS = [
+  "apps/www",
   "cloud/accounting",
   "cloud/access-review-inventory-role",
   "cloud/access-review-management-role",
@@ -162,6 +162,7 @@ export const VERIFIED_BUNDLED_DEPENDENCIES = {
     "@pf/auth-config",
     "@pf/business-calendar",
     "@pf/form-schema",
+    "@pf/form-submission-schema",
     "@pf/frontend-manifest",
     "@pf/frontend-plugin-host",
     "@pf/process",
