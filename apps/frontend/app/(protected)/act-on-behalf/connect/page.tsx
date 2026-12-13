@@ -7,7 +7,12 @@ import {
   getDelegationIssuanceEligibility,
   updateDelegation,
 } from "../actions"
-import { ConsentForm } from "./consent-form"
+import {
+  ConsentError,
+  type ConsentFailure,
+  ConsentForm,
+  ConsentHeading,
+} from "./consent-form"
 import { getSessionWithTokenAndExpiry } from "@/lib/auth/session"
 import { withSessionRetry } from "@/lib/auth/with-session-retry"
 import {
@@ -16,16 +21,9 @@ import {
   readAuthorization,
 } from "@/lib/mcp/oauth"
 import { mcpOriginForHost } from "@/lib/mcp/origin"
+import { getServerTranslator } from "@/lib/server-platform-translations"
 
 export const instant = false
-
-type ConsentFailure =
-  | Extract<
-      Awaited<ReturnType<typeof readAuthorization>>,
-      { kind: "error" }
-    >["reason"]
-  | "host_mismatch"
-  | "no_session"
 
 const signInMessage = "Sign in with your own account to connect this app."
 
@@ -36,11 +34,12 @@ async function Connect({
 }) {
   const query = new URLSearchParams()
   for (const [key, value] of Object.entries(await searchParams)) {
-    if (typeof value !== "string") return <p>Invalid connection request.</p>
+    if (typeof value !== "string")
+      return <ConsentError reason="invalid_request" />
     query.set(key, value)
   }
   const requestId = randomUUID()
-  const reject = (reason: ConsentFailure, message: string) => {
+  const reject = (reason: ConsentFailure) => {
     const clientId = query.get("client_id")
     console.warn(
       JSON.stringify({
@@ -52,20 +51,15 @@ async function Connect({
         ...(isMcpClientId(clientId) ? { clientId } : {}),
       }),
     )
-    return <p>{message}</p>
+    return <ConsentError reason={reason} />
   }
   const origin = mcpOriginForHost((await headers()).get("host"))
-  if (!origin)
-    return reject(
-      "host_mismatch",
-      "This connection must be opened on the organisation's Backend address.",
-    )
+  if (!origin) return reject("host_mismatch")
   const authorization = await readAuthorization(query, origin)
-  if (authorization.kind === "error")
-    return reject(authorization.reason, authorization.message)
+  if (authorization.kind === "error") return reject(authorization.reason)
   const { flow } = authorization
   const session = await getSessionWithTokenAndExpiry()
-  if (!session) return reject("no_session", signInMessage)
+  if (!session) return reject("no_session")
   const ownerId = session.userId
   const deadline = Date.now() + 600_000
   const human =
@@ -79,12 +73,14 @@ async function Connect({
   async function confirm(data: FormData) {
     "use server"
     const current = await getSessionWithTokenAndExpiry()
-    if (!current || current.userId !== ownerId || Date.now() >= deadline)
+    if (!current || current.userId !== ownerId || Date.now() >= deadline) {
+      const t = await getServerTranslator()
       return {
         kind: "error" as const,
         blocked: true as const,
-        message: "Sign in and restart the app connection.",
+        message: t("Sign in and restart the app connection."),
       }
+    }
     const callback = new URL(flow.redirect)
     if (flow.state !== null) callback.searchParams.set("state", flow.state)
     if (data.get("decision") === "deny") {
@@ -98,8 +94,13 @@ async function Connect({
         message: signInMessage,
       }
     const access = data.get("access")
-    if (access !== "read" && !(access === "act" && flow.allowAct))
-      return { kind: "error" as const, message: "Choose a valid access level." }
+    if (access !== "read" && !(access === "act" && flow.allowAct)) {
+      const t = await getServerTranslator()
+      return {
+        kind: "error" as const,
+        message: t("Choose a valid access level."),
+      }
+    }
     const result = await createDelegation(
       {
         requestId,
@@ -137,25 +138,27 @@ async function Connect({
         { operation: "revoke", id, generationId, expectedName: name },
         ownerId,
       )
+      const t = await getServerTranslator()
       return {
         kind: "error" as const,
         message:
           revoked.kind === "success"
-            ? "The connection failed. Restart the connection from your app."
-            : `The connection could not be confirmed. Check ${name} in Act on behalf before trying again.`,
+            ? t("The connection failed. Restart the connection from your app.")
+            : t(
+                "The connection could not be confirmed. Check {{name}} in Act on behalf before trying again.",
+                { name },
+              ),
       }
     }
     redirect(callback.href)
   }
   return (
     <main className="mx-auto max-w-xl space-y-4 p-6">
-      <h1 className="text-2xl font-semibold">Connect {flow.name}?</h1>
-      {"email" in session && (
-        <p>
-          Signed in as {session.email} on {origin}. This app will act as a
-          Delegation for seven days. You can revoke it in Act on behalf.
-        </p>
-      )}
+      <ConsentHeading
+        name={flow.name}
+        email={"email" in session ? session.email : undefined}
+        origin={origin}
+      />
       <ConsentForm
         confirm={confirm}
         defaultName={flow.name}

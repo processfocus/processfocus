@@ -988,7 +988,7 @@ export const runImport = (orgPath: string, options: RunImportOptions = {}) =>
             ? Effect.gen(function* () {
                 const issuerUrl = explicitIssuerUrl ?? resolveIssuerUrl(!init)
                 const clientIds = cloudAppJwts
-                  ? ["frontend", "dashboard", "console"]
+                  ? ["dashboard", "console"]
                   : [getClientId()]
                 const audience = cloudAppJwts ? "graphql-api" : getAudience()
                 for (const clientId of clientIds) {

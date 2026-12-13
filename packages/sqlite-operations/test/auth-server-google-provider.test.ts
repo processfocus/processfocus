@@ -91,22 +91,23 @@ const runGoogleLogin = (
               configurations: {
                 external: {
                   ...external,
+                  query: { prompt: "select_account" },
                   consoleWorkspaceDomains: workspace.allowedWorkspaceDomains,
-                  clients: [consoleClient, splitConsoleClient].map(
-                    ({ id, redirectUri }) => ({ clientId: id, redirectUri }),
-                  ),
+                  clients: [
+                    {
+                      clientId: splitConsoleClient.id,
+                      redirectUri: REDIRECT_URI,
+                    },
+                  ],
                 },
                 workspace: {
                   ...workspace,
-                  clients: [
-                    sharedDashboardClient,
-                    dashboardClient,
-                    legacyConsoleWorkspace,
-                    splitConsoleWorkspace,
-                  ].map(({ id, redirectUri }) => ({
-                    clientId: id,
-                    redirectUri,
-                  })),
+                  clients: [dashboardClient, splitConsoleWorkspace].map(
+                    ({ id, redirectUri }) => ({
+                      clientId: id,
+                      redirectUri,
+                    }),
+                  ),
                 },
               },
             }
@@ -151,14 +152,18 @@ const runGoogleLogin = (
     const { app: issuerApp, runtime } = yield* createAuthenticationServer({
       clients: splitClients
         ? [
-            {
-              id: consoleClient.id,
-              redirectUris: [
-                REDIRECT_URI,
-                DASHBOARD_REDIRECT_URI,
-                legacyConsoleWorkspace.redirectUri,
-              ],
-            },
+            ...(!options.named
+              ? [
+                  {
+                    id: consoleClient.id,
+                    redirectUris: [
+                      REDIRECT_URI,
+                      DASHBOARD_REDIRECT_URI,
+                      legacyConsoleWorkspace.redirectUri,
+                    ],
+                  },
+                ]
+              : []),
             { id: dashboardClient.id, redirectUris: [DASHBOARD_REDIRECT_URI] },
             {
               id: splitConsoleClient.id,
@@ -180,7 +185,7 @@ const runGoogleLogin = (
     const auth = createTestApp(issuerApp, { runtime })
     if (splitClients) {
       for (const { id } of [
-        consoleClient,
+        ...(!options.named ? [consoleClient] : []),
         dashboardClient,
         splitConsoleClient,
       ]) {
@@ -231,7 +236,8 @@ const runGoogleLogin = (
     const login = Effect.fnUntraced(function* (
       googleRevalidationSubject?: string,
       {
-        application = options.application ?? consoleClient,
+        application = options.application ??
+          (options.named ? splitConsoleClient : consoleClient),
         omitAuthorizationCookie = false,
         audience,
         callbackPath,
@@ -273,8 +279,10 @@ const runGoogleLogin = (
         : "https://auth.example.com/oauth/google/callback"
       expect(googleUrl.searchParams.get("client_id")).toBe(google.clientID)
       expect(googleUrl.searchParams.get("redirect_uri")).toBe(expectedCallback)
+      const interactivePrompt =
+        options.named && !isWorkspace ? "select_account" : null
       expect(googleUrl.searchParams.get("prompt")).toBe(
-        googleRevalidationSubject ? "none" : null,
+        googleRevalidationSubject ? "none" : interactivePrompt,
       )
       expect(googleUrl.searchParams.get("login_hint")).toBe(
         googleRevalidationSubject ?? null,
@@ -416,13 +424,10 @@ describe("auth-server Google verified human identity", () => {
 
         for (const [application, configuration, domain, consoleMember] of [
           [dashboardClient, "workspace", "processfocus.com", false],
-          [sharedDashboardClient, "workspace", "processfocus.com", false],
           [splitConsoleWorkspace, "workspace", "processfocus.com", true],
-          [legacyConsoleWorkspace, "workspace", "processfocus.com", true],
           [splitConsoleClient, "external", "processfocus.com", true],
-          [consoleClient, "external", "processfocus.com", true],
           [splitConsoleClient, "external", "other.example.com", false],
-          [consoleClient, "external", undefined, false],
+          [splitConsoleClient, "external", undefined, false],
         ] as const) {
           claims["hd"] = domain
           const { callbackResponse, challenge, client } = yield* login(
@@ -437,36 +442,32 @@ describe("auth-server Google verified human identity", () => {
           target.searchParams.delete("state")
           expect(target.href).toBe(application.redirectUri)
           expect(code).not.toBeNull()
-          if (application.id !== "frontend") {
-            const otherClient = yield* clientFor(
-              application.id === dashboardClient.id
-                ? splitConsoleClient.id
-                : dashboardClient.id,
-            )
-            const wrongExchange = yield* Effect.promise(() =>
-              otherClient.exchange(
-                code!,
-                application.redirectUri,
-                challenge.verifier,
-              ),
-            )
-            if (!wrongExchange.err)
-              throw new Error("Wrong app redeemed the authorization code")
-            expect(wrongExchange.err.message).toContain(
-              "Client is not authorized",
-            )
-          }
+          const otherClient = yield* clientFor(
+            application.id === dashboardClient.id
+              ? splitConsoleClient.id
+              : dashboardClient.id,
+          )
+          const wrongExchange = yield* Effect.promise(() =>
+            otherClient.exchange(
+              code!,
+              application.redirectUri,
+              challenge.verifier,
+            ),
+          )
+          if (!wrongExchange.err)
+            throw new Error("Wrong app redeemed the authorization code")
+          expect(wrongExchange.err.message).toContain(
+            "Client is not authorized",
+          )
           const exchanged = yield* Effect.promise(() =>
             client.exchange(code!, application.redirectUri, challenge.verifier),
           )
           if (exchanged.err) throw exchanged.err
           expect(decodeJwt(exchanged.tokens.access).aud).toBe("graphql-api")
-          if (application.id !== "frontend") {
-            const cli = yield* Effect.promise(() =>
-              client.refresh(exchanged.tokens.refresh, { scope: "cli" }),
-            )
-            expect(cli.err).toBe(false)
-          }
+          const cli = yield* Effect.promise(() =>
+            client.refresh(exchanged.tokens.refresh, { scope: "cli" }),
+          )
+          expect(cli.err).toBe(false)
           const verified = yield* Effect.promise(() =>
             client.verify(subjects, exchanged.tokens.access),
           )
@@ -562,7 +563,7 @@ describe("auth-server Google verified human identity", () => {
           expect(wrongClientCallback.authorizationResponse.status).toBe(400)
         }
         const namedRoute = yield* startLogin({
-          application: consoleClient,
+          application: splitConsoleClient,
           provider: "google-workspace",
         })
         expect(
@@ -622,8 +623,6 @@ describe("auth-server Google verified human identity", () => {
   it.each([
     [dashboardClient, undefined],
     [dashboardClient, "other.example.com"],
-    [sharedDashboardClient, undefined],
-    [sharedDashboardClient, "other.example.com"],
   ] as const)(
     "rejects Workspace sign-in for %j with signed hd %s",
     async (application, hd) => {
@@ -686,7 +685,11 @@ describe("auth-server Google verified human identity", () => {
       await Effect.runPromise(
         Effect.gen(function* () {
           const application =
-            configuration === "workspace" ? dashboardClient : consoleClient
+            binding === "legacy"
+              ? consoleClient
+              : binding === "workspace"
+                ? dashboardClient
+                : splitConsoleClient
           const behavior = {
             invalidNonce: false,
             named: binding !== "legacy",

@@ -1,5 +1,5 @@
 import { CloudAssembly } from "aws-cdk-lib/cx-api"
+import { registerCdkTestCleanup } from "./test-temp.mjs"
 import { afterAll } from "bun:test"
 
-// Bun does not reliably run CDK's process exit hook.
-afterAll(CloudAssembly.cleanupTemporaryDirectories)
+registerCdkTestCleanup(CloudAssembly, afterAll)

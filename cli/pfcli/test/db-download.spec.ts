@@ -1,13 +1,8 @@
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect } from "effect"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import {
   type SyncDatabaseOpts,
   runDownloadDb,
@@ -101,7 +96,7 @@ describe("pfcli db download", () => {
     globalThis.fetch = originalFetch
 
     for (const p of tempPaths) {
-      rmSync(p, { recursive: true, force: true })
+      cleanupTempPathSync(p)
     }
     tempPaths.length = 0
 

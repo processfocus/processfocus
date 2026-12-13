@@ -1,4 +1,7 @@
+"use client"
+
 import { Handle, type NodeProps, Position } from "@xyflow/react"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import {
   DEFAULT_STEP_COLORS,
   SYSTEM_STEP_COLORS,
@@ -21,6 +24,8 @@ const HANDLE_CLASS_NAME =
  * Step names lead; roles are shown in the fixed swimlane column.
  */
 export function StepNode({ data }: NodeProps) {
+  const t = usePlatformTranslator()
+
   // Safe type assertion: data is guaranteed to be WorkflowStepData based on
   // how step nodes are created with proper typing in layout.ts
   const stepData = data as unknown as WorkflowStepData
@@ -56,8 +61,8 @@ export function StepNode({ data }: NodeProps) {
       ))}
       {(stepData.isStartStep || stepData.isEndStep) && (
         <div className="flex gap-2 text-[11px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
-          {stepData.isStartStep && <span>Start</span>}
-          {stepData.isEndStep && <span>End</span>}
+          {stepData.isStartStep && <span>{t("Start")}</span>}
+          {stepData.isEndStep && <span>{t("End")}</span>}
         </div>
       )}
       <p className="text-base font-semibold text-slate-900 dark:text-slate-100">

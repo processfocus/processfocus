@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp } from "node:fs/promises"
 import { join } from "node:path"
 import { eq } from "drizzle-orm"
 import { alias, sqliteTable, text } from "drizzle-orm/sqlite-core"
@@ -9,6 +9,7 @@ import { ListRefreshEvents } from "@pf/graphql-api"
 import { makeTursoLive } from "@pf/layer-turso-local"
 import { List, Organisation, Role, markRawSqlWrite } from "@pf/process"
 import { makeSqliteDrizzle } from "@pf/service-drizzle-sqlite"
+import { cleanupTempPath } from "../../../../scripts/test-temp.mjs"
 import {
   ListRefreshEventsLive,
   localCommittedTables,
@@ -61,7 +62,7 @@ async function withDatabase<A, E>(
   try {
     return await Effect.runPromise(test.pipe(Effect.provide(services)))
   } finally {
-    await rm(directory, { force: true, recursive: true })
+    await cleanupTempPath(directory)
   }
 }
 

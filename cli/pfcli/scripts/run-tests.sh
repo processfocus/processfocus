@@ -4,7 +4,8 @@ set -euo pipefail
 
 export PFCLI_TEST_FIXTURE_ROOT
 PFCLI_TEST_FIXTURE_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/pfcli-fixtures-XXXXXX")"
-trap 'rm -rf -- "$PFCLI_TEST_FIXTURE_ROOT"' EXIT
+source ../../scripts/test-temp.sh
+trap 'cleanup_temp_path "$PFCLI_TEST_FIXTURE_ROOT"' EXIT
 
 shopt -s nullglob
 

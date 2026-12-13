@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DateTime, Effect, Layer } from "effect"
@@ -43,6 +43,7 @@ import {
   SqliteGraphqlDbOperationsLive,
 } from "@pf/sqlite-operations"
 import { TodoSummaryComputationLive } from "@pf/todo-summary"
+import { cleanupTempPathSync } from "../../../../scripts/test-temp.mjs"
 import { Database } from "bun:sqlite"
 import { expect, it } from "bun:test"
 
@@ -278,7 +279,7 @@ for (const queue of [
         ),
       )
     } finally {
-      rmSync(directory, { recursive: true, force: true })
+      cleanupTempPathSync(directory)
     }
   })
 }

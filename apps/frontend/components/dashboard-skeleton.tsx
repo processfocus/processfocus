@@ -1,4 +1,9 @@
+"use client"
+
+import { usePlatformTranslator } from "@/components/platform-locale-context"
+
 export function DashboardSkeleton() {
+  const t = usePlatformTranslator()
   return (
     <div className="flex-1 overflow-y-auto">
       <div className="flex items-center justify-center py-12">
@@ -8,7 +13,7 @@ export function DashboardSkeleton() {
             aria-hidden="true"
           />
           <p className="mt-4 text-sm text-slate-500 dark:text-slate-400">
-            Loading dashboard...
+            {t("Loading dashboard...")}
           </p>
         </output>
       </div>

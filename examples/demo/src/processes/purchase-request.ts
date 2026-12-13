@@ -13,11 +13,14 @@ import {
 import {
   purchaseApprovalForm,
   purchaseRequestForm,
-} from "./purchase-request-form"
-import { procurementApprovalForm, purchaseForm } from "./purchase-request-forms"
-import { DemoOperations } from "./schema"
-import { purchaseOrder } from "./schema/schema"
-import { TypedDemoDrizzle } from "./schema/typed-drizzle"
+} from "../forms/purchase-request-form"
+import {
+  procurementApprovalForm,
+  purchaseForm,
+} from "../forms/purchase-request-forms"
+import { DemoOperations } from "../schema"
+import { purchaseOrder } from "../schema/schema"
+import { TypedDemoDrizzle } from "../schema/typed-drizzle"
 
 export class PurchaseRequest extends Process {
   constructor(
@@ -37,7 +40,7 @@ export class PurchaseRequest extends Process {
       name: "Submit purchase request",
       form: purchaseRequestForm,
       browser: {
-        entrypoint: "src/purchase-request-form.ts",
+        entrypoint: "src/forms/purchase-request-form.ts",
         exportName: "purchaseRequestForm",
       },
       onSubmit: (input) =>
@@ -106,7 +109,7 @@ export class PurchaseRequest extends Process {
       name: "Approve purchase request",
       form: purchaseApprovalForm,
       browser: {
-        entrypoint: "src/purchase-request-form.ts",
+        entrypoint: "src/forms/purchase-request-form.ts",
         exportName: "purchaseApprovalForm",
       },
       bindings: (state) => ({
@@ -124,7 +127,7 @@ export class PurchaseRequest extends Process {
       name: "Approve expensive purchase request",
       form: procurementApprovalForm,
       browser: {
-        entrypoint: "src/purchase-request-forms.ts",
+        entrypoint: "src/forms/purchase-request-forms.ts",
         exportName: "procurementApprovalForm",
       },
       summary: (state, context) => ({
@@ -164,7 +167,7 @@ export class PurchaseRequest extends Process {
       name: "Execute purchase",
       form: purchaseForm,
       browser: {
-        entrypoint: "src/purchase-request-forms.ts",
+        entrypoint: "src/forms/purchase-request-forms.ts",
         exportName: "purchaseForm",
       },
       summary: (state) => ({

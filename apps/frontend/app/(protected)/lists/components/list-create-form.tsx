@@ -1,12 +1,12 @@
 "use client"
 
 import { useQuery } from "@tanstack/react-query"
-import { ClientError } from "graphql-request"
 import { useContext } from "react"
 import type { FieldError, FormActionsContext } from "@pf/form"
 import { Button } from "@pf/shadcn-components"
 import { ListSchemaForm } from "./list-schema-form"
 import { useListRefresh } from "@/app/(protected)/lists/lib/list-refresh-provider"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import {
   Dialog,
   DialogContent,
@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { DevFormRevision } from "@/lib/dev/form-revision"
+import { submissionErrors } from "@/lib/errors/get-display-error-message"
 import { useGraphqlClient } from "@/lib/graphql/client-provider"
 import {
   assertGraphqlName,
@@ -38,13 +39,14 @@ export function ListCreateButton({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const t = usePlatformTranslator()
   return (
     <>
-      <Button onClick={() => onOpenChange(true)}>Create record</Button>
+      <Button onClick={() => onOpenChange(true)}>{t("Create record")}</Button>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Create {name}</DialogTitle>
+            <DialogTitle>{t("Create {{name}}", { name })}</DialogTitle>
           </DialogHeader>
           {open ? (
             <ListCreateForm
@@ -65,6 +67,7 @@ function ListCreateForm({
   listPath: string
   onClose: () => void
 }) {
+  const t = usePlatformTranslator()
   const client = useGraphqlClient()
   const refreshState = useListRefresh()
   const formRevision = useContext(DevFormRevision)
@@ -74,16 +77,16 @@ function ListCreateForm({
       (await client.request(listCreateFormMetadataQuery, { listPath }))
         .listCreateFormMetadata,
   })
-  if (metadata.isPending) return <p>Loading form…</p>
+  if (metadata.isPending) return <p>{t("Loading form…")}</p>
   if (metadata.isError)
     return (
       <p role="alert">
-        Could not load the form.{" "}
-        <Button onClick={() => metadata.refetch()}>Retry</Button>
+        {t("Could not load the form.")}{" "}
+        <Button onClick={() => metadata.refetch()}>{t("Retry")}</Button>
       </p>
     )
   if (!metadata.data)
-    return <p role="alert">You cannot create records in this List.</p>
+    return <p role="alert">{t("You cannot create records in this List.")}</p>
   const data = metadata.data
   const options = {
     draftId: `list-create-${listPath}`,
@@ -102,35 +105,11 @@ function ListCreateForm({
         onClose()
         return undefined
       } catch (error) {
-        if (error instanceof ClientError) {
-          const extensions = error.response.errors?.[0]?.extensions
-          const errors = extensions?.["errors"]
-          if (
-            extensions?.["code"] === "InputValidationError" &&
-            Array.isArray(errors)
-          ) {
-            const fieldErrors: FieldError[] = []
-            for (const item of errors) {
-              if (
-                typeof item === "object" &&
-                item !== null &&
-                "field" in item &&
-                "message" in item &&
-                typeof item.field === "string" &&
-                typeof item.message === "string"
-              ) {
-                fieldErrors.push({ field: item.field, message: item.message })
-              }
-            }
-            if (fieldErrors.length) return fieldErrors
-          }
-        }
-        return [
-          {
-            field: "",
-            message: "Could not create the record. Please try again.",
-          },
-        ]
+        return submissionErrors(
+          error,
+          t("Could not create the record. Please try again."),
+          t,
+        )
       }
     },
     renderActions: ({ formState, clearLocalStorage }: FormActionsContext) => (
@@ -144,10 +123,10 @@ function ListCreateForm({
           }}
           disabled={formState.isSubmitting}
         >
-          Cancel
+          {t("Cancel")}
         </Button>
         <Button type="submit" disabled={formState.isSubmitting}>
-          {formState.isSubmitting ? "Creating…" : "Create"}
+          {formState.isSubmitting ? t("Creating…") : t("Create")}
         </Button>
       </div>
     ),

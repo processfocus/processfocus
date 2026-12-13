@@ -3,6 +3,7 @@
 import { useMutation } from "@tanstack/react-query"
 import { ClientError } from "graphql-request"
 import {
+  AlertCircle,
   Check,
   ChevronsUpDown,
   Download,
@@ -46,6 +47,7 @@ import {
   CollectionTableCard,
   type CollectionTableColumn,
 } from "@/components/collections/collection-table-card"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { useDevImportRevision } from "@/lib/dev/import-completed-query-invalidation"
 import { useGraphqlClient } from "@/lib/graphql/client-provider"
 import {
@@ -115,10 +117,11 @@ function SelectField({
   disabled,
   onChange,
 }: SelectFieldProps) {
+  const t = usePlatformTranslator()
   const [open, setOpen] = useState(false)
   const displayedOptions =
     value === "" || options.includes(value) ? options : [value, ...options]
-  const ariaLabel = `Update ${label.toLowerCase()}`
+  const ariaLabel = t("Update {{label}}", { label: label.toLowerCase() })
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -156,7 +159,7 @@ function SelectField({
                       value === opt ? "opacity-100" : "opacity-0",
                     )}
                   />
-                  {opt === "" ? "No value" : opt}
+                  {opt === "" ? t("No value") : opt}
                 </CommandItem>
               ))}
             </CommandGroup>
@@ -204,21 +207,28 @@ function useDebounce<T>(value: T, delay: number): T {
   return debouncedValue
 }
 
-function getExportErrorMessage(error: unknown): string {
+function getExportErrorMessage(
+  error: unknown,
+  t: ReturnType<typeof usePlatformTranslator>,
+): string {
   if (error instanceof ClientError) {
     const code = error.response.errors?.[0]?.extensions?.["code"]
 
     switch (code) {
       case "ExportRowLimitError":
-        return "This list has more than 10,000 rows, so it can't be exported as CSV."
+        return t(
+          "This list has more than 10,000 rows, so it can't be exported as CSV.",
+        )
       case "ExportNonScalarError":
-        return "This list contains nested data that can't be exported as CSV yet."
+        return t(
+          "This list contains nested data that can't be exported as CSV yet.",
+        )
       case "ListNotFoundError":
-        return "This list was not found or you no longer have access to it."
+        return t("This list was not found or you no longer have access to it.")
     }
   }
 
-  return "Export failed"
+  return t("Export failed")
 }
 
 function parseFieldOptions(
@@ -247,6 +257,7 @@ export function ListControlsClient({
   filter,
   sort,
 }: ListControlsClientProps) {
+  const t = usePlatformTranslator()
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useListSearchParams()
@@ -313,10 +324,10 @@ export function ListControlsClient({
       })
       triggerDownload(result.downloadUrl)
     } catch (err) {
-      setExportError(getExportErrorMessage(err))
+      setExportError(getExportErrorMessage(err, t))
     }
     setExporting(false)
-  }, [client, listPath, sort, filter])
+  }, [client, listPath, sort, filter, t])
 
   return (
     <>
@@ -386,7 +397,7 @@ export function ListControlsClient({
             variant="ghost"
             size="icon"
             onClick={refreshList}
-            aria-label="Refresh list"
+            aria-label={t("Refresh list")}
           >
             <RotateCw className="h-4 w-4" />
           </Button>
@@ -395,14 +406,14 @@ export function ListControlsClient({
             size="sm"
             onClick={handleExportCsv}
             disabled={exporting}
-            aria-label="Export CSV"
+            aria-label={t("Export CSV")}
           >
             {exporting ? (
               <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
             ) : (
               <Download className="mr-1.5 h-4 w-4" />
             )}
-            Export CSV
+            {t("Export CSV")}
           </Button>
         </div>
         {currentList.purpose && (
@@ -420,7 +431,7 @@ export function ListControlsClient({
               type="text"
               value={inputValue}
               onChange={(event) => setInputValue(event.target.value)}
-              placeholder="Filter results..."
+              placeholder={t("Filter results...")}
               className="pl-10 pr-10"
             />
             {inputValue ? (
@@ -428,7 +439,7 @@ export function ListControlsClient({
                 type="button"
                 onClick={() => setInputValue("")}
                 className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-300"
-                aria-label="Clear filter"
+                aria-label={t("Clear filter")}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -441,14 +452,14 @@ export function ListControlsClient({
         <div className="mb-4 rounded-lg bg-red-50 p-4 text-red-700 dark:bg-red-900/20 dark:text-red-400">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="font-medium">Export failed</p>
+              <p className="font-medium">{t("Export failed")}</p>
               <p className="text-sm">{exportError}</p>
             </div>
             <button
               type="button"
               className="rounded p-1 text-red-700 transition hover:bg-red-100 dark:text-red-400 dark:hover:bg-red-900/40"
               onClick={() => setExportError(null)}
-              aria-label="Dismiss export error"
+              aria-label={t("Dismiss export error")}
             >
               <X className="h-4 w-4" />
             </button>
@@ -462,6 +473,7 @@ export function ListControlsClient({
 export function ListTableClient(
   props: ListTableClientProps & { readonly filter: string },
 ) {
+  const t = usePlatformTranslator()
   const state = useListRefresh()
   const searchParams = useListSearchParams()
   const page = parseListPageNumber(searchParams.get("page") ?? undefined, 1)
@@ -527,19 +539,22 @@ export function ListTableClient(
     url.searchParams.set("page", String(result.data.page))
     window.history.replaceState(null, "", `${url.pathname}${url.search}`)
   }, [result, variables.page, props.listPath])
-  if (result.kind === "loading") return <p role="status">Refreshing list…</p>
+  if (result.kind === "loading")
+    return <p role="status">{t("Refreshing list…")}</p>
   if (result.kind === "error")
     return (
       <div
         role="alert"
         className="rounded-lg bg-red-50 p-4 text-red-700 dark:bg-red-900/20 dark:text-red-400"
       >
-        <p>Could not refresh the List. Any submitted changes were saved.</p>
+        <p>
+          {t("Could not refresh the List. Any submitted changes were saved.")}
+        </p>
         <Button
           variant="outline"
           onClick={() => state.invalidate(props.listPath)}
         >
-          Retry
+          {t("Retry")}
         </Button>
       </div>
     )
@@ -619,6 +634,7 @@ function ListBrowsingTableView({
   onSortChange,
 }: ListBrowsingTableViewProps) {
   "use memo"
+  const t = usePlatformTranslator()
 
   const columns: CollectionTableColumn<Record<string, unknown>>[] =
     currentList.outputColumns
@@ -655,7 +671,7 @@ function ListBrowsingTableView({
         if (!currentList.itemQueryName || !item["id"]) return null
         return `/lists/item/${encodeURIComponent(String(item["id"]))}?list=${encodeURIComponent(listPath)}`
       }}
-      emptyMessage="No items found"
+      emptyMessage={t("No items found")}
     />
   )
 }
@@ -666,6 +682,7 @@ function ListEditableTableClient({
   listResult,
   sort,
 }: ListTableClientProps) {
+  const t = usePlatformTranslator()
   const router = useRouter()
   const searchParams = useListSearchParams()
   const client = useGraphqlClient()
@@ -698,7 +715,7 @@ function ListEditableTableClient({
     },
     onError: (err) => {
       console.error("Field update failed", err)
-      setFieldUpdateError("Field update failed")
+      setFieldUpdateError(t("Field update failed"))
     },
     onSuccess: () => {
       setFieldUpdateError(null)
@@ -807,14 +824,14 @@ function ListEditableTableClient({
         <div className="mb-4 rounded-lg bg-red-50 p-4 text-red-700 dark:bg-red-900/20 dark:text-red-400">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="font-medium">Field update failed</p>
+              <p className="font-medium">{t("Field update failed")}</p>
               <p className="text-sm">{fieldUpdateError}</p>
             </div>
             <button
               type="button"
               className="rounded p-1 text-red-700 transition hover:bg-red-100 dark:text-red-400 dark:hover:bg-red-900/40"
               onClick={() => setFieldUpdateError(null)}
-              aria-label="Dismiss field update error"
+              aria-label={t("Dismiss field update error")}
             >
               <X className="h-4 w-4" />
             </button>
@@ -837,9 +854,60 @@ function ListEditableTableClient({
             if (!currentList.itemQueryName || !item["id"]) return null
             return `/lists/item/${encodeURIComponent(String(item["id"]))}?list=${encodeURIComponent(listPath)}`
           }}
-          emptyMessage="No items found"
+          emptyMessage={t("No items found")}
         />
       </RowUpdatingIdContext.Provider>
     </>
+  )
+}
+
+export function ListNotFound({ listPath }: { readonly listPath: string }) {
+  "use memo"
+  const t = usePlatformTranslator()
+
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-4">
+      <AlertCircle className="h-12 w-12 text-red-500" />
+      <h1 className="text-xl font-semibold">{t("List Not Found")}</h1>
+      <p className="text-slate-500">
+        {t(
+          'The list "{{listPath}}" was not found or you don\'t have access to it.',
+          { listPath },
+        )}
+      </p>
+    </div>
+  )
+}
+
+export function ListLoadError() {
+  "use memo"
+  const t = usePlatformTranslator()
+
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-4">
+      <AlertCircle className="h-12 w-12 text-red-500" />
+      <h1 className="text-xl font-semibold">{t("Unable To Load Lists")}</h1>
+      <p className="text-slate-500">
+        {t("We couldn't load the available lists. Try refreshing the page.")}
+      </p>
+    </div>
+  )
+}
+
+export function ListDataError({
+  missingSession = false,
+}: {
+  readonly missingSession?: boolean
+}) {
+  const t = usePlatformTranslator()
+  return (
+    <div className="mb-4 rounded-lg bg-red-50 p-4 text-red-700 dark:bg-red-900/20 dark:text-red-400">
+      <p className="font-medium">{t("Error loading list data")}</p>
+      <p className="text-sm">
+        {missingSession
+          ? t("No authenticated session is available.")
+          : t("Unable to load list data.")}
+      </p>
+    </div>
   )
 }

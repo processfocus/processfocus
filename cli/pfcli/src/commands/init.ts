@@ -172,7 +172,7 @@ const makePackageJson = (packageName: string) =>
 `
 
 /**
- * Template content for src/todo.ts
+ * Starter form definitions in src/forms/todo-forms.ts
  */
 const TODO_FORMS_TS = `import { Schema as ES } from "effect"
 import { FormLabel } from "processfocus/forms"
@@ -184,7 +184,7 @@ export const createTodoForm = ES.Struct({
 export const completeTodoForm = ES.Struct({})
 `
 
-const TODO_TS = `import { createTodoForm, completeTodoForm } from "./todo-forms"
+const TODO_TS = `import { createTodoForm, completeTodoForm } from "../forms/todo-forms"
 import { Form, type OrgUnit, Process, type Role } from "processfocus"
 
 export class Todo extends Process {
@@ -209,7 +209,7 @@ export class Todo extends Process {
     const create_todo = new Form(this, "Create todo", {
       name: "Create new todo",
       form: createTodoForm,
-      browser: { entrypoint: "src/todo-forms.ts", exportName: "createTodoForm" },
+      browser: { entrypoint: "src/forms/todo-forms.ts", exportName: "createTodoForm" },
       role: employeeRole,
     })
 
@@ -217,7 +217,7 @@ export class Todo extends Process {
     const complete_todo = new Form(flow, "Complete todo", {
       name: "Complete and acknowledge",
       form: completeTodoForm,
-      browser: { entrypoint: "src/todo-forms.ts", exportName: "completeTodoForm" },
+      browser: { entrypoint: "src/forms/todo-forms.ts", exportName: "completeTodoForm" },
       role: managerRole,
       summary: (state) => ({ Title: state.title }),
     })
@@ -255,7 +255,7 @@ import {
   Weekdays,
 } from "processfocus/calendar"
 import { Invitation, OrgUnit, Organisation, Role } from "processfocus"
-import { Todo } from "./todo"
+import { Todo } from "./processes/todo"
 
 const weekdaySchedule = Weekdays.map((day) => ({
   day,
@@ -624,19 +624,23 @@ export const runInit = (
     let phase = "Creating project files"
     yield* Effect.gen(function* () {
       yield* Console.log(`[1/4] ${phase}...`)
-      yield* fs.makeDirectory(path.join(absolutePath, "src"), {
-        recursive: true,
-      })
-      yield* fs.makeDirectory(path.join(absolutePath, "cedar"), {
-        recursive: true,
-      })
+      for (const directory of [
+        "src/processes",
+        "src/forms",
+        "src/lists",
+        "cedar",
+      ]) {
+        yield* fs.makeDirectory(path.join(absolutePath, directory), {
+          recursive: true,
+        })
+      }
 
       const orgSource = "src/org.ts"
       for (const [file, content] of [
         ["AGENTS.md", AGENTS_MD],
         ["src/index.ts", INDEX_TS],
-        ["src/todo.ts", TODO_TS],
-        ["src/todo-forms.ts", TODO_FORMS_TS],
+        ["src/processes/todo.ts", TODO_TS],
+        ["src/forms/todo-forms.ts", TODO_FORMS_TS],
         [
           orgSource,
           ORG_TS(

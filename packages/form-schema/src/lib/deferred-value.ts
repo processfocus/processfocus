@@ -6,8 +6,6 @@ export interface DeferredValue<out Value> {
   readonly fallback: Value | undefined
 }
 
-export type FormValue<Value> = Value | DeferredValue<Value | undefined>
-
 export const isDeferredValue = (
   value: unknown,
 ): value is DeferredValue<unknown> =>

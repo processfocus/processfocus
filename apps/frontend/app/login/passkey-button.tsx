@@ -1,9 +1,11 @@
 "use client"
 
 import { startRegistration } from "@simplewebauthn/browser"
+import type { TFunction } from "i18next"
 import Link from "next/link"
 import { useState } from "react"
 import { Button } from "@pf/shadcn-components"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { authenticateWithPasskey } from "@/lib/auth/verify-passkey"
 
 type PasskeyMode = "idle" | "register"
@@ -18,6 +20,33 @@ interface PasskeyButtonProps {
   purpose?: "signin" | "reauthenticate"
 }
 
+function passkeyErrorMessage(message: string, t: TFunction) {
+  switch (message) {
+    case "Unable to start passkey verification. Please try again.":
+      return t("Unable to start passkey verification. Please try again.")
+    case "We couldn’t verify this passkey. It may not be registered for this site. Try another passkey or sign-in method.":
+      return t(
+        "We couldn’t verify this passkey. It may not be registered for this site. Try another passkey or sign-in method.",
+      )
+    case "Unable to verify your passkey right now. Please try again.":
+      return t("Unable to verify your passkey right now. Please try again.")
+    case "Unable to complete passkey verification. Please try again.":
+      return t("Unable to complete passkey verification. Please try again.")
+    case "Failed to start passkey flow. Please try again.":
+      return t("Failed to start passkey flow. Please try again.")
+    case "Sign out before using a Registration Link to create a passkey.":
+      return t("Sign out before using a Registration Link to create a passkey.")
+    case "Failed to generate registration options. Please try again.":
+      return t("Failed to generate registration options. Please try again.")
+    case "Failed to verify registration. Please try again.":
+      return t("Failed to verify registration. Please try again.")
+    case "Unknown error from auth server":
+      return t("Unknown error from auth server")
+    default:
+      return message
+  }
+}
+
 const throwPasskeyResponseError = (
   data: { error?: string },
   fallback: string,
@@ -30,6 +59,7 @@ export function PasskeyButton({
   openRegistration = false,
   purpose = "signin",
 }: PasskeyButtonProps) {
+  const t = usePlatformTranslator()
   const [mode, setMode] = useState<PasskeyMode>("idle")
   const [email, setEmail] = useState("")
   const [error, setError] = useState<string | null>(null)
@@ -37,7 +67,7 @@ export function PasskeyButton({
 
   const handleRegister = async () => {
     if (!email.trim()) {
-      setError("Please enter your email")
+      setError(t("Please enter your email"))
       return
     }
 
@@ -56,7 +86,7 @@ export function PasskeyButton({
 
       if (!startResponse.ok) {
         const data = await startResponse.json()
-        throwPasskeyResponseError(data, "Failed to start passkey flow")
+        throwPasskeyResponseError(data, t("Failed to start passkey flow"))
       }
 
       const optionsResponse = await fetch("/api/auth/passkey/register", {
@@ -68,7 +98,7 @@ export function PasskeyButton({
 
       if (!optionsResponse.ok) {
         const data = await optionsResponse.json()
-        throwPasskeyResponseError(data, "Failed to get registration options")
+        throwPasskeyResponseError(data, t("Failed to get registration options"))
       }
 
       const { challengeId, options } = await optionsResponse.json()
@@ -87,7 +117,7 @@ export function PasskeyButton({
       if (!verifyResponse.ok) {
         throwPasskeyResponseError(
           verifyData,
-          "Registration verification failed",
+          t("Registration verification failed"),
         )
       }
 
@@ -100,12 +130,12 @@ export function PasskeyButton({
       console.error("Passkey registration error:", err)
       if (err instanceof Error) {
         if (err.name === "NotAllowedError") {
-          setError("Registration was cancelled")
+          setError(t("Registration was cancelled"))
         } else {
-          setError(err.message)
+          setError(passkeyErrorMessage(err.message, t))
         }
       } else {
-        setError("Registration failed")
+        setError(t("Registration failed"))
       }
     }
     setIsLoading(false)
@@ -123,13 +153,15 @@ export function PasskeyButton({
         // Browsers do not distinguish missing credentials, cancellation, and timeout.
         if (err.name === "NotAllowedError") {
           setError(
-            "Couldn’t sign in with a passkey. Your device or security key may not have a passkey for this site, or the request was cancelled or timed out. Try the device or security key you used when setting up your passkey, or use another sign-in method.",
+            t(
+              "Couldn’t sign in with a passkey. Your device or security key may not have a passkey for this site, or the request was cancelled or timed out. Try the device or security key you used when setting up your passkey, or use another sign-in method.",
+            ),
           )
         } else {
-          setError(err.message)
+          setError(passkeyErrorMessage(err.message, t))
         }
       } else {
-        setError("Authentication failed")
+        setError(t("Authentication failed"))
       }
     }
     setIsLoading(false)
@@ -146,10 +178,10 @@ export function PasskeyButton({
           disabled={isLoading}
         >
           {isLoading
-            ? "Please wait..."
+            ? t("Please wait...")
             : purpose === "reauthenticate"
-              ? "Authenticate again with Passkey"
-              : "Sign in with Passkey"}
+              ? t("Authenticate again with Passkey")
+              : t("Sign in with Passkey")}
         </Button>
         {purpose === "signin" ? (
           <p className="text-center text-sm">
@@ -157,7 +189,7 @@ export function PasskeyButton({
               href="/login/passkey-help"
               className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
             >
-              Need help with passkeys?
+              {t("Need help with passkeys?")}
             </Link>
           </p>
         ) : null}
@@ -168,11 +200,11 @@ export function PasskeyButton({
             className="w-full text-sm"
             disabled={isLoading}
           >
-            Register a new Passkey
+            {t("Register a new Passkey")}
           </Button>
         ) : purpose === "signin" ? (
           <p className="text-center text-sm text-gray-600">
-            First-time users must use their Registration Link.
+            {t("First-time users must use their Registration Link.")}
           </p>
         ) : null}
         {error && (
@@ -188,14 +220,14 @@ export function PasskeyButton({
     <div className="space-y-4">
       <div className="space-y-2">
         <label htmlFor="passkey-email" className="text-sm font-medium">
-          Email for new passkey
+          {t("Email for new passkey")}
         </label>
         <input
           id="passkey-email"
           type="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          placeholder="your@email.com"
+          placeholder={t("your@email.com")}
           className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
           disabled={isLoading}
         />
@@ -216,14 +248,14 @@ export function PasskeyButton({
           variant="ghost"
           disabled={isLoading}
         >
-          Back
+          {t("Back")}
         </Button>
         <Button
           onClick={handleRegister}
           className="flex-1"
           disabled={isLoading || !email.trim()}
         >
-          {isLoading ? "Please wait..." : "Register Passkey"}
+          {isLoading ? t("Please wait...") : t("Register Passkey")}
         </Button>
       </div>
     </div>

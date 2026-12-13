@@ -2,7 +2,7 @@ import { Form, type OrgUnit, Process, type Role } from "@pf/process"
 import {
   coordinateResponseForm,
   reportIncidentForm,
-} from "./incident-response-forms"
+} from "../forms/incident-response-forms"
 
 export class IncidentResponse extends Process {
   constructor(
@@ -20,7 +20,7 @@ export class IncidentResponse extends Process {
       name: "Report incident details",
       form: reportIncidentForm,
       browser: {
-        entrypoint: "src/incident-response-forms.ts",
+        entrypoint: "src/forms/incident-response-forms.ts",
         exportName: "reportIncidentForm",
       },
       role: employeeRole,
@@ -30,7 +30,7 @@ export class IncidentResponse extends Process {
       name: "Coordinate incident response",
       form: coordinateResponseForm,
       browser: {
-        entrypoint: "src/incident-response-forms.ts",
+        entrypoint: "src/forms/incident-response-forms.ts",
         exportName: "coordinateResponseForm",
       },
       role: managerRole,

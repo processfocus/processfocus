@@ -1,7 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect } from "effect"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import {
   captureStdout,
   loadPfcliCommand,
@@ -130,7 +131,7 @@ describe("pfcli stage add", () => {
 
   afterEach(() => {
     for (const tempPath of tempPaths) {
-      rmSync(tempPath, { recursive: true, force: true })
+      cleanupTempPathSync(tempPath)
     }
     tempPaths.length = 0
     globalThis.fetch = originalFetch

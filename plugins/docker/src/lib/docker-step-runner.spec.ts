@@ -1,13 +1,8 @@
-import {
-  chmodSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs"
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
+import { cleanupTempPathSync } from "../../../../scripts/test-temp.mjs"
 import { afterEach, describe, expect, it } from "bun:test"
 
 const tempPaths: string[] = []
@@ -31,7 +26,7 @@ const writeExecutable = (filePath: string, content: string) => {
 
 afterEach(() => {
   for (const tempPath of tempPaths) {
-    rmSync(tempPath, { recursive: true, force: true })
+    cleanupTempPathSync(tempPath)
   }
 
   tempPaths.length = 0

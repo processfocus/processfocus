@@ -544,6 +544,7 @@ const main = Effect.gen(function* () {
       )
       const AppLive = ServerLive.pipe(
         Layer.provide(YogaLive),
+        Layer.provide(FetchHttpClient.layer),
         Layer.provide(AppSchemaBuilderLive),
         Layer.provide(ResolverRuntimeLive),
         Layer.provide(AuthConfigLive),

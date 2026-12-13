@@ -4,9 +4,11 @@ import {
   ListToolsResultSchema,
 } from "@modelcontextprotocol/sdk/types.js"
 import { Schema } from "effect"
+import { mockBackendHttp } from "./support/mock-backend-http"
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 
 mock.module("server-only", () => ({}))
+mockBackendHttp()
 
 const { handleMcp } = await import("../lib/mcp/server")
 const origin = "https://dashboard.example.test"

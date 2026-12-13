@@ -17,6 +17,16 @@
       "import": "./src/lib/cdn-provider-contract.ts",
       "default": "./src/lib/cdn-provider-contract.ts"
     },
+    "./origin-http": {
+      "types": "./src/lib/origin-http.ts",
+      "import": "./src/lib/origin-http.ts",
+      "default": "./src/lib/origin-http.ts"
+    },
+    "./origin-verification": {
+      "types": "./src/lib/origin-verification.ts",
+      "import": "./src/lib/origin-verification.ts",
+      "default": "./src/lib/origin-verification.ts"
+    },
     "./project-deployment-policy": {
       "types": "./src/lib/project-deployment-policy.ts",
       "import": "./src/lib/project-deployment-policy.ts",
@@ -35,10 +45,13 @@
   },
   "dependencies": {
     "@aws-sdk/client-acm": "^3.1183.0",
+    "@aws-sdk/client-ssm": "^3.1183.0",
     "@effect/opentelemetry": "4.1.7",
+    "@effect/platform-node": "4.1.7",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/core": "2.12.0",
-    "effect": "4.1.7"
+    "effect": "4.1.7",
+    "undici": "8.14.0"
   },
   "license": "SEE LICENSE IN LICENSE.md"
 }

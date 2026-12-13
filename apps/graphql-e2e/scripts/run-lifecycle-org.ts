@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process"
 import { randomBytes } from "node:crypto"
-import { rm } from "node:fs/promises"
 import { resolve } from "node:path"
+import { cleanupTempPath } from "../../../scripts/test-temp.mjs"
 import { prepareLifecycleOrganisation } from "../support/lifecycle-fixture"
 
 const root = resolve(import.meta.dir, "../../..")
@@ -35,5 +35,5 @@ try {
   })
   process.exitCode = code
 } finally {
-  await rm(org, { recursive: true, force: true })
+  await cleanupTempPath(org)
 }

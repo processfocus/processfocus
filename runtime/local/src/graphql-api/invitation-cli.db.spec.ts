@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { NodeFileSystem } from "@effect/platform-node"
@@ -30,6 +30,7 @@ import { transformSchemaWithAuthDirective } from "../../../../packages/graphql-a
 import { createResolverExecutor } from "../../../../packages/graphql-api/src/lib/resolver-utils"
 import { systemSchema } from "../../../../packages/graphql-api/src/lib/system-resolvers"
 import type { UserContext } from "../../../../packages/graphql-api/src/lib/types"
+import { cleanupTempPathSync } from "../../../../scripts/test-temp.mjs"
 import { expect, it } from "bun:test"
 
 // This boundary owns command parsing/JSON, Cedar gates, transactional writes,
@@ -556,7 +557,7 @@ it("manages invitations through pforg, Cedar, Yoga and SQLite and exchanges thei
   } finally {
     server?.stop(true)
     await runtime.dispose()
-    rmSync(dir, { recursive: true, force: true })
+    cleanupTempPathSync(dir)
   }
 }, 120000)
 

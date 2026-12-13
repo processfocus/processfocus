@@ -8,6 +8,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import {
   type DesktopNotificationState,
   disableDesktopNotifications,
@@ -46,9 +47,6 @@ const dispatchNotificationPreferenceChange = () => {
 
   window.dispatchEvent(new Event(STORAGE_EVENT_KEY))
 }
-
-const FIREFOX_PERMISSION_HINT =
-  "Firefox may be waiting in the address bar. Click the notifications icon there to allow or block desktop notifications."
 
 const isFirefoxBrowser = (): boolean => {
   if (typeof navigator === "undefined") {
@@ -142,6 +140,7 @@ const getServerSnapshot = (): DesktopNotificationState =>
  * ```
  */
 export function useNotificationPreference(userId: string, orgId: string) {
+  const t = usePlatformTranslator()
   const cachedSnapshotRef = useRef<DesktopNotificationState>(
     unsupportedDesktopNotificationState,
   )
@@ -200,7 +199,11 @@ export function useNotificationPreference(userId: string, orgId: string) {
 
       if (isFirefoxBrowser()) {
         showFirefoxHintTimeout = setTimeout(() => {
-          setBrowserPromptHint(FIREFOX_PERMISSION_HINT)
+          setBrowserPromptHint(
+            t(
+              "Firefox may be waiting in the address bar. Click the notifications icon there to allow or block desktop notifications.",
+            ),
+          )
         }, 1500)
       }
 
@@ -228,6 +231,7 @@ export function useNotificationPreference(userId: string, orgId: string) {
     setBrowserPromptHint(null)
     dispatchNotificationPreferenceChange()
   }, [
+    t,
     isPermissionRequestPending,
     state.isEnabled,
     state.permission,

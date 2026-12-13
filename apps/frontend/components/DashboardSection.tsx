@@ -1,5 +1,7 @@
+import type { TFunction } from "i18next"
 import Link from "next/link"
 import { DateTimeDisplay } from "@pf/shadcn-components/date-time-display"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { cn } from "@/lib/utils"
 
 /** Type guard to check if a value is a non-empty string */
@@ -82,6 +84,7 @@ export function DashboardSection({
   roleLoad: RoleLoadItem[]
   liveRecentExecutions?: LiveExecution[]
 }) {
+  const t = usePlatformTranslator()
   const latest = trend[trend.length - 1]
   const previous = trend.length > 1 ? trend[trend.length - 2] : undefined
   const completionDelta =
@@ -111,31 +114,50 @@ export function DashboardSection({
     <section className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
-          title="Weekly completions"
+          title={t("Weekly completions")}
           value={latest ? String(latest.completed) : "0"}
-          helper={latest ? `Failed ${latest.failed}` : undefined}
+          helper={
+            latest
+              ? t("Failed {{failed}}", { failed: latest.failed })
+              : undefined
+          }
           delta={previous && latest ? completionDelta : undefined}
-          deltaLabel="vs prev week"
+          deltaLabel={t("vs prev week")}
           tone={completionTone}
         />
         <KpiCard
-          title="SLA compliance"
+          title={t("SLA compliance")}
           value={`${metrics.slaCompliance}%`}
-          helper={`Breaches ${metrics.slaBreaches} of ${metrics.totalExecutions}`}
+          helper={t("Breaches {{breaches}} of {{total}}", {
+            breaches: metrics.slaBreaches,
+            total: metrics.totalExecutions,
+          })}
           delta={previous && latest ? slaDelta : undefined}
-          deltaLabel="pts vs prev week"
+          deltaLabel={t("pts vs prev week")}
           tone={slaTone}
         />
         <KpiCard
-          title="In progress executions"
+          title={t("In progress executions")}
           value={String(metrics.activeExecutions + metrics.pausedExecutions)}
-          helper={`Active ${metrics.activeExecutions} • Paused ${metrics.pausedExecutions}`}
+          helper={t("Active {{active}} • Paused {{paused}}", {
+            active: metrics.activeExecutions,
+            paused: metrics.pausedExecutions,
+          })}
         />
         <KpiCard
-          title="Open tasks"
+          title={t("Open tasks")}
           value={String(openTasks)}
-          helper={`High priority ${metrics.highPriorityTasks}`}
-          meta={`Corrections ${metrics.correctionTasks} • Overdue ${metrics.overdueTasks} • Drafts ${metrics.draftTasks}`}
+          helper={t("High priority {{high}}", {
+            high: metrics.highPriorityTasks,
+          })}
+          meta={t(
+            "Corrections {{corrections}} • Overdue {{overdue}} • Drafts {{drafts}}",
+            {
+              corrections: metrics.correctionTasks,
+              overdue: metrics.overdueTasks,
+              drafts: metrics.draftTasks,
+            },
+          )}
         />
       </div>
       <div className="grid gap-6 xl:grid-cols-[2fr_1fr]">
@@ -227,6 +249,7 @@ function ThroughputPanel({
   data: TrendPoint[]
   avgCycleTimeHours: number
 }) {
+  const t = usePlatformTranslator()
   const maxTotal = Math.max(
     ...data.map((point) => point.completed + point.failed),
     1,
@@ -245,21 +268,21 @@ function ThroughputPanel({
   const cycleTimeDisplay =
     avgCycleTimeHours === 0
       ? "—"
-      : `${Math.round((avgCycleTimeHours / 24) * 10) / 10}d`
+      : t("{{days}}d", { days: Math.round((avgCycleTimeHours / 24) * 10) / 10 })
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900/60">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-            Throughput
+            {t("Throughput")}
           </h3>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Weekly completions with failure overlay
+            {t("Weekly completions with failure overlay")}
           </p>
         </div>
         <span className="inline-flex items-center gap-2 rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-500 dark:border-slate-700 dark:text-slate-300">
-          Avg cycle time
+          {t("Avg cycle time")}
           <span className="text-base font-semibold text-slate-900 dark:text-slate-100">
             {cycleTimeDisplay}
           </span>
@@ -268,7 +291,7 @@ function ThroughputPanel({
       <div className="mt-4 flex h-48 items-end gap-4">
         {data.length === 0 ? (
           <div className="flex h-full w-full items-center justify-center rounded-xl border border-dashed border-slate-300 text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
-            No throughput data yet
+            {t("No throughput data yet")}
           </div>
         ) : (
           data.map((point) => {
@@ -289,7 +312,9 @@ function ThroughputPanel({
                     style={{
                       height: `${Math.max(completedHeight, point.completed > 0 ? 6 : 0)}%`,
                     }}
-                    aria-label={`${point.completed} completed`}
+                    aria-label={t("{{completed}} completed", {
+                      completed: point.completed,
+                    })}
                   />
                   <div
                     role="img"
@@ -297,14 +322,16 @@ function ThroughputPanel({
                     style={{
                       height: `${Math.max(failedHeight, point.failed > 0 ? 4 : 0)}%`,
                     }}
-                    aria-label={`${point.failed} failed`}
+                    aria-label={t("{{failed}} failed", {
+                      failed: point.failed,
+                    })}
                   />
                 </div>
                 <span className="font-semibold text-slate-600 dark:text-slate-300">
                   {point.label}
                 </span>
                 <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {point.completed} done
+                  {t("{{completed}} done", { completed: point.completed })}
                 </span>
               </div>
             )
@@ -314,18 +341,18 @@ function ThroughputPanel({
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
         <div className="flex items-center gap-2">
           <span className="h-2 w-2 rounded-full bg-blue-500" />
-          Completed
+          {t("Completed")}
         </div>
         <div className="flex items-center gap-2">
           <span className="h-2 w-2 rounded-full bg-rose-400" />
-          Failed
+          {t("Failed")}
         </div>
         <div className={cn("font-semibold", breachTone)}>
-          Breach rate {latestBreach}%
+          {t("Breach rate {{rate}}%", { rate: latestBreach })}
           {breachDelta !== null && (
             <span className="ml-1">
               {breachDelta === 0 ? "▬" : breachDelta < 0 ? "▼" : "▲"}{" "}
-              {Math.abs(breachDelta)} pts
+              {t("{{points}} pts", { points: Math.abs(breachDelta) })}
             </span>
           )}
         </div>
@@ -345,6 +372,7 @@ function SlaHealthCard({
   breaches: number
   totalExecutions: number
 }) {
+  const t = usePlatformTranslator()
   const toneClasses = {
     good: "bg-emerald-500",
     warn: "bg-amber-400",
@@ -354,10 +382,10 @@ function SlaHealthCard({
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900/70">
       <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-        SLA health
+        {t("SLA health")}
       </h3>
       <p className="text-sm text-slate-500 dark:text-slate-400">
-        Distribution of current executions
+        {t("Distribution of current executions")}
       </p>
       <div className="mt-4 h-3 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
         {sla.map((bucket) => (
@@ -385,8 +413,18 @@ function SlaHealthCard({
         ))}
       </ul>
       <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">
-        Compliance {compliance}% • {breaches} of {totalExecutions} executions
-        breached SLA.
+        {t(
+          "Compliance {{compliance}}% • {{breaches}} of {{count}} execution breached SLA.",
+          {
+            count: totalExecutions,
+            compliance,
+            breaches,
+            defaultValue_one:
+              "Compliance {{compliance}}% • {{breaches}} of {{count}} execution breached SLA.",
+            defaultValue_other:
+              "Compliance {{compliance}}% • {{breaches}} of {{count}} executions breached SLA.",
+          },
+        )}
       </p>
     </div>
   )
@@ -399,28 +437,35 @@ function RoleLoadCard({
   roleLoad: RoleLoadItem[]
   totalTasks: number
 }) {
+  const t = usePlatformTranslator()
   const displayed = roleLoad.slice(0, 5)
   const maxCount = displayed.reduce((max, item) => Math.max(max, item.count), 1)
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900/70">
       <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-        Workload by role
+        {t("Workload by role")}
       </h3>
       <p className="text-sm text-slate-500 dark:text-slate-400">
-        Top contributors across open work
+        {t("Top contributors across open work")}
       </p>
       <ul className="mt-4 space-y-3">
         {displayed.length === 0 ? (
           <li className="text-sm text-slate-500 dark:text-slate-400">
-            No tasks assigned yet.
+            {t("No tasks assigned yet.")}
           </li>
         ) : (
           displayed.map((item) => (
             <li key={item.role} className="space-y-2">
               <div className="flex items-center justify-between text-sm text-slate-600 dark:text-slate-300">
                 <span>{item.role}</span>
-                <span>{item.count} tasks</span>
+                <span>
+                  {t("{{count}} task", {
+                    count: item.count,
+                    defaultValue_one: "{{count}} task",
+                    defaultValue_other: "{{count}} tasks",
+                  })}
+                </span>
               </div>
               <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800">
                 <div
@@ -433,13 +478,29 @@ function RoleLoadCard({
         )}
       </ul>
       <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">
-        Tracking {totalTasks} tasks across {roleLoad.length} roles.
+        {roleLoad.length === 1
+          ? t("Tracking {{count}} task across 1 role.", {
+              count: totalTasks,
+              defaultValue_one: "Tracking {{count}} task across 1 role.",
+              defaultValue_other: "Tracking {{count}} tasks across 1 role.",
+            })
+          : t("Tracking {{count}} task across {{roles}} roles.", {
+              count: totalTasks,
+              roles: roleLoad.length,
+              defaultValue_one:
+                "Tracking {{count}} task across {{roles}} roles.",
+              defaultValue_other:
+                "Tracking {{count}} tasks across {{roles}} roles.",
+            })}
       </p>
     </div>
   )
 }
 
-function formatLiveCycleTime(durationMs: number | null | undefined): string {
+function formatLiveCycleTime(
+  t: TFunction,
+  durationMs: number | null | undefined,
+): string {
   if (
     durationMs === null ||
     durationMs === undefined ||
@@ -447,9 +508,9 @@ function formatLiveCycleTime(durationMs: number | null | undefined): string {
   )
     return "—"
   const hours = Math.round(durationMs / (1000 * 60 * 60))
-  if (hours < 24) return `${hours}h`
+  if (hours < 24) return t("{{hours}}h", { hours })
   const days = Math.round((hours / 24) * 10) / 10
-  return `${days}d`
+  return t("{{days}}d", { days })
 }
 
 function LiveRecentExecutionsTable({
@@ -457,33 +518,41 @@ function LiveRecentExecutionsTable({
 }: {
   executions: LiveExecution[]
 }) {
+  const t = usePlatformTranslator()
+  const statusLabels: Record<string, string> = {
+    Running: t("Running"),
+    Paused: t("Paused"),
+    Completed: t("Completed"),
+    Failed: t("Failed"),
+    Abandoned: t("Abandoned"),
+  }
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900/70">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-            Recent outcomes
+            {t("Recent outcomes")}
           </h3>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Latest finished executions from RxDB
+            {t("Latest finished executions from RxDB")}
           </p>
         </div>
         <Link
           href="/executions"
           className="rounded-full border border-slate-200 px-3 py-1 text-sm text-slate-600 hover:border-slate-300 hover:text-slate-800 dark:border-slate-700 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:text-slate-200"
         >
-          View all
+          {t("View all")}
         </Link>
       </div>
       <div className="mt-4 overflow-x-auto">
         <table className="min-w-full border-separate border-spacing-y-2 text-sm">
           <thead>
             <tr className="text-left text-xs tracking-wide text-slate-400 uppercase dark:text-slate-500">
-              <th className="px-3 py-2">Process</th>
-              <th className="px-3 py-2">Status</th>
-              <th className="px-3 py-2">Cycle time</th>
-              <th className="px-3 py-2">SLA</th>
-              <th className="px-3 py-2">Finished</th>
+              <th className="px-3 py-2">{t("Process")}</th>
+              <th className="px-3 py-2">{t("Status")}</th>
+              <th className="px-3 py-2">{t("Cycle time")}</th>
+              <th className="px-3 py-2">{t("SLA")}</th>
+              <th className="px-3 py-2">{t("Finished")}</th>
             </tr>
           </thead>
           <tbody>
@@ -493,7 +562,7 @@ function LiveRecentExecutionsTable({
                   colSpan={5}
                   className="px-3 py-6 text-center text-sm text-slate-500 dark:text-slate-400"
                 >
-                  No recent executions yet.
+                  {t("No recent executions yet.")}
                 </td>
               </tr>
             ) : (
@@ -527,11 +596,11 @@ function LiveRecentExecutionsTable({
                         ] ?? executionStatusTheme.Completed,
                       )}
                     >
-                      {exec.status}
+                      {statusLabels[exec.status] ?? exec.status}
                     </span>
                   </td>
                   <td className="px-3 py-3">
-                    {formatLiveCycleTime(exec.durationMs)}
+                    {formatLiveCycleTime(t, exec.durationMs)}
                   </td>
                   <td className="px-3 py-3">
                     {(() => {
@@ -542,7 +611,7 @@ function LiveRecentExecutionsTable({
                       ) {
                         return (
                           <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600 dark:bg-slate-700 dark:text-slate-300">
-                            N/A
+                            {t("N/A")}
                           </span>
                         )
                       }
@@ -552,7 +621,7 @@ function LiveRecentExecutionsTable({
                       if (Number.isNaN(finishedMs) || Number.isNaN(targetMs)) {
                         return (
                           <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600 dark:bg-slate-700 dark:text-slate-300">
-                            N/A
+                            {t("N/A")}
                           </span>
                         )
                       }
@@ -566,7 +635,7 @@ function LiveRecentExecutionsTable({
                               : "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300",
                           )}
                         >
-                          {breached ? "Breached" : "On track"}
+                          {breached ? t("Breached") : t("On track")}
                         </span>
                       )
                     })()}
@@ -579,7 +648,7 @@ function LiveRecentExecutionsTable({
                           value={exec.finishedAt}
                         />
                       ) : (
-                        "Not finished"
+                        t("Not finished")
                       )}
                     </div>
                   </td>

@@ -8,6 +8,7 @@ import {
   FormSkeleton,
 } from "../../../components/complete-todo-form"
 import { FormDialogContent } from "@/components/form-dialog-content"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { Dialog } from "@/components/ui/dialog"
 import { useFormMetadata } from "@/hooks/use-form-metadata"
 import { EffectErrorBoundary } from "@/lib/effect/error-boundary"
@@ -27,6 +28,7 @@ function CompleteTodoModalClientInner({
   stepPath,
   stepName,
 }: CompleteTodoModalClientProps) {
+  const t = usePlatformTranslator()
   const router = useRouter()
 
   // Fetch form metadata via GraphQL, passing todoId for state-based defaults
@@ -39,7 +41,7 @@ function CompleteTodoModalClientInner({
     router.back()
   }, [router])
 
-  const processName = formMetadata?.processName ?? "Loading..."
+  const processName = formMetadata?.processName ?? t("Loading...")
   const displayStepName = formMetadata?.stepName ?? stepName
 
   if (isLoading) {
@@ -48,7 +50,7 @@ function CompleteTodoModalClientInner({
         <FormDialogContent
           className={wideDialogClassName}
           title={stepName}
-          description="Loading..."
+          description={t("Loading...")}
         >
           <FormSkeleton />
         </FormDialogContent>
@@ -61,18 +63,19 @@ function CompleteTodoModalClientInner({
       <Dialog open={true} onOpenChange={(open) => !open && handleClose()}>
         <FormDialogContent
           className={wideDialogClassName}
-          title="Error"
-          description="Unable to load form"
+          title={t("Error")}
+          description={t("Unable to load form")}
         >
           <div className="space-y-4">
             <p className="text-sm text-rose-600 dark:text-rose-400">
               {getDisplayErrorMessage(
                 error,
-                "You may not have permission to access this step.",
+                t("You may not have permission to access this step."),
+                t,
               )}
             </p>
             <Button type="button" variant="outline" onClick={handleClose}>
-              Go Back
+              {t("Go Back")}
             </Button>
           </div>
         </FormDialogContent>
@@ -109,13 +112,17 @@ function FormErrorFallback({
   error: Error
   onClose: () => void
 }) {
+  const t = usePlatformTranslator()
   return (
     <div className="space-y-4">
       <p className="text-sm text-rose-600 dark:text-rose-400">
-        Failed to load the form: {error.message}
+        {t("Failed to load the form: {{message}}", {
+          message: error.message,
+          interpolation: { escapeValue: false },
+        })}
       </p>
       <Button type="button" variant="outline" onClick={onClose}>
-        Go Back
+        {t("Go Back")}
       </Button>
     </div>
   )
@@ -124,6 +131,7 @@ function FormErrorFallback({
 export default function CompleteTodoModalClient(
   props: CompleteTodoModalClientProps,
 ) {
+  const t = usePlatformTranslator()
   const router = useRouter()
 
   const handleClose = useCallback(() => {
@@ -136,8 +144,8 @@ export default function CompleteTodoModalClient(
         <Dialog open={true} onOpenChange={(open) => !open && handleClose()}>
           <FormDialogContent
             className={wideDialogClassName}
-            title="Error"
-            description="Unable to load form"
+            title={t("Error")}
+            description={t("Unable to load form")}
           >
             <FormErrorFallback error={error} onClose={handleClose} />
           </FormDialogContent>
@@ -150,7 +158,7 @@ export default function CompleteTodoModalClient(
             <FormDialogContent
               className={wideDialogClassName}
               title={props.stepName}
-              description="Loading..."
+              description={t("Loading...")}
             >
               <FormSkeleton />
             </FormDialogContent>

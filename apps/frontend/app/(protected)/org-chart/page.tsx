@@ -1,16 +1,25 @@
 import "@xyflow/react/dist/style.css"
 import { Effect } from "effect"
 import { OrgChartClient } from "./org-chart-client"
+import { getDashboardIdentity } from "@/lib/dashboard-identity"
 import { BasePage } from "@/lib/effect/runtime"
+import { AccessToken } from "@/lib/effect/services/access-token"
 import { fetchOrgChartDataEffect } from "@/lib/graphql/org-chart-operations"
 import { flattenOrgUnits } from "@/lib/org-chart-data"
 import { getDepthConfig } from "@/lib/org-chart-depth-config"
 import { layoutOrgChart } from "@/lib/org-chart-layout"
+import { getPlatformTranslator } from "@/lib/platform-translations"
 
 // The authenticated layout can omit this page while checking the session.
 export const instant = false
 
 const OrgChartPage = Effect.fn("OrgChartPage")(function* () {
+  const { token } = yield* AccessToken
+  const t = getPlatformTranslator(
+    token
+      ? (yield* Effect.promise(() => getDashboardIdentity(token))).locales
+      : {},
+  )
   // Fetch data with error handling - return empty state on error
   const data = yield* fetchOrgChartDataEffect().pipe(
     Effect.catch((error) => {
@@ -33,11 +42,12 @@ const OrgChartPage = Effect.fn("OrgChartPage")(function* () {
         <section className="space-y-4 pb-4">
           <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900/60">
             <h2 className="text-2xl font-semibold text-slate-900 dark:text-slate-50">
-              Organization Chart
+              {t("Organization Chart")}
             </h2>
             <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-              No organization data available. The chart will appear when data is
-              loaded.
+              {t(
+                "No organization data available. The chart will appear when data is loaded.",
+              )}
             </p>
           </div>
         </section>
@@ -82,11 +92,12 @@ const OrgChartPage = Effect.fn("OrgChartPage")(function* () {
       <section className="space-y-4 pb-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900/60">
           <h2 className="text-2xl font-semibold text-slate-900 dark:text-slate-50">
-            Organization Chart
+            {t("Organization Chart")}
           </h2>
           <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-            Visual representation of your organization structure. Use mouse
-            wheel to zoom, drag to pan, and hover over units to see details.
+            {t(
+              "Visual representation of your organization structure. Use mouse wheel to zoom, drag to pan, and hover over units to see details.",
+            )}
           </p>
 
           {/* Legend */}

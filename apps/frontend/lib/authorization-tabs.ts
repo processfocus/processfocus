@@ -1,8 +1,9 @@
+import type { TFunction } from "i18next"
 export const AUTHORIZATION_TABS = [
-  { id: "access", label: "Access" },
-  { id: "explorer", label: "Explorer" },
-  { id: "policies", label: "Policies" },
-  { id: "schema", label: "Schema" },
+  { id: "access", label: (t: TFunction) => t("Access") },
+  { id: "explorer", label: (t: TFunction) => t("Explorer") },
+  { id: "policies", label: (t: TFunction) => t("Policies") },
+  { id: "schema", label: (t: TFunction) => t("Schema") },
 ] as const
 
 export type AuthorizationTabId = (typeof AUTHORIZATION_TABS)[number]["id"]

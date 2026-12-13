@@ -1,6 +1,7 @@
 "use client"
 
 import { useSelectedLayoutSegment } from "next/navigation"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { ProcessCollectionProvider } from "@/lib/collections/process-collection-provider"
 
 export default function ProcessesClientLayout({
@@ -25,4 +26,9 @@ export default function ProcessesClientLayout({
       {modal}
     </ProcessCollectionProvider>
   )
+}
+
+export function ProcessesLoading() {
+  const t = usePlatformTranslator()
+  return <p role="status">{t("Loading...")}</p>
 }

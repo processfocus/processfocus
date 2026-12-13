@@ -7,6 +7,7 @@ import type {
   CalendarSlotWeekday,
 } from "@pf/form-schema"
 import { useFieldContext, useFormContext } from "./form-context"
+import { useTranslation } from "./translation"
 import { Field, FieldDescription, FieldError, FieldLabel } from "./ui/field"
 import { cn } from "./utils/utils"
 
@@ -294,6 +295,7 @@ function CalendarSlotMonthCalendar({
   readonly visibleMonthKey: string
   readonly weekStartsOn: CalendarSlotWeekday
 }) {
+  const t = useTranslation()
   const autoFocusButtonRef = useRef<HTMLButtonElement | null>(null)
   const monthTitle = formatMonthTitle(visibleMonthKey, locale)
   const cells = buildMonthCells(visibleMonthKey, weekStartsOn)
@@ -348,7 +350,7 @@ function CalendarSlotMonthCalendar({
             {canGoPrevious && onPreviousMonth ? (
               <button
                 type="button"
-                aria-label="Show previous month"
+                aria-label={t("Show previous month")}
                 className="inline-flex h-10 w-10 items-center justify-center rounded-md hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={onPreviousMonth}
               >
@@ -368,7 +370,7 @@ function CalendarSlotMonthCalendar({
             {canGoNext && onNextMonth ? (
               <button
                 type="button"
-                aria-label="Show next month"
+                aria-label={t("Show next month")}
                 className="inline-flex h-10 w-10 items-center justify-center rounded-md hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={onNextMonth}
               >
@@ -380,7 +382,7 @@ function CalendarSlotMonthCalendar({
 
         <table className="w-full table-fixed border-collapse border-t">
           <caption className="sr-only">
-            {label} for {monthTitle}
+            {t("{{label}} for {{month}}", { label, month: monthTitle })}
           </caption>
           <thead>
             <tr>
@@ -541,6 +543,7 @@ const CalendarSlotSkeletonCalendar = ({
   readonly locale: string
   readonly timeZone: string
 }) => {
+  const t = useTranslation()
   const todayKey = dateKeyFromDate(new Date(), timeZone)
   const visibleMonthKey = monthKeyFromDateKey(todayKey)
 
@@ -550,7 +553,7 @@ const CalendarSlotSkeletonCalendar = ({
         canGoNext={false}
         canGoPrevious={false}
         firstSlotByDay={new Map<string, CalendarSlotFieldItem>()}
-        label="Available times"
+        label={t("Available times")}
         locale={locale}
         loading
         timeZone={timeZone}
@@ -559,7 +562,7 @@ const CalendarSlotSkeletonCalendar = ({
         weekStartsOn={calendar?.weekStartsOn ?? 0}
       />
       <p className="text-sm text-muted-foreground">
-        Loading available times...
+        {t("Loading available times...")}
       </p>
     </div>
   )
@@ -600,10 +603,12 @@ export function CalendarSlotField({
   readOnly,
   autoFocus,
   timeZone,
-  locale,
+  locale: configuredLocale,
   calendar,
   onRetry,
 }: CalendarSlotFieldProps) {
+  const t = useTranslation()
+  const locale = t.locale && t.locale !== "en" ? t.locale : configuredLocale
   const { field, isInvalid, allErrors, errorId } = useStringFieldState()
   // Slot lists are collapsed to one selectable time per day; the first
   // chronological slot for that date is presented.
@@ -740,7 +745,7 @@ export function CalendarSlotField({
               className="text-destructive"
               trustedHtml={
                 loadErrorMessageHtml ??
-                "Available times could not be loaded. Please try again."
+                t("Available times could not be loaded. Please try again.")
               }
             />
             {onRetry ? (
@@ -749,7 +754,7 @@ export function CalendarSlotField({
                 className="rounded-md border border-destructive/40 bg-background px-3 py-2 text-sm font-medium text-destructive transition hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={onRetry}
               >
-                Try again
+                {t("Try again")}
               </button>
             ) : null}
           </div>
@@ -757,7 +762,7 @@ export function CalendarSlotField({
       ) : sortedSlots.length === 0 ? (
         <div className="rounded-lg border bg-muted/30 p-4 text-sm text-muted-foreground">
           <FieldDescription
-            trustedHtml={emptyMessageHtml ?? "No available times."}
+            trustedHtml={emptyMessageHtml ?? t("No available times.")}
           />
         </div>
       ) : (

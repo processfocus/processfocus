@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation"
 import { useEffect, useRef, useState } from "react"
 import { ExecutionsPageContent } from "../../executions-client"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { cn } from "@/lib/utils"
 
@@ -13,6 +14,8 @@ interface ExecutionDetailModalClientProps {
 export default function ExecutionDetailModalClient({
   executionId,
 }: ExecutionDetailModalClientProps) {
+  const t = usePlatformTranslator()
+
   const router = useRouter()
   const isMobile = useIsMobile()
   const [isVisible, setIsVisible] = useState(false)
@@ -54,7 +57,7 @@ export default function ExecutionDetailModalClient({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Execution detail"
+      aria-label={t("Execution detail")}
       className="fixed inset-x-0 top-16 bottom-0 z-50 overflow-hidden"
     >
       <div

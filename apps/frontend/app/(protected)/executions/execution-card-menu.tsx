@@ -6,6 +6,7 @@ import { useMemo, useRef, useState } from "react"
 import { AbandonExecutionDialog } from "./abandon-execution-dialog"
 import { RestartExecutionFeedback } from "./restart-execution-feedback"
 import { useFeaturePermissions } from "@/components/feature-permissions-provider"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -19,7 +20,6 @@ import {
 import { useGraphqlClient } from "@/lib/graphql/client-provider"
 import { restartExecution } from "@/lib/graphql/execution-queries"
 import {
-  RESTART_EXECUTION_PENDING_LABEL,
   type RestartExecutionOutcome,
   runRestartExecution,
 } from "@/lib/restart-execution-action"
@@ -67,6 +67,8 @@ export function ExecutionCardMenu({
   canAbandonExecution,
   canRestartExecution,
 }: ExecutionCardMenuProps) {
+  const t = usePlatformTranslator()
+
   const router = useRouter()
   const { showProcessState } = useFeaturePermissions()
   const [abandonDialogOpen, setAbandonDialogOpen] = useState(false)
@@ -115,6 +117,7 @@ export function ExecutionCardMenu({
   const handleRestart = async () => {
     setRestartOutcome(null)
     await runRestartExecution({
+      t,
       isPending: isRestartingRef.current,
       restart: () => restartExecution(client, executionId),
       onPendingChange: (pending) => {
@@ -157,7 +160,7 @@ export function ExecutionCardMenu({
                 onClick={(e) => e.stopPropagation()}
               >
                 <MoreVertical className="h-4 w-4" />
-                <span className="sr-only">Open menu</span>
+                <span className="sr-only">{t("Open menu")}</span>
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent
@@ -174,7 +177,7 @@ export function ExecutionCardMenu({
                   }
                 >
                   <Search className="mr-2 h-4 w-4" />
-                  Show process state
+                  {t("Show process state")}
                 </DropdownMenuItem>
               )}
               {pluginActions.map((action) => {
@@ -198,7 +201,7 @@ export function ExecutionCardMenu({
                   className="text-rose-600 focus:text-rose-600"
                 >
                   <Ban className="mr-2 h-4 w-4" />
-                  Cancel execution
+                  {t("Cancel execution")}
                 </DropdownMenuItem>
               )}
               {canShowRestartExecution && (
@@ -210,9 +213,7 @@ export function ExecutionCardMenu({
                   className="text-rose-600 focus:text-rose-600"
                 >
                   <RotateCcw className="mr-2 h-4 w-4" />
-                  {isRestarting
-                    ? RESTART_EXECUTION_PENDING_LABEL
-                    : "Restart execution"}
+                  {isRestarting ? t("Restarting...") : t("Restart execution")}
                 </DropdownMenuItem>
               )}
             </DropdownMenuContent>

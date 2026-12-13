@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs"
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { ConfigProvider, Effect, Layer } from "effect"
@@ -9,6 +9,7 @@ import {
   withImmediateTransaction,
   withReadSnapshot,
 } from "@pf/db-info"
+import { cleanupTempPath } from "../../../scripts/test-temp.mjs"
 import { makeTursoLive } from "../src/index"
 import { describe, expect, it } from "bun:test"
 
@@ -18,11 +19,11 @@ const tempDbPath = async () =>
 const sqlQuery = (sql: string) => Object.assign([sql], { raw: [sql] })
 
 const cleanupDb = async (dbPath: string) => {
-  await rm(dirname(dbPath), { recursive: true })
+  await cleanupTempPath(dirname(dbPath), { recursive: true })
 }
 
 describe("makeTursoLive", () => {
-  it("removes the database and all sidecars after a failed database operation", async () => {
+  it("cleans up a failed operation's database locally and retains it on CI", async () => {
     const dbPath = await tempDbPath()
     const layer = makeTursoLive().pipe(
       Layer.provide(
@@ -45,7 +46,11 @@ describe("makeTursoLive", () => {
       }
     }
     await expect(run()).rejects.toThrow("operation failed")
-    expect(existsSync(dirname(dbPath))).toBe(false)
+    if (process.env["CI"] === undefined) {
+      expect(existsSync(dirname(dbPath))).toBe(false)
+    } else {
+      expect(existsSync(dbPath)).toBe(true)
+    }
   })
 
   it("excludes a competing process before reads, then progresses and rolls back without replay", async () => {

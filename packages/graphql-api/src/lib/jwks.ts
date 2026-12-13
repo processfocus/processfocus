@@ -5,7 +5,8 @@ import {
   createRemoteJwksSigningKeyProvider,
   useJWT,
 } from "@graphql-yoga/plugin-jwt"
-import { Data, Predicate } from "effect"
+import { Data, Effect, Predicate } from "effect"
+import { HttpClient, HttpClientRequest } from "effect/http"
 import { GraphQLError, getOperationAST, parse } from "graphql"
 import type { Plugin } from "graphql-yoga"
 import { type JWTVerifyGetKey, createRemoteJWKSet, customFetch } from "jose"
@@ -18,23 +19,43 @@ class JwksThrottled extends Data.TaggedError("JwksThrottled") {}
 export const isJwksThrottled = (cause: unknown): boolean =>
   cause instanceof JwksThrottled
 
-const fetchJwks = async (url: string, init: RequestInit): Promise<Response> => {
+const fetchJwks = async (
+  http: HttpClient.HttpClient,
+  url: string,
+  headers?: Headers,
+): Promise<Response> => {
   for (let attempt = 0; ; attempt++) {
-    const response = await fetch(url, init)
+    const response = await Effect.runPromise(
+      Effect.gen(function* () {
+        const result = yield* HttpClient.withScope(http).execute(
+          HttpClientRequest.get(url, headers ? { headers } : undefined),
+        )
+        return new Response(
+          result.status === 200 ? yield* result.arrayBuffer : null,
+          {
+            status: result.status,
+            headers: result.headers,
+          },
+        )
+      }).pipe(Effect.scoped),
+    )
     if (response.status !== 429) return response
-    await response.body?.cancel()
     const backoff = retryDelays[attempt]
     if (backoff === undefined) throw new JwksThrottled()
-    await sleep(backoff * (1 + Math.random()), undefined, {
-      signal: init.signal ?? undefined,
-    })
+    await sleep(backoff * (1 + Math.random()))
   }
 }
 
-export const createDelegationJwks = (uri: string): JWTVerifyGetKey =>
+export const createDelegationJwks = (
+  uri: string,
+  http: HttpClient.HttpClient,
+): JWTVerifyGetKey =>
   createRemoteJWKSet(new URL(uri), {
     cacheMaxAge,
-    [customFetch]: fetchJwks,
+    // The supplied transport bounds connection setup; do not forward JOSE's
+    // total request deadline to it.
+    [customFetch]: (url, init) =>
+      fetchJwks(http, url, new Headers(init.headers)),
   })
 
 const operationName = (params: unknown): string => {
@@ -59,6 +80,7 @@ const authenticationUnavailable = (): GraphQLError =>
 
 export const useRemoteJwt = (
   jwksUri: string,
+  http: HttpClient.HttpClient,
   options: Omit<
     JwtPluginOptions,
     "signingKeyProviders" | "singingKeyProviders"
@@ -68,10 +90,7 @@ export const useRemoteJwt = (
     jwksUri,
     cacheMaxAge,
     fetcher: async (url) => {
-      const response = await fetchJwks(url, {
-        redirect: "manual",
-        signal: AbortSignal.timeout(5_000),
-      })
+      const response = await fetchJwks(http, url)
       if (!response.ok) throw new Error(`JWKS HTTP ${response.status}`)
       const jwks: unknown = await response.json()
       if (

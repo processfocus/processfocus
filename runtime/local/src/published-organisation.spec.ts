@@ -1,10 +1,11 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { NodeFileSystem } from "@effect/platform-node"
 import { Effect } from "effect"
 import { OrganisationProvider } from "@pf/process"
+import { cleanupTempPath } from "../../../scripts/test-temp.mjs"
 import { loadPublishedOrganisation } from "./published-organisation"
 import { expect, it } from "bun:test"
 
@@ -40,6 +41,6 @@ it("loads only the published organisation while edited source and the inactive s
     expect(provider.organisation.name).toBe("Last good")
     expect(provider.orgPath).toBe(org)
   } finally {
-    await rm(org, { recursive: true, force: true })
+    await cleanupTempPath(org)
   }
 })

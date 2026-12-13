@@ -1,9 +1,9 @@
 "use client"
-
 import {
   CollectionTableCard,
   type CollectionTableColumn,
 } from "@/components/collections/collection-table-card"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import type { AllOAuthProvidersQuery } from "@/lib/generated/gql/graphql"
 
 type ProviderPage = AllOAuthProvidersQuery["allOAuthProviders"]
@@ -14,23 +14,24 @@ interface ProvidersTableProps {
   onPageChange: (page: number) => void
 }
 
-const columns: CollectionTableColumn<Provider>[] = [
-  {
-    key: "id",
-    label: "ID",
-    cellClassName: "font-mono text-sm text-slate-500 dark:text-slate-400",
-    render: (provider) => provider.id,
-  },
-  {
-    key: "providerName",
-    label: "Provider Name",
-    cellClassName: "font-medium",
-    render: (provider) => provider.providerName,
-  },
-]
-
 export function ProvidersTable({ data, onPageChange }: ProvidersTableProps) {
   "use memo"
+
+  const t = usePlatformTranslator()
+  const columns: CollectionTableColumn<Provider>[] = [
+    {
+      key: "id",
+      label: t("ID"),
+      cellClassName: "font-mono text-sm text-slate-500 dark:text-slate-400",
+      render: (provider) => provider.id,
+    },
+    {
+      key: "providerName",
+      label: t("Provider Name"),
+      cellClassName: "font-medium",
+      render: (provider) => provider.providerName,
+    },
+  ]
 
   return (
     <CollectionTableCard
@@ -42,7 +43,7 @@ export function ProvidersTable({ data, onPageChange }: ProvidersTableProps) {
       hasNextPage={data.hasNextPage}
       onPageChange={onPageChange}
       getRowKey={(provider) => provider.id}
-      emptyMessage="No OAuth providers found"
+      emptyMessage={t("No OAuth providers found")}
     />
   )
 }

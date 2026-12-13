@@ -1,9 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, test } from "vitest"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { buildEmbedScriptSrc } from "../app/api/embed/test-host/route"
 import EmbedLayout from "../app/embed/layout"
 import { isPublicPath } from "../lib/auth/config"
@@ -90,7 +91,7 @@ describe("embed routes", () => {
         process.env["PF_ORG"] = originalPfOrg
       }
       clearFrontendManifestCache()
-      rmSync(orgPath, { recursive: true, force: true })
+      cleanupTempPathSync(orgPath)
     }
   })
 

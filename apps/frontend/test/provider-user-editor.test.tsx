@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { JSDOM } from "jsdom"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
+import { PlatformLocaleContext } from "../components/platform-locale-context"
 import { expect, mock, test } from "bun:test"
 
 mock.module("next/navigation", () => ({ useRouter: () => ({ push() {} }) }))
@@ -12,6 +13,7 @@ mock.module("@/lib/graphql/client-provider", () => ({
 let failing: "user" | "roles" | undefined
 let taskAssignmentEmailAvailable = true
 let submittedTaskAssignmentEmail: boolean | undefined
+let submittedRoles: string[]
 mock.module("@/lib/graphql/user-queries", () => ({
   fetchUserDetail: async () => {
     if (failing === "user") throw new Error("User refresh failed")
@@ -36,13 +38,14 @@ mock.module("@/lib/graphql/user-queries", () => ({
   },
   fetchAllRoles: async () => {
     if (failing === "roles") throw new Error("Roles refresh failed")
-    return [{ id: "alpha", name: "Alpha", path: "/Alpha" }]
+    return [{ id: "alpha", name: "Users", path: "/Users" }]
   },
   saveProviderUser: async (
     ...args: Parameters<
       typeof import("@/lib/graphql/user-queries").saveProviderUser
     >
   ) => {
+    submittedRoles = args[3]
     submittedTaskAssignmentEmail = args[4]
     return {
       providerUser: {
@@ -57,14 +60,24 @@ mock.module("@/lib/graphql/user-queries", () => ({
 }))
 
 const editorScenarios = [
-  ["user query failures preserve active edits through recovery", "user"],
-  ["role query failures preserve active edits through recovery", "roles"],
-  ["unavailable task-assignment email stays visible but disabled", undefined],
+  ["user query failures preserve active edits through recovery", "user", "en"],
+  ["role query failures preserve active edits through recovery", "roles", "en"],
+  [
+    "unavailable task-assignment email stays visible but disabled",
+    undefined,
+    "en",
+  ],
+  [
+    "Dutch labels preserve role IDs and unavailable preferences",
+    undefined,
+    "nl-BE",
+  ],
 ] as const
 
 test.each(editorScenarios)(
   "Provider User editor: %s",
-  async (_description, target) => {
+  async (_description, target, readerLocale) => {
+    const dutch = readerLocale === "nl-BE"
     const dom = new JSDOM("<div id='root'></div>", {
       url: "http://localhost/settings/users/one",
       pretendToBeVisual: true,
@@ -113,11 +126,16 @@ test.each(editorScenarios)(
     failing = target
     taskAssignmentEmailAvailable = target !== undefined
     submittedTaskAssignmentEmail = true
+    submittedRoles = []
     try {
       await act(async () =>
         root.render(
           <QueryClientProvider client={client}>
-            <UserEditClient userId="one" />
+            <PlatformLocaleContext.Provider
+              value={{ readerLocale, organisationLocale: "en" }}
+            >
+              <UserEditClient userId="one" />
+            </PlatformLocaleContext.Provider>
           </QueryClientProvider>,
         ),
       )
@@ -127,12 +145,13 @@ test.each(editorScenarios)(
         failing = undefined
         await refetch()
       }
-      await settle("Edit User")
+      await settle(dutch ? "Gebruiker bewerken" : "Edit User")
+      expect(checked("roleIds")?.labels?.[0]?.textContent).toContain("Users")
       if (target === undefined) {
         const checkbox = checked("taskAssignmentEmail")
         expect(checkbox?.type).toBe("checkbox")
         expect(checkbox?.labels?.[0]?.textContent).toBe(
-          "Task Assignment Emails",
+          dutch ? "E-mails over taaktoewijzingen" : "Task Assignment Emails",
         )
         expect(checkbox?.disabled).toBe(true)
         expect(checkbox?.checked).toBe(true)
@@ -141,7 +160,11 @@ test.each(editorScenarios)(
           ?.split(/\s+/)
           .map((id) => document.getElementById(id)?.textContent)
           .join(" ")
-        expect(description).toContain("Email delivery is not configured.")
+        expect(description).toContain(
+          dutch
+            ? "E-mailbezorging is niet ingesteld."
+            : "Email delivery is not configured.",
+        )
       }
       await act(async () => {
         checked("roleIds")?.click()
@@ -156,6 +179,7 @@ test.each(editorScenarios)(
           ),
       )
       await settle("Role rejected")
+      expect(submittedRoles).toEqual(["alpha"])
       if (target === undefined) {
         expect(submittedTaskAssignmentEmail).toBeUndefined()
         expect(checked("taskAssignmentEmail")?.checked).toBe(true)

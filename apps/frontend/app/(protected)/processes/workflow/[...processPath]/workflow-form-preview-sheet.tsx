@@ -4,6 +4,7 @@ import { useCallback, useEffect } from "react"
 import type { FieldError, FormActionsContext } from "@pf/form"
 import { EffectSchemaForm } from "@pf/form/effect-schema-form"
 import { BrowserFormDefinition } from "@/components/browser-form-definition"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import {
   Sheet,
   SheetContent,
@@ -35,6 +36,8 @@ export function WorkflowFormPreviewSheet({
   open,
   onOpenChange,
 }: WorkflowFormPreviewSheetProps) {
+  const t = usePlatformTranslator()
+
   const draftId = `workflow-form-preview-${step.id}`
   const { formMetadata, isLoading, error } = useFormMetadata(step.path)
 
@@ -48,10 +51,10 @@ export function WorkflowFormPreviewSheet({
     return [
       {
         field: "",
-        message: "This form preview cannot be submitted from the workflow.",
+        message: t("This form preview cannot be submitted from the workflow."),
       },
     ]
-  }, [])
+  }, [t])
 
   const renderActions = useCallback((_context: FormActionsContext) => null, [])
 
@@ -73,7 +76,7 @@ export function WorkflowFormPreviewSheet({
           {isLoading ? <FormPreviewSkeleton /> : null}
           {!isLoading && (error || !formMetadata) ? (
             <div className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-200">
-              Unable to load this form.
+              {t("Unable to load this form.")}
             </div>
           ) : null}
           {!isLoading && formMetadata ? (

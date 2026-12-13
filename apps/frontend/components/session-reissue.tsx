@@ -1,12 +1,14 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { isSessionRefreshUnavailable } from "@/lib/auth/config"
 
 type ReissueResult = "renewed" | "failed" | "throttled"
 
 /** The protected layout renders only this boundary when live facts outpace its JWT. */
 export function SessionReissue() {
+  const t = usePlatformTranslator()
   const request = useRef<Promise<ReissueResult> | null>(null)
   const [result, setResult] = useState<ReissueResult | null>(null)
   useEffect(() => {
@@ -43,11 +45,15 @@ export function SessionReissue() {
   return (
     <div role="status">
       {result === "failed" ? (
-        <a href="/login">Your session could not be renewed. Log in again.</a>
+        <a href="/login">
+          {t("Your session could not be renewed. Log in again.")}
+        </a>
       ) : result === "throttled" ? (
-        "Session verification is temporarily busy. Refresh this page to try again shortly."
+        t(
+          "Session verification is temporarily busy. Refresh this page to try again shortly.",
+        )
       ) : (
-        "Renewing your session..."
+        t("Renewing your session...")
       )}
     </div>
   )

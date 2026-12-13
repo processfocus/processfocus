@@ -8,6 +8,7 @@ import {
 } from "../../../components/start-process-form"
 import { useReturnToList } from "@/app/(protected)/lists/lib/list-refresh-provider"
 import { FormDialogContent } from "@/components/form-dialog-content"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { Dialog } from "@/components/ui/dialog"
 import { useFormMetadata } from "@/hooks/use-form-metadata"
 import { getDisplayErrorMessage } from "@/lib/errors/get-display-error-message"
@@ -21,10 +22,12 @@ interface StartProcessModalClientProps {
 
 function StartProcessModalClientInner({
   startStepPath,
-  description = "Start a process",
+  description,
   onClose,
   onCloseAutoFocus,
 }: StartProcessModalClientProps) {
+  const t = usePlatformTranslator()
+
   const router = useRouter()
   const returnToList = useReturnToList()
 
@@ -43,7 +46,7 @@ function StartProcessModalClientInner({
     if (!returnToList(result)) router.back()
   }
 
-  const processName = formMetadata?.processName ?? "Loading..."
+  const processName = formMetadata?.processName ?? t("Loading...")
 
   const renderContent = () => {
     if (isMetadataLoading) {
@@ -56,7 +59,8 @@ function StartProcessModalClientInner({
           <p className="text-sm text-rose-600 dark:text-rose-400">
             {getDisplayErrorMessage(
               metadataError,
-              "You may not have permission to access this process.",
+              t("You may not have permission to access this process."),
+              t,
             )}
           </p>
           <button
@@ -64,7 +68,7 @@ function StartProcessModalClientInner({
             onClick={() => handleClose()}
             className="rounded-full bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-rose-500"
           >
-            Go Back
+            {t("Go back")}
           </button>
         </div>
       )
@@ -91,8 +95,12 @@ function StartProcessModalClientInner({
     <Dialog open={true} onOpenChange={(open) => !open && handleClose()}>
       <FormDialogContent
         onCloseAutoFocus={onCloseAutoFocus}
-        title={metadataError ? "Error" : processName}
-        description={metadataError ? "An error occurred" : description}
+        title={metadataError ? t("Error") : processName}
+        description={
+          metadataError
+            ? t("An error occurred")
+            : (description ?? t("Start a process"))
+        }
       >
         {renderContent()}
       </FormDialogContent>
@@ -103,6 +111,8 @@ function StartProcessModalClientInner({
 export default function StartProcessModalClient(
   props: StartProcessModalClientProps,
 ) {
+  const t = usePlatformTranslator()
+
   const router = useRouter()
 
   const handleClose = useCallback(() => {
@@ -116,8 +126,8 @@ export default function StartProcessModalClient(
         <Dialog open={true} onOpenChange={(open) => !open && handleClose()}>
           <FormDialogContent
             onCloseAutoFocus={props.onCloseAutoFocus}
-            title="Loading..."
-            description="Loading process form"
+            title={t("Loading...")}
+            description={t("Loading process form")}
           >
             <FormSkeleton />
           </FormDialogContent>

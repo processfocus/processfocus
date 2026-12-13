@@ -17,6 +17,10 @@ export function oauthUnavailableResponse(
   const failure = error.failure
   const upstreamStatus =
     failure.category === "http" ? failure.status : undefined
+  const retryAfter =
+    failure.category === "http" || failure.category === "cooldown"
+      ? failure.retryAfter
+      : undefined
   const requestId =
     request.headers.get("x-request-id") ?? request.headers.get("x-amz-cf-id")
 
@@ -37,7 +41,7 @@ export function oauthUnavailableResponse(
     status: upstreamStatus === 429 ? 429 : 503,
     headers: {
       "Cache-Control": "no-store",
-      "Retry-After": (failure.category === "http" && failure.retryAfter) || "1",
+      "Retry-After": retryAfter || "1",
     },
   }
 }

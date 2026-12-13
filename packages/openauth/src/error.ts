@@ -127,6 +127,7 @@ export class InvalidAuthorizationCodeError extends Error {
 
 export type OAuthRequestFailure =
   | { readonly category: "http"; readonly status?: number; readonly retryAfter?: string }
+  | { readonly category: "cooldown"; readonly retryAfter: string }
   | { readonly category: "timeout" | "network" | "invalid_response" }
 
 /** The issuer could not establish whether a credential is valid. */
@@ -138,6 +139,14 @@ export abstract class OAuthUnavailableError extends Error {
   ) {
     super(message, { cause })
   }
+}
+
+/** Dashboard proxy and render can load separate copies of this module. */
+export function isOAuthUnavailableError(
+  error: unknown,
+): error is OAuthMetadataFetchError | OAuthRefreshUnavailableError {
+  return error instanceof Error &&
+    (error.name === "OAuthMetadataFetchError" || error.name === "OAuthRefreshUnavailableError")
 }
 
 /** Failed to fetch usable OAuth discovery or JWKS metadata. */

@@ -4,6 +4,7 @@ import type { Collection } from "@tanstack/db"
 import { useLiveQuery } from "@tanstack/react-db"
 import { useRouter } from "next/navigation"
 import { Suspense, use, useEffect, useState } from "react"
+import { useTranslation } from "@pf/shadcn-components"
 import { useSession } from "@/components/auth-provider"
 import { useRuntimeConfig } from "@/components/config-provider"
 import {
@@ -31,10 +32,12 @@ function TodoNotificationsInner({
   userId,
   orgId,
 }: TodoNotificationsInnerProps) {
+  const t = useTranslation()
   const router = useRouter()
   const collection = use(collectionPromise)
   const [observer] = useState(() =>
     createTodoNotificationObserver({
+      t,
       isEnabled: () => {
         return getDesktopNotificationState(userId, orgId).isEnabled
       },

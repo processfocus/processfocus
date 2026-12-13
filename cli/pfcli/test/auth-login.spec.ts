@@ -1,13 +1,8 @@
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect } from "effect"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { runAuthLogin } from "../src/commands/auth/login"
 import * as browser from "../src/utils/open-browser"
 import { signedAuthToken } from "./auth-token-fixture"
@@ -298,7 +293,7 @@ describe("pfcli auth login", () => {
   afterEach(() => {
     globalThis.fetch = originalFetch
     for (const path of tempPaths) {
-      rmSync(path, { recursive: true, force: true })
+      cleanupTempPathSync(path)
     }
     tempPaths.length = 0
 

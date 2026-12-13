@@ -1,7 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect } from "effect"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import {
   captureStdout,
   loadPfcliCommand,
@@ -62,7 +63,7 @@ const tempPaths: string[] = []
 
 afterEach(() => {
   for (const tempPath of tempPaths) {
-    rmSync(tempPath, { recursive: true, force: true })
+    cleanupTempPathSync(tempPath)
   }
   tempPaths.length = 0
 })

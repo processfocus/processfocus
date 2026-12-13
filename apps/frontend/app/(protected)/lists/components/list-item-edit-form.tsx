@@ -1,10 +1,10 @@
 "use client"
 
-import { ClientError } from "graphql-request"
 import { useCallback, useState } from "react"
 import type { FieldError, FormActionsContext } from "@pf/form"
 import { Button } from "@pf/shadcn-components"
 import { ListSchemaForm } from "./list-schema-form"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import {
   Dialog,
   DialogContent,
@@ -13,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { submissionErrors } from "@/lib/errors/get-display-error-message"
 import { useGraphqlClient } from "@/lib/graphql/client-provider"
 
 interface ListItemEditFormProps {
@@ -50,6 +51,7 @@ export function ListItemEditForm({
   onSaved,
   onDeleted,
 }: ListItemEditFormProps) {
+  const t = usePlatformTranslator()
   const graphqlClient = useGraphqlClient()
   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
@@ -60,7 +62,7 @@ export function ListItemEditForm({
       values: Record<string, unknown>,
     ): Promise<FieldError[] | undefined> => {
       if (!updateMutationName || !updateInputTypeName) {
-        return [{ field: "", message: "This item is read-only." }]
+        return [{ field: "", message: t("This item is read-only.") }]
       }
 
       const fieldsSelection = outputFields.join("\n            ")
@@ -71,7 +73,6 @@ export function ListItemEditForm({
           }
         }`
 
-      let submissionError: unknown
       try {
         await graphqlClient.request(mutation, { id: itemId, input: values })
         if (onSaved !== undefined) {
@@ -80,33 +81,15 @@ export function ListItemEditForm({
         onClose()
         return
       } catch (error) {
-        submissionError = error
+        return submissionErrors(
+          error,
+          t("An error occurred while saving. Please try again."),
+          t,
+        )
       }
-
-      if (submissionError instanceof ClientError) {
-        const gqlError = submissionError.response.errors?.[0]
-        if (gqlError?.extensions?.["code"] === "InputValidationError") {
-          const validationErrors = gqlError.extensions["errors"] as
-            | FieldError[]
-            | undefined
-          if (validationErrors && validationErrors.length > 0) {
-            return validationErrors
-          }
-        }
-        const errorMessage =
-          gqlError?.message ??
-          "An error occurred while saving. Please try again."
-        console.error("GraphQL submission error:", errorMessage)
-        return [{ field: "", message: errorMessage }]
-      }
-      const errorMessage =
-        submissionError instanceof Error
-          ? submissionError.message
-          : "An unexpected error occurred. Please try again."
-      console.error("Form submission error:", errorMessage)
-      return [{ field: "", message: errorMessage }]
     },
     [
+      t,
       graphqlClient,
       itemId,
       updateMutationName,
@@ -145,11 +128,11 @@ export function ListItemEditForm({
       const message =
         deleteFailure instanceof Error
           ? deleteFailure.message
-          : "An error occurred while deleting. Please try again."
+          : t("An error occurred while deleting. Please try again.")
       setDeleteError(message)
     }
     setIsDeleting(false)
-  }, [deleteMutationName, graphqlClient, itemId, onClose, onDeleted])
+  }, [t, deleteMutationName, graphqlClient, itemId, onClose, onDeleted])
 
   const renderActions = useCallback(
     (context: FormActionsContext) => {
@@ -166,19 +149,19 @@ export function ListItemEditForm({
                 onClick={() => setShowDeleteDialog(true)}
                 disabled={isSubmitting}
               >
-                Delete
+                {t("Delete")}
               </Button>
             )}
           </div>
           {updateMutationName && updateInputTypeName ? (
             <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? "..." : "Save"}
+              {isSubmitting ? "..." : t("Save")}
             </Button>
           ) : null}
         </div>
       )
     },
-    [deleteMutationName, updateInputTypeName, updateMutationName],
+    [t, deleteMutationName, updateInputTypeName, updateMutationName],
   )
 
   const formPath = `${listPath}/edit`
@@ -199,13 +182,16 @@ export function ListItemEditForm({
       <Dialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Confirm Delete</DialogTitle>
+            <DialogTitle>{t("Confirm Delete")}</DialogTitle>
             <DialogDescription asChild>
               <div>
                 <p>
-                  Delete item {itemId} from {listName}?
+                  {t("Delete item {{itemId}} from {{listName}}?", {
+                    itemId,
+                    listName,
+                  })}
                 </p>
-                <p>This action cannot be undone.</p>
+                <p>{t("This action cannot be undone.")}</p>
               </div>
             </DialogDescription>
           </DialogHeader>
@@ -221,7 +207,7 @@ export function ListItemEditForm({
               onClick={() => setShowDeleteDialog(false)}
               disabled={isDeleting}
             >
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button
               type="button"
@@ -230,7 +216,7 @@ export function ListItemEditForm({
               onClick={handleDelete}
               disabled={isDeleting}
             >
-              {isDeleting ? "Deleting…" : "Delete"}
+              {isDeleting ? t("Deleting…") : t("Delete")}
             </Button>
           </DialogFooter>
         </DialogContent>

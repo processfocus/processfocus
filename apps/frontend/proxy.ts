@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server"
 import { NextResponse } from "next/server"
 import { subjects } from "@pf/auth-session"
 import type { Tokens } from "@pf/openauth/client"
-import { OAuthUnavailableError } from "@pf/openauth/error"
+import { isOAuthUnavailableError } from "@pf/openauth/error"
 import { getAuthClient } from "@/lib/auth/client"
 import { DEFAULT_REFRESH_TOKEN_MAX_AGE, isPublicPath } from "@/lib/auth/config"
 import {
@@ -143,7 +143,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   try {
     if (!access && refreshToken) {
       const refreshed = await authClient.refresh(refreshToken)
-      if (refreshed.err instanceof OAuthUnavailableError) throw refreshed.err
+      if (isOAuthUnavailableError(refreshed.err)) throw refreshed.err
       if (refreshed.err || !refreshed.tokens) return rejected()
       tokens = refreshed.tokens
       access = tokens.access
@@ -157,7 +157,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
         : undefined,
     )
     tokens ??= verified.tokens
-    if (verified.err instanceof OAuthUnavailableError) throw verified.err
+    if (isOAuthUnavailableError(verified.err)) throw verified.err
     if (
       verified.err ||
       !(await acceptVerifiedSession(
@@ -168,7 +168,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
       return rejected(tokens !== undefined)
   } catch (error) {
     let response: NextResponse
-    if (error instanceof OAuthUnavailableError)
+    if (isOAuthUnavailableError(error))
       response = new NextResponse(
         oauthRetryMessage,
         oauthUnavailableResponse(request, error, tokens?.access ?? access),

@@ -1,6 +1,7 @@
 import "server-only"
 import { setTimeout } from "node:timers/promises"
 import { GraphQLClient } from "graphql-request"
+import { requestBackend } from "../backend-http"
 import { getGraphqlEndpoint } from "./endpoint"
 
 /**
@@ -9,6 +10,7 @@ import { getGraphqlEndpoint } from "./endpoint"
  */
 export function createServerGraphqlClient(accessToken: string): GraphQLClient {
   return new GraphQLClient(getGraphqlEndpoint(), {
+    fetch: requestBackend,
     headers: {
       Authorization: `Bearer ${accessToken}`,
     },

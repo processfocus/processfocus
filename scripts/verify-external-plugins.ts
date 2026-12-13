@@ -1,6 +1,7 @@
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { cp, mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { cleanupTempPath } from "./test-temp.mjs"
 
 const pluginName = process.argv[2]
 if (!pluginName) throw new Error("Plugin package name is required")
@@ -112,5 +113,5 @@ try {
   run(["bun", "run", "typecheck"])
   run(["bun", "run", "exercise"])
 } finally {
-  await rm(directory, { recursive: true, force: true })
+  await cleanupTempPath(directory)
 }

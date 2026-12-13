@@ -1,6 +1,5 @@
 "use client"
 
-import { ClientError } from "graphql-request"
 import { useCallback, useMemo } from "react"
 import type { FieldError, FormActionsContext } from "@pf/form"
 import {
@@ -11,6 +10,8 @@ import type { FormRequestData } from "@pf/form-schema"
 import { submissionSchemaSync } from "@pf/form-submission-schema"
 import { TodoFormActions } from "./todo-form-actions"
 import { BrowserFormDefinition } from "@/components/browser-form-definition"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
+import { submissionErrors } from "@/lib/errors/get-display-error-message"
 import { useGraphqlClient } from "@/lib/graphql/client-provider"
 
 interface CompleteTodoFormProps {
@@ -49,6 +50,7 @@ function CompleteTodoFormInner({
   defaultValues,
   onClose,
 }: CompleteTodoFormProps & { schema: BrowserFormSchema }) {
+  const t = usePlatformTranslator()
   const graphqlClient = useGraphqlClient()
   const lookupOptions = useMemo(
     () => (todoId ? { todoId } : undefined),
@@ -92,36 +94,15 @@ function CompleteTodoFormInner({
         onClose()
         return
       } catch (error) {
-        // Handle GraphQL errors with validation details
-        if (error instanceof ClientError) {
-          const gqlError = error.response.errors?.[0]
-          if (gqlError?.extensions?.["code"] === "InputValidationError") {
-            const validationErrors = gqlError.extensions["errors"] as
-              | FieldError[]
-              | undefined
-            if (validationErrors && validationErrors.length > 0) {
-              // Return field errors to EffectSchemaForm for setting on fields
-              return validationErrors
-            }
-          }
-          // Other GraphQL error - return as form-level error
-          const errorMessage =
-            gqlError?.message ??
-            "An error occurred while submitting the form. Please try again."
-          console.error("GraphQL submission error:", errorMessage)
-          return [{ field: "", message: errorMessage }]
-        } else {
-          // Non-GraphQL error - return as form-level error
-          const errorMessage =
-            error instanceof Error
-              ? error.message
-              : "An unexpected error occurred. Please try again."
-          console.error("Form submission error:", errorMessage)
-          return [{ field: "", message: errorMessage }]
-        }
+        return submissionErrors(
+          error,
+          t("An error occurred while submitting the form. Please try again."),
+          t,
+        )
       }
     },
     [
+      t,
       graphqlClient,
       todoId,
       completeMutationName,

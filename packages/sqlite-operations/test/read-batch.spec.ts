@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { ConfigProvider, Effect, Layer, Schema } from "effect"
@@ -7,6 +7,7 @@ import { SqlReadBatchError } from "@pf/db-info"
 import { BusinessCalendarQueries } from "@pf/graphql-db-operations"
 import { makeTursoCloudLive } from "@pf/layer-turso-cloud"
 import { TypedSqliteDrizzleLayer } from "@pf/service-drizzle-sqlite"
+import { cleanupTempPath } from "../../../scripts/test-temp.mjs"
 import { SqliteBusinessCalendarQueriesLive } from "../src/lib/business-calendar-queries"
 import { expect, it } from "bun:test"
 
@@ -175,7 +176,7 @@ it.skipIf(!Bun.which("sqld"))(
       proxy.stop(true)
       daemon.kill()
       await daemon.exited
-      await rm(directory, { recursive: true, force: true })
+      await cleanupTempPath(directory)
     }
   },
   30_000,

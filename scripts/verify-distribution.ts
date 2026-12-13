@@ -16,6 +16,7 @@ import {
   PUBLISHABLE_PROJECTS,
 } from "../tools/project-boundaries/policy"
 import { assertDashboardPackageFile } from "./dashboard-package-policy"
+import { cleanupTempPath } from "./test-temp.mjs"
 
 const packageName = process.argv[2]
 if (!packageName) throw new Error("Package name is required")
@@ -237,7 +238,7 @@ try {
     throw new Error(pack.stderr.toString())
   }
 } finally {
-  await rm(stagingDirectory, { recursive: true, force: true })
+  await cleanupTempPath(stagingDirectory)
 }
 
 const tarballName = (await readdir(outputDirectory)).find(

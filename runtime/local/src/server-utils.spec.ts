@@ -1,7 +1,8 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { cleanupTempPath } from "../../../scripts/test-temp.mjs"
 import { describe, expect, it } from "bun:test"
 
 describe("exclusive local runtime ports", () => {
@@ -45,7 +46,7 @@ describe("exclusive local runtime ports", () => {
         child.kill()
         await child.exited
         await occupied.stop(true)
-        await rm(directory, { recursive: true, force: true })
+        await cleanupTempPath(directory)
       }
     },
     15_000,

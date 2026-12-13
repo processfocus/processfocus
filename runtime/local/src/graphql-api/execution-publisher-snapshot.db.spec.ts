@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { ConfigProvider, DateTime, Effect, Layer } from "effect"
@@ -27,6 +27,7 @@ import {
   SqliteDbOperationsLive,
   SqliteGraphqlDbOperationsLive,
 } from "@pf/sqlite-operations"
+import { cleanupTempPathSync } from "../../../../scripts/test-temp.mjs"
 import { HttpExecutionFromJobPublisherLive } from "../services/http-execution-from-job-publisher"
 import { Database } from "bun:sqlite"
 import { expect, it } from "bun:test"
@@ -227,6 +228,6 @@ it("publishes one execution snapshot and releases it before HTTP delivery", asyn
       ),
     )
   } finally {
-    rmSync(directory, { recursive: true, force: true })
+    cleanupTempPathSync(directory)
   }
 })

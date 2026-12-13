@@ -1,7 +1,8 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { SQL } from "bun"
+import { cleanupTempPath } from "../../../scripts/test-temp.mjs"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test"
 
 // Always start a private local cluster; never consume a configured database URL.
@@ -91,7 +92,7 @@ describe.skipIf(!available)("PostgreSQL delegation lineage concurrency", () => {
         "-w",
         "stop",
       ])
-    if (directory) await rm(directory, { recursive: true, force: true })
+    if (directory) await cleanupTempPath(directory)
   })
 
   beforeEach(async () => {

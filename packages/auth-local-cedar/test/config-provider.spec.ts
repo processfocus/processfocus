@@ -1,5 +1,6 @@
 import { NodeFileSystem } from "@effect/platform-node"
 import { ConfigProvider, Effect, FileSystem } from "effect"
+import { cleanupTempPathsLocally } from "../../../scripts/test-temp.mjs"
 import {
   LocalCedarConfig,
   LocalCedarConfigDefault,
@@ -15,7 +16,9 @@ test.each(["default", "static", "hot-reload"])(
       Effect.scoped(
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
-          const root = yield* fs.makeTempDirectoryScoped()
+          const root = yield* cleanupTempPathsLocally
+            ? fs.makeTempDirectoryScoped()
+            : fs.makeTempDirectory()
           yield* fs.writeFileString(
             `${root}/policies.cedar`,
             "// configured policy",

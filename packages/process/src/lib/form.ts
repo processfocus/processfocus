@@ -12,8 +12,8 @@ import {
 import {
   type CalendarSlotFieldMetadata,
   type CalendarSlotItem,
+  FormAutoComplete,
   FormCalendarSlotInput,
-  FormDefault,
   FormDescription,
   FormLabel,
   FormLookupInput,
@@ -21,10 +21,14 @@ import {
   FormStaticText,
   LINK_TEXT_SYMBOL,
   LINK_URL_SYMBOL,
+  type ListFieldMarker,
   type LookupFieldMetadata,
   type LookupItem,
   type LookupMarker,
+  type ProviderUserDefault,
+  type ProviderUserMarker,
   type StableFormFields,
+  type StructuralOnlyMarker,
   TEXTBLOCK_CONTENT_SYMBOL,
   fieldAnnotation,
   hasFlattenAnnotation,
@@ -56,8 +60,11 @@ import {
   assertResolvedFormFields,
   createFormAuthoring,
 } from "./form-authoring"
-import { FormDecorationError, mapFormFields } from "./form-decoration"
-import { mergeFormDefaults, resolveFormFieldDefaults } from "./form-defaults"
+import {
+  mergeFormDefaults,
+  nestedInputFields,
+  resolveFormFieldDefaults,
+} from "./form-defaults"
 import {
   LookupAccessor,
   type LookupOverride,
@@ -527,7 +534,9 @@ const flattenDefaults = (
       Object.assign(flat, nestedFlat)
     } else if (key in defaults) {
       const value = defaults[key]
-      const nested = getStructFields(field)
+      const nested = field.ast.encoding
+        ? nestedInputFields(field.ast)
+        : getStructFields(field)
       flat[key] =
         nested &&
         typeof value === "object" &&
@@ -544,12 +553,48 @@ const flattenDefaults = (
   return flat
 }
 
+type BindingChildren<Input> =
+  NonNullable<Input> extends readonly (infer Row)[] ? Row : NonNullable<Input>
+
+// Retain field markers alongside the encoded key/value contract.
+type BindingField<F> = F extends { readonly members: ReadonlyArray<infer M> }
+  ? Exclude<BindingField<M>, typeof Schema.Undefined | typeof Schema.Null>
+  : F extends { readonly schema: infer S }
+    ? BindingField<S>
+    : F
+
+type ChildField<F, K> = F extends
+  | Schema.Struct<infer C>
+  | ListFieldMarker<infer C>
+  ? K extends keyof C
+    ? BindingField<C[K]>
+    : unknown
+  : unknown
+
+type FieldBinding<Input, Field> = Omit<FormPresentation, "rowDefaults"> & {
+  readonly default?:
+    | (Field extends StructuralOnlyMarker
+        ? never
+        : Field extends ProviderUserMarker
+          ? ProviderUserDefault
+          : Input)
+    | undefined
+  readonly fields?: BindingChildren<Input> extends object
+    ? {
+        readonly [K in keyof BindingChildren<Input>]?: FieldBinding<
+          BindingChildren<Input>[K],
+          ChildField<Field, K>
+        >
+      }
+    : never
+} & (Field extends LookupMarker
+    ? { readonly query?: LookupFieldMetadata["query"] }
+    : unknown)
+
 type FormBindings<F extends Schema.Struct.Fields> = {
-  readonly [K in keyof F]?: FormPresentation & {
-    readonly default?: F[K]["Encoded"]
-  } & (F[K] extends LookupMarker
-      ? { readonly query?: LookupFieldMetadata["query"] }
-      : unknown)
+  readonly [K in keyof F]?:
+    | FieldBinding<F[K]["Encoded"], BindingField<F[K]>>
+    | undefined
 }
 
 /**
@@ -576,48 +621,8 @@ interface FormStepPropsBase<
    */
   readonly supportingRoles?: Role[]
   /**
-   * Form builder function that defines the form fields.
-   *
-   * Use `() => ({...})` for static forms. Inline helpers defer expressions
-   * that need execution state, completed-step context or a forEach item.
-   *
-   * Runtime helper callbacks receive `(state, ctx, item)` for each instance.
-   *
-   * The `state` parameter contains accumulated state from all previous steps.
-   * The `ctx` parameter provides access to step metadata like who completed
-   * previous steps.
-   *
-   * @example
-   * ```typescript
-   * // Static form (no state access needed)
-   * const submit = new Form(process, "Submit", {
-   *   form: () => ({
-   *     item: ES.String,
-   *     value: ES.Number,
-   *   }),
-   *   role: employeeRole,
-   * })
-   *
-   * // Dynamic form with state access
-   * const approve = new Form(flow, "Approve", {
-   *   form: ({ value }) => ({
-   *     // state.item is typed from previous step
-   *     itemDisplay: TextField({
-   *       label: "Item",
-   *       readOnly: true,
-   *       default: value((state) => state.item),
-   *     }),
-   *     // ctx.step provides typed access to completed steps
-   *     requester: TextField({
-   *       label: "Requester",
-   *       readOnly: true,
-   *       default: value((_state, ctx) => ctx.step.submit.providerUser.name),
-   *     }),
-   *     approved: ES.Boolean,
-   *   }),
-   *   role: managerRole,
-   * })
-   * ```
+   * Supply the shared browser-safe schema. Use bindings for request-specific
+   * defaults and presentation. Builder helpers support query and content.
    */
   readonly form:
     | Schema.Struct<TInput>
@@ -800,16 +805,19 @@ export type FormProps<
  * ```typescript
  * // Static form with Process scope
  * const submit = new Form(process, "Submit", {
- *   form: () => ({ item: ES.String, value: ES.Number }),
+ *   form: submitForm,
+ *   browser: { entrypoint: "src/forms.ts", exportName: "submitForm" },
  *   role: employeeRole,
  * })
  *
  * // Dynamic form with Step/Flow scope - state is inferred
  * const flow = process.start(submit)
  * const approve = new Form(flow, "Approve", {
- *   form: ({ value }) => ({
- *     item: TextField({ default: value((state) => state.item), readOnly: true }),
- *     approved: ES.Boolean,
+ *   form: approvalForm,
+ *   browser: { entrypoint: "src/forms.ts", exportName: "approvalForm" },
+ *   bindings: (state, ctx) => ({
+ *     item: { default: state.item },
+ *     requester: { default: ctx.step.submit.providerUser.name },
  *   }),
  *   summary: (state, ctx) => ({
  *     Item: state.item,
@@ -1077,71 +1085,12 @@ export class Form<
       ? props.form
       : Schema.Struct(fields)
     this._formFields = authoring.project(fields)
-    this._formFn = (state, ctx, item) => {
-      const resolved = authoring.project(fields, [state, ctx, item])
-      const bindings = props.bindings?.(state, ctx, item)
-      if (!bindings) return resolved
-      const decorated: Record<string, Schema.Constraint> = { ...resolved }
-      for (const key of Object.keys(bindings)) {
-        if (!Object.hasOwn(resolved, key))
-          throw new FormDecorationError({
-            path: `form.${key}`,
-            message: `Unknown form binding: ${key}`,
-          })
-      }
-      for (const key in resolved) {
-        const binding = bindings[key]
-        if (!binding) continue
-        const query = "query" in binding ? binding.query : undefined
-        const lookup = fieldAnnotation(resolved[key].ast, FormLookupInput)
-        if (
-          query !== undefined &&
-          (typeof query !== "function" || lookup === undefined)
-        )
-          throw new FormDecorationError({
-            path: `form.${key}`,
-            message: `Invalid lookup binding: ${key}`,
-          })
-        const annotations = {
-          ...(query === undefined
-            ? {}
-            : {
-                [FormLookupInput]: {
-                  ...(typeof lookup === "object" && lookup !== null
-                    ? lookup
-                    : {}),
-                  query,
-                },
-              }),
-          ...(binding.label === undefined
-            ? {}
-            : { [FormLabel]: binding.label }),
-          ...(binding.description === undefined
-            ? {}
-            : { [FormDescription]: binding.description }),
-          ...(binding.text === undefined
-            ? {}
-            : {
-                [FormStaticText]: binding.text,
-                [TEXTBLOCK_CONTENT_SYMBOL]: binding.text,
-                [LINK_TEXT_SYMBOL]: binding.text,
-              }),
-          ...(binding.href === undefined
-            ? {}
-            : { [LINK_URL_SYMBOL]: binding.href }),
-          ...(binding.default === undefined
-            ? {}
-            : { [FormDefault]: binding.default }),
-        }
-        // Decoration changes only presentation/default annotations, retaining the field contract.
-        decorated[key] = mapFormFields(
-          { field: resolved[key] },
-          (ast) => Schema.make<Schema.Top>(ast).annotate(annotations).ast,
-          (existing) => ({ ...existing, ...annotations }),
-        ).field
-      }
-      return decorated as TInput
-    }
+    this._formFn = (state, ctx, item) =>
+      authoring.project(
+        fields,
+        [state, ctx, item],
+        props.bindings?.(state, ctx, item),
+      )
 
     assertResolvedFormFields(this._formFields)
 
@@ -1373,7 +1322,7 @@ export class Form<
 
   /**
    * Get the form fields with defaults resolved against the given state.
-   * Resolves inline lazy expressions against actual execution data.
+   * Resolves server bindings against actual execution data.
    *
    * @param state - Process state to resolve defaults against
    * @param ctx - Flow context with step metadata
@@ -1684,6 +1633,7 @@ export class Form<
     processState: Record<string, unknown>,
     ctx: FlowContext<TSteps>,
     item?: unknown,
+    currentProviderUser?: string,
   ): Record<string, FormPresentation> {
     const presentation: Record<string, FormPresentation> = {}
     const fields = this.getFieldsWithState(
@@ -1695,28 +1645,33 @@ export class Form<
       for (const [name, field] of Object.entries(fields)) {
         const target = prefix ? `${prefix}.${name}` : name
         const label = fieldAnnotation(field.ast, FormLabel)
+        const autoComplete = fieldAnnotation(field.ast, FormAutoComplete)
         const description = fieldAnnotation(field.ast, FormDescription)
         const text =
           fieldAnnotation(field.ast, FormStaticText) ??
           fieldAnnotation(field.ast, TEXTBLOCK_CONTENT_SYMBOL) ??
           fieldAnnotation(field.ast, LINK_TEXT_SYMBOL)
         const href = fieldAnnotation(field.ast, LINK_URL_SYMBOL)
+        const nested = nestedInputFields(field.ast)
+        const children = nested ?? nestedInputFields(field.ast, true)
+        // Row templates use the same synchronous authored defaults as initial fields.
+        const rowDefaults =
+          children && !nested
+            ? Effect.runSync(
+                resolveFormFieldDefaults(children, currentProviderUser),
+              )
+            : undefined
         presentation[target] = {
+          ...(rowDefaults && Object.keys(rowDefaults).length
+            ? { rowDefaults }
+            : {}),
           ...(typeof label === "string" ? { label } : {}),
+          ...(typeof autoComplete === "string" ? { autoComplete } : {}),
           ...(typeof description === "string" ? { description } : {}),
           ...(typeof text === "string" ? { text } : {}),
           ...(typeof href === "string" ? { href } : {}),
         }
-        if (field.ast._tag === "Objects")
-          visit(
-            Object.fromEntries(
-              field.ast.propertySignatures.map((property) => [
-                String(property.name),
-                Schema.make(property.type),
-              ]),
-            ),
-            target,
-          )
+        if (children) visit(children, target)
       }
     }
     visit(fields, "")
@@ -1725,7 +1680,7 @@ export class Form<
 
   /**
    * Resolves all default values for this Form given the current process state.
-   * Re-executes the form function with state to get fields with state-based defaults.
+   * Defined bindings override the schema defaults for this request.
    * Returns flat defaults (wrapper fields are flattened into parent level).
    *
    * @param processState - Current process state
@@ -1743,7 +1698,6 @@ export class Form<
       // Start with schema defaults
       const defaults = this.defaults()
 
-      // Re-execute form function with actual state to get fields with state-based defaults
       const fieldsWithState = this.getFieldsWithState(
         processState as TState,
         ctx,

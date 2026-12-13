@@ -10,6 +10,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { parseFrontendManifest } from "../lib/frontend-manifest"
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
 
@@ -164,7 +165,7 @@ const runPrepare = async (
 }
 
 afterEach(() => {
-  if (tempDir) rmSync(tempDir, { recursive: true, force: true })
+  if (tempDir) cleanupTempPathSync(tempDir)
   tempDir = undefined
 })
 

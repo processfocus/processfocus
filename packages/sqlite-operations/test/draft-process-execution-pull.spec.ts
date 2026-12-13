@@ -1,5 +1,6 @@
 // biome-ignore-all lint/style/noNonNullAssertion: test assertions
-import { copyFile, mkdtemp, rm } from "node:fs/promises"
+
+import { copyFile, mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { connect } from "@tursodatabase/database"
@@ -34,6 +35,7 @@ import {
   SqliteDbOperationsLive,
   SqliteGraphqlDbOperationsLive,
 } from "@pf/sqlite-operations"
+import { cleanupTempPath } from "../../../scripts/test-temp.mjs"
 import { SqliteDraftProcessExecutionQueriesLive } from "../src/lib/draft-process-execution"
 import { describe, expect, it } from "bun:test"
 
@@ -291,7 +293,7 @@ describe("pullDraftProcessExecution", () => {
         await turso.close()
       }
     } finally {
-      await rm(directory, { recursive: true, force: true })
+      await cleanupTempPath(directory)
     }
   })
 

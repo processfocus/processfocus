@@ -1,5 +1,5 @@
 "use client"
-
+import type { TFunction } from "i18next"
 import { useEffect, useId, useMemo, useState } from "react"
 import { genericPrincipalId } from "./cedar-helpers"
 import type {
@@ -9,6 +9,8 @@ import type {
   ResourceAttrControl,
 } from "./cedar-types"
 import { evaluateAuthorizationCedar } from "./evaluate-cedar"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
+import { accountError, accountMessage } from "@/lib/account-messages"
 import { useGraphqlClient } from "@/lib/graphql/client-provider"
 import { fetchAllUsers } from "@/lib/graphql/settings-queries"
 import { fetchAllRoles, fetchUserDetail } from "@/lib/graphql/user-queries"
@@ -79,6 +81,7 @@ export function AuthorizationExplorer({
 }: {
   cedar: AuthorizationCedar
 }) {
+  const t = usePlatformTranslator()
   const client = useGraphqlClient()
 
   const [roles, setRoles] = useState<
@@ -136,15 +139,13 @@ export function AuthorizationExplorer({
       })
       .catch((error: unknown) => {
         if (!cancelled) {
-          setRolesError(
-            error instanceof Error ? error.message : "Could not load org data",
-          )
+          setRolesError(accountError(t, error, t("Could not load org data")))
         }
       })
     return () => {
       cancelled = true
     }
-  }, [client])
+  }, [client, t])
 
   useEffect(() => {
     if (principal.kind !== "user") {
@@ -264,9 +265,7 @@ export function AuthorizationExplorer({
             decision: "error",
             determiningPolicies: [],
             policyTexts: [],
-            errors: [
-              error instanceof Error ? error.message : "Evaluation failed",
-            ],
+            errors: [accountError(t, error, t("Evaluation failed"))],
             request: {
               principal: request.principal,
               action: { type: "PF::Action", id: request.action },
@@ -290,20 +289,21 @@ export function AuthorizationExplorer({
     return () => {
       cancelled = true
     }
-  }, [request])
+  }, [request, t])
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 pb-24">
       <header className="text-center">
         <p className="text-xs font-semibold tracking-widest text-slate-500 uppercase">
-          Live Cedar
+          {t("Live Cedar")}
         </p>
         <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-50">
           isAuthorized
         </h2>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          Principal, action, and resource from this org. Decision is cedar-wasm
-          against the combined policy set.
+          {t(
+            "Principal, action, and resource from this org. Decision is cedar-wasm against the combined policy set.",
+          )}
         </p>
       </header>
 
@@ -318,7 +318,7 @@ export function AuthorizationExplorer({
 
       <div className="grid gap-3 rounded-2xl border border-slate-200 p-4 sm:grid-cols-3 dark:border-slate-700">
         <label className="block text-xs font-semibold tracking-wide text-slate-500 uppercase">
-          Principal
+          {t("Principal")}
           <select
             value={principalKey(principal)}
             onChange={(event) =>
@@ -326,21 +326,21 @@ export function AuthorizationExplorer({
             }
             className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-sm font-normal normal-case dark:border-slate-600 dark:bg-slate-900"
           >
-            <optgroup label="User">
+            <optgroup label={t("User")}>
               {users.map((user) => (
                 <option key={user.userId} value={`user:${user.userId}`}>
                   {user.name ? `${user.name} (${user.email})` : user.email}
                 </option>
               ))}
             </optgroup>
-            <optgroup label="Roles">
+            <optgroup label={t("Roles")}>
               {roles.map((role) => (
                 <option key={role.path} value={`role:${role.path}`}>
                   {role.path}
                 </option>
               ))}
             </optgroup>
-            <optgroup label="Service account">
+            <optgroup label={t("Service account")}>
               {SERVICE_ACCOUNTS.map((id) => (
                 <option key={id} value={`service:${id}`}>
                   PF::ServiceAccount::{id}
@@ -352,7 +352,7 @@ export function AuthorizationExplorer({
         </label>
 
         <label className="block text-xs font-semibold tracking-wide text-slate-500 uppercase">
-          Action
+          {t("Action")}
           <select
             value={actionId}
             onChange={(event) => setActionId(event.target.value)}
@@ -367,7 +367,7 @@ export function AuthorizationExplorer({
         </label>
 
         <label className="block text-xs font-semibold tracking-wide text-slate-500 uppercase">
-          Resource
+          {t("Resource")}
           <select
             value={resourceType}
             onChange={(event) => {
@@ -403,16 +403,18 @@ export function AuthorizationExplorer({
 
       {hasCompletionContext ? (
         <fieldset className="grid gap-3 rounded-lg border border-slate-300 p-4 dark:border-slate-600">
-          <legend className="px-2 font-semibold">Completion context</legend>
+          <legend className="px-2 font-semibold">
+            {t("Completion context")}
+          </legend>
           <p
             id={`${contextId}-help`}
             className="text-sm text-slate-600 dark:text-slate-400"
           >
-            Leave the Todo ID empty to simulate a process start. The prototype
-            public link is bound to Todo ID “prototype-link”. These values only
-            simulate a request; the runtime supplies them for real work.
+            {t(
+              "Leave the Todo ID empty to simulate a process start. The prototype public link is bound to Todo ID “prototype-link”. These values only simulate a request; the runtime supplies them for real work.",
+            )}
           </p>
-          <label htmlFor={`${contextId}-todo`}>Todo ID</label>
+          <label htmlFor={`${contextId}-todo`}>{t("Todo ID")}</label>
           <input
             id={`${contextId}-todo`}
             name="todoId"
@@ -425,7 +427,7 @@ export function AuthorizationExplorer({
             className="min-h-12 rounded-md border border-slate-500 bg-transparent px-3 text-base"
           />
           <label htmlFor={`${contextId}-assignee`}>
-            Assigned user email (optional)
+            {t("Assigned user email (optional)")}
           </label>
           <input
             id={`${contextId}-assignee`}
@@ -444,7 +446,7 @@ export function AuthorizationExplorer({
 
       <div
         className={cn(
-          "mx-auto flex size-40 items-center justify-center rounded-full border-8 text-2xl font-black tracking-widest uppercase",
+          "mx-auto flex h-40 w-fit min-w-40 items-center justify-center rounded-full border-8 px-3 text-2xl font-black tracking-widest uppercase",
           result?.decision === "allow"
             ? "border-emerald-600 text-emerald-700 dark:border-emerald-400 dark:text-emerald-300"
             : result?.decision === "deny"
@@ -452,7 +454,13 @@ export function AuthorizationExplorer({
               : "border-slate-400 text-slate-500",
         )}
       >
-        {evaluating ? "…" : (result?.decision ?? "—")}
+        {evaluating
+          ? "…"
+          : result
+            ? { allow: t("allow"), deny: t("deny"), error: t("error") }[
+                result.decision
+              ]
+            : "—"}
       </div>
 
       <div className="rounded-lg bg-slate-50 p-4 dark:bg-slate-900/60">
@@ -463,7 +471,7 @@ export function AuthorizationExplorer({
         {result?.determiningPolicies.length ? (
           <div className="mt-3">
             <p className="text-xs font-semibold tracking-widest text-slate-500 uppercase">
-              Determining policies
+              {t("Determining policies")}
             </p>
             <p className="mt-1 font-mono text-xs text-slate-600">
               {result.determiningPolicies.join(", ")}
@@ -479,13 +487,13 @@ export function AuthorizationExplorer({
           </div>
         ) : result?.decision === "deny" ? (
           <p className="mt-3 text-center text-sm text-slate-600">
-            No permit matched. Default deny.
+            {t("No permit matched. Default deny.")}
           </p>
         ) : null}
         {result?.errors.length ? (
           <ul className="mt-3 list-disc pl-5 text-sm text-rose-700">
             {result.errors.map((error) => (
-              <li key={error}>{error}</li>
+              <li key={error}>{accountMessage(t, error)}</li>
             ))}
           </ul>
         ) : null}
@@ -498,11 +506,13 @@ export function AuthorizationExplorer({
   )
 }
 
-function attrLabel(attr: ResourceAttrControl): string {
-  if (attr.control === "principal") return `${attr.name} is principal`
-  if (attr.control === "role") return `${attr.name} is principal's role`
+function attrLabel(t: TFunction, attr: ResourceAttrControl): string {
+  if (attr.control === "principal")
+    return t("{{name}} is principal", { name: attr.name })
+  if (attr.control === "role")
+    return t("{{name}} is principal's role", { name: attr.name })
   if (attr.control === "roleSet")
-    return `${attr.name} contains principal's role`
+    return t("{{name}} contains principal's role", { name: attr.name })
   return attr.name
 }
 
@@ -515,6 +525,7 @@ function AttrPanel({
   values: Record<string, boolean | string>
   onChange: (name: string, value: boolean | string) => void
 }) {
+  const t = usePlatformTranslator()
   const visible = attributes.filter((attr) => attr.control !== "related")
   if (visible.length === 0) return null
   return (
@@ -533,7 +544,7 @@ function AttrPanel({
         ) : (
           <Toggle
             key={attr.name}
-            label={attrLabel(attr)}
+            label={attrLabel(t, attr)}
             checked={values[attr.name] === true}
             onChange={(value) => onChange(attr.name, value)}
           />

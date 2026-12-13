@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { readMigrationFiles } from "drizzle-orm/migrator"
@@ -15,6 +15,7 @@ import {
   TypedSqliteDrizzle,
   TypedSqliteDrizzleLayer,
 } from "@pf/service-drizzle-sqlite"
+import { cleanupTempPath } from "../../../scripts/test-temp.mjs"
 import {
   SqliteAuditPersistenceLive,
   SqliteAuthenticationDatabaseLive,
@@ -220,7 +221,7 @@ it.skipIf(!Bun.which("sqld"))(
       proxy.stop(true)
       daemon.kill()
       await daemon.exited
-      await rm(directory, { recursive: true, force: true })
+      await cleanupTempPath(directory)
     }
   },
   30000,

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, relative, resolve } from "node:path"
 import { PRIVATE_SOURCE_PROJECT_ROOTS } from "../tools/project-boundaries/policy"
@@ -6,6 +6,7 @@ import {
   capturePublicWorktree,
   createPublicSourceSnapshot,
 } from "./create-public-source-snapshot"
+import { cleanupTempPath } from "./test-temp.mjs"
 import { expect, test } from "bun:test"
 
 // Exporting the whole public tree also regenerates its lockfile. Allow for
@@ -116,6 +117,6 @@ test("public export excludes private projects and has self-contained workspace r
     ])
       expect(paths).toContain(path)
   } finally {
-    await rm(root, { recursive: true, force: true })
+    await cleanupTempPath(root)
   }
 }, 120_000)

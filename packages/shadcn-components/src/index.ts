@@ -39,6 +39,11 @@ export { LookupField, type LookupFieldItem } from "./lib/lookup-field"
 export { RadioField, type RadioFieldOption } from "./lib/radio-field"
 export { SelectField } from "./lib/select-field"
 export { TextAreaField, TextField } from "./lib/text-field"
+export {
+  type Translate,
+  TranslationContext,
+  useTranslation,
+} from "./lib/translation"
 // Other UI components
 export { Button, buttonVariants } from "./lib/ui/button"
 export { Checkbox } from "./lib/ui/checkbox"

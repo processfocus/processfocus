@@ -4,7 +4,7 @@ import {
   immediateForm,
   scheduledForm,
   startForm,
-} from "./scheduled-start-forms"
+} from "../forms/scheduled-start-forms"
 
 /** No-input counterpart to onboarding for schedule-mode acceptance. */
 export class ScheduledStart extends Process {
@@ -17,7 +17,7 @@ export class ScheduledStart extends Process {
       role,
       form: startForm,
       browser: {
-        entrypoint: "src/scheduled-start-forms.ts",
+        entrypoint: "src/forms/scheduled-start-forms.ts",
         exportName: "startForm",
       },
     })
@@ -25,7 +25,7 @@ export class ScheduledStart extends Process {
       role,
       form: immediateForm,
       browser: {
-        entrypoint: "src/scheduled-start-forms.ts",
+        entrypoint: "src/forms/scheduled-start-forms.ts",
         exportName: "immediateForm",
       },
     })
@@ -33,7 +33,7 @@ export class ScheduledStart extends Process {
       role,
       form: scheduledForm,
       browser: {
-        entrypoint: "src/scheduled-start-forms.ts",
+        entrypoint: "src/forms/scheduled-start-forms.ts",
         exportName: "scheduledForm",
       },
     })

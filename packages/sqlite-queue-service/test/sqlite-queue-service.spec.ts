@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -34,6 +34,7 @@ import {
   TypedSqliteDrizzleLayer,
   runSqliteTestMigrations,
 } from "@pf/service-drizzle-sqlite/test"
+import { cleanupTempPath } from "../../../scripts/test-temp.mjs"
 import { batchQueueCases } from "../../runtime/test/batch-contract"
 import {
   SqliteQueueMaintenance,
@@ -916,7 +917,7 @@ describe("SqliteQueueService on Turso", () => {
       }
       return result
     } finally {
-      await rm(directory, { recursive: true, force: true })
+      await cleanupTempPath(directory)
     }
   }
 
@@ -1170,14 +1171,6 @@ describe("SqliteQueueService on Turso", () => {
               currentTimeMillis: Effect.sync(() => now),
               currentTimeNanosUnsafe: () => BigInt(now) * 1_000_000n,
               currentTimeNanos: Effect.sync(() => BigInt(now) * 1_000_000n),
-              sleep: (duration: Duration.Duration) => {
-                retries++
-                return contention === "retry"
-                  ? Deferred.succeed(retrying, undefined).pipe(
-                      Effect.andThen(Deferred.await(retry)),
-                    )
-                  : liveClock.sleep(duration)
-              },
             })
             const id = yield* queue.enqueue("expiry-retry", {})
             const claim = yield* queue
@@ -1215,8 +1208,25 @@ describe("SqliteQueueService on Turso", () => {
                 ),
               ),
             )
-            yield* Deferred.await(locked)
+            yield* Effect.raceFirst(
+              Deferred.await(locked),
+              Fiber.join(blocker).pipe(
+                Effect.andThen(
+                  Effect.die("Blocker exited before taking the writer lock"),
+                ),
+              ),
+            )
             now = 900
+            // Gate only the competing mutation's retry, so a setup retry can
+            // finish before the test starts waiting for either writer.
+            clock.sleep = (duration) => {
+              retries++
+              return contention === "retry"
+                ? Deferred.succeed(retrying, undefined).pipe(
+                    Effect.andThen(Deferred.await(retry)),
+                  )
+                : liveClock.sleep(duration)
+            }
             let batchResult: readonly string[] | undefined
             const mutation =
               operation === "renew" || operation === "renew-live"
@@ -1243,10 +1253,18 @@ describe("SqliteQueueService on Turso", () => {
               (contention === "inherited"
                 ? sql.withTransaction(mutation)
                 : mutation
-              ).pipe(Effect.provideService(Clock.Clock, clock), Effect.exit),
+              ).pipe(Effect.provideService(Clock.Clock, clock)),
             )
-            if (contention === "retry") yield* Deferred.await(retrying)
-            else {
+            if (contention === "retry") {
+              yield* Effect.raceFirst(
+                Deferred.await(retrying),
+                Fiber.join(pending).pipe(
+                  Effect.andThen(
+                    Effect.die("Mutation finished before retrying"),
+                  ),
+                ),
+              )
+            } else {
               // Keep the production-default native busy handler in flight. This
               // path must check expiry even without any Effect retry/sleep.
               yield* Effect.sleep(100)
@@ -1255,7 +1273,7 @@ describe("SqliteQueueService on Turso", () => {
             yield* Deferred.succeed(unlock, undefined)
             yield* Fiber.join(blocker)
             yield* Deferred.succeed(retry, undefined)
-            const result = yield* Fiber.join(pending)
+            const result = yield* Fiber.await(pending)
             if (contention === "retry") expect(retries).toBeGreaterThan(0)
             else expect(retries).toBe(0)
             if (operation === "batch") {
@@ -1281,7 +1299,8 @@ describe("SqliteQueueService on Turso", () => {
             Effect.provideService(RequestTime, DateTime.makeUnsafe(0)),
           ),
         undefined,
-        contention === "retry" ? 1 : undefined,
+        // Surface write contention directly to the Effect retry schedule.
+        contention === "retry" ? 0 : undefined,
       )
     },
   )

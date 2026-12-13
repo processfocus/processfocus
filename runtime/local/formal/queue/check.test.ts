@@ -1,18 +1,12 @@
-import {
-  copyFileSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs"
+import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { cleanupTempPathSync } from "../../../../scripts/test-temp.mjs"
 import { afterEach, expect, test } from "bun:test"
 
 const directories: string[] = []
 afterEach(() => {
-  for (const directory of directories.splice(0))
-    rmSync(directory, { recursive: true, force: true })
+  for (const directory of directories.splice(0)) cleanupTempPathSync(directory)
 })
 
 function fixture() {

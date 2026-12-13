@@ -8,7 +8,8 @@ set -euo pipefail
 root=$(cd ../.. && pwd)
 mkdir -p "$root/tmp"
 stage=$(mktemp -d "$root/tmp/graphql-dashboard.XXXXXXXX")
-trap 'rm -rf "$stage"' EXIT
+source "$root/scripts/test-temp.sh"
+trap 'cleanup_temp_path "$stage"' EXIT
 app="$stage/apps/frontend"
 (
   cd "$root"

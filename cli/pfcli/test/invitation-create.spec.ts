@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync } from "node:fs"
 import { join } from "node:path"
 import { Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
@@ -6,6 +6,7 @@ import { makeDatabaseConfigLayer } from "@pf/db-info"
 import { SettingsQueries } from "@pf/graphql-db-operations"
 import { TypedSqliteDrizzleLayer } from "@pf/service-drizzle-sqlite"
 import { SqliteSettingsQueriesLive } from "@pf/sqlite-operations"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { makePfcliSqlClientLayer } from "../src/utils/local-database-layer"
 import {
   copySharedImportedDemoDatabase,
@@ -60,7 +61,7 @@ const rolePaths = () =>
     }).pipe(Effect.provide(layer())),
   )
 
-afterAll(() => rmSync(root, { recursive: true, force: true }))
+afterAll(() => cleanupTempPathSync(root))
 beforeEach(async () => {
   process.exitCode = 0
   orgPath = join(root, String(++sequence))

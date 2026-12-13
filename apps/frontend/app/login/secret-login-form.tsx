@@ -2,9 +2,9 @@
 
 import { useState } from "react"
 import { Button } from "@pf/shadcn-components"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { Input } from "@/components/ui/input"
 import { getValidRedirect } from "@/lib/auth/redirect"
-import { environmentUnavailableMessage } from "@/lib/auth/session-admission-message"
 
 export function SecretLoginForm({
   enabled = false,
@@ -13,13 +13,14 @@ export function SecretLoginForm({
   enabled?: boolean
   redirect?: string | undefined
 }) {
+  const t = usePlatformTranslator()
   const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
   if (!enabled) return null
   return (
     <details className="rounded-lg border p-4">
       <summary className="cursor-pointer text-sm font-medium">
-        Log in with a secret
+        {t("Log in with a secret")}
       </summary>
       <form
         method="post"
@@ -50,7 +51,11 @@ export function SecretLoginForm({
                 "error" in result &&
                 result.error === "environment_unavailable"
               ) {
-                setFailed(environmentUnavailableMessage)
+                setFailed(
+                  t(
+                    "This environment is unavailable until an operator adds credit.",
+                  ),
+                )
                 setPending(false)
                 return
               }
@@ -71,13 +76,15 @@ export function SecretLoginForm({
             // Errors may contain request details. Show only fixed safe copy.
           }
           setFailed(
-            "Unable to log in with this secret. It may be invalid or delegated access may be unavailable.",
+            t(
+              "Unable to log in with this secret. It may be invalid or delegated access may be unavailable.",
+            ),
           )
           setPending(false)
         }}
       >
         <label htmlFor="login-secret" className="text-sm">
-          Delegation Secret
+          {t("Delegation Secret")}
         </label>
         <Input
           id="login-secret"
@@ -98,7 +105,7 @@ export function SecretLoginForm({
           </p>
         )}
         <Button type="submit" disabled={pending}>
-          {pending ? "Logging in..." : "Log in with a secret"}
+          {pending ? t("Logging in...") : t("Log in with a secret")}
         </Button>
       </form>
     </details>

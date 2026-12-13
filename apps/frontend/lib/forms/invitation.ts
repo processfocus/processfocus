@@ -6,10 +6,12 @@ import {
   TextFieldFrom,
   Wrapper,
 } from "@pf/form-schema"
+import { getPlatformTranslator } from "@/lib/platform-translations"
 
 export const invitationForm = (
   roles: readonly CheckboxGroupOption[],
   readOnly = false,
+  t = getPlatformTranslator({}),
 ) =>
   Schema.Struct({
     invitation: Wrapper(
@@ -18,26 +20,26 @@ export const invitationForm = (
           Schema.Trim.check(
             Schema.makeFilter((value) =>
               !value
-                ? "Email is required"
+                ? t("Email is required")
                 : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ||
-                  "Enter a valid email address",
+                  t("Enter a valid email address"),
             ),
           ).annotate({ [FormEmailInput]: true }),
-          { label: "Email", readOnly },
+          { label: t("Email"), readOnly },
         ),
       },
-      { label: "Invitation" },
+      { label: t("Invitation") },
     ),
     assignments: Wrapper(
       {
         roleIds: CheckboxGroupField({
-          label: "Roles",
+          label: t("Roles"),
           options: roles,
           readOnly,
         }).check(
-          Schema.isMinLength(1, { message: "Select at least one role" }),
+          Schema.isMinLength(1, { message: t("Select at least one role") }),
         ),
       },
-      { label: "Role Assignments" },
+      { label: t("Role Assignments") },
     ),
   })

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, Fiber, Layer, Result } from "effect"
@@ -9,6 +9,7 @@ import { makeCompilerSqlite } from "effect/sql/Statement"
 import { TestClock } from "effect/testing"
 import { makeDatabaseConfigLayer } from "@pf/db-info"
 import { makeTursoLive } from "@pf/layer-turso-local"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import {
   executeMigrationStatements,
   runDrizzleMigrations,
@@ -57,7 +58,7 @@ describe("pfcli migrate", () => {
     dbPaths.length = 0
 
     for (const p of tempOrgPaths) {
-      rmSync(p, { recursive: true, force: true })
+      cleanupTempPathSync(p)
     }
     tempOrgPaths.length = 0
   })

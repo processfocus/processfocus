@@ -1,7 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { Effect } from "effect"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { runPfcliInProcess, useSerializedTestState } from "./test-helpers"
 import { afterEach, describe, expect, it } from "bun:test"
 
@@ -111,7 +112,7 @@ describe("pfcli db rollback", () => {
 
   afterEach(() => {
     for (const p of tempPaths) {
-      rmSync(p, { recursive: true, force: true })
+      cleanupTempPathSync(p)
     }
     tempPaths.length = 0
     globalThis.fetch = originalFetch

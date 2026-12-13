@@ -156,3 +156,30 @@ const getDefaultForSchema = (ast: AST.AST, isOptional = false): unknown => {
 
   return match(AST.toEncoded(ast))
 }
+
+const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" &&
+  value !== null &&
+  (Object.getPrototypeOf(value) === Object.prototype ||
+    Object.getPrototypeOf(value) === null)
+
+/** Submitted edits win while omitted nested values retain authored defaults. */
+export const mergeFormDefaults = (
+  defaults: Record<string, unknown>,
+  input: Record<string, unknown>,
+): Record<string, unknown> => {
+  const merged = { ...defaults }
+  for (const [key, value] of Object.entries(input)) {
+    const previous = defaults[key]
+    Object.defineProperty(merged, key, {
+      value:
+        isPlainRecord(previous) && isPlainRecord(value)
+          ? mergeFormDefaults(previous, value)
+          : value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    })
+  }
+  return merged
+}

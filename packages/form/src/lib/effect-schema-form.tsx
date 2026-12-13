@@ -2,7 +2,7 @@
 
 import type { StandardSchemaV1 } from "@standard-schema/spec"
 import { getBy, useStore } from "@tanstack/react-form"
-import { Schema, SchemaAST } from "effect"
+import { Result, Schema, SchemaAST } from "effect"
 import {
   type ReactNode,
   type RefObject,
@@ -14,6 +14,7 @@ import {
 } from "react"
 import {
   type CalendarSlotCalendarMetadata,
+  FormAutoComplete,
   FormAutoFocus,
   FormCalendarSlotInput,
   FormCheckboxGroupInput,
@@ -45,7 +46,9 @@ import {
 } from "@pf/form-schema"
 import {
   executableFields,
+  formatSubmissionIssues,
   getSchemaDefaults,
+  mergeFormDefaults,
   prepareExecutableSubmission,
   submissionSchemaSync,
 } from "@pf/form-submission-schema"
@@ -58,6 +61,7 @@ import {
   formContext,
   normalizeDateFieldValue,
   useAppForm,
+  useTranslation,
   validateDateField,
 } from "@pf/shadcn-components"
 import { useLocalStorage } from "../hooks/use-local-storage"
@@ -69,6 +73,7 @@ import { RegisteredPluginField } from "./registered-plugin-field"
 import { SchemaLookup } from "./schema-lookup"
 import { type LocalLookupCache, SchemaTypeahead } from "./schema-typeahead"
 import { customValidationLogic } from "./validation-logic"
+import { validationMessage } from "./validation-message"
 
 export type BrowserFormSchema = Schema.Struct<
   Record<string, Schema.Codec<unknown, unknown>>
@@ -115,6 +120,7 @@ export function EffectSchemaForm({
     validator: StandardSchemaV1,
   ) => ReactNode
 }) {
+  const t = useTranslation()
   const [prefillReady, setPrefillReady] = useState<string | undefined>()
   const readyRef = useRef<string | undefined>(undefined)
   const onReady = useCallback((value: string | undefined) => {
@@ -171,7 +177,9 @@ export function EffectSchemaForm({
     Record<string, unknown>,
     Record<string, unknown>
   > => {
-    const base = Schema.toStandardSchemaV1(submissionSchemaSync(schema))
+    const decode = Schema.decodeUnknownResult(submissionSchemaSync(schema), {
+      errors: "all",
+    })
     return {
       "~standard": {
         version: 1,
@@ -182,7 +190,7 @@ export function EffectSchemaForm({
             input === null ||
             Array.isArray(input)
           )
-            return { issues: [{ message: "Expected form values" }] }
+            return { issues: [{ message: t("Expected form values") }] }
           const values = Object.fromEntries(Object.entries(input))
           const prepared = prepareExecutableSubmission(
             schema,
@@ -190,9 +198,12 @@ export function EffectSchemaForm({
             requestData?.originalValues ?? {},
             requestData?.inaccessible,
           )
-          const result = base["~standard"].validate(prepared.values)
-          if (result instanceof Promise)
-            throw new Error("Browser form checks must be synchronous")
+          const result = decode(prepared.values)
+          const validationIssues = Result.isFailure(result)
+            ? formatSubmissionIssues(result.failure, (message) =>
+                validationMessage(message, t),
+              )
+            : []
           const hidden = [
             ...(requestData?.inaccessible ?? []),
             ...executableFields(schema, values, requestData?.inaccessible)
@@ -201,10 +212,10 @@ export function EffectSchemaForm({
           ]
           const issues = [
             ...prepared.errors.map((error) => ({
-              message: error.message,
+              message: validationMessage(error.message, t),
               path: error.field.split("."),
             })),
-            ...(result.issues ?? []).filter(
+            ...validationIssues.filter(
               (issue) =>
                 !hidden.some((path) => {
                   const field = issue.path
@@ -220,7 +231,7 @@ export function EffectSchemaForm({
         },
       },
     }
-  }, [schema, requestData?.originalValues, requestData?.inaccessible])
+  }, [t, schema, requestData?.originalValues, requestData?.inaccessible])
   const [serverErrors, setServerErrors] = useState<
     ReadonlyArray<SubmissionError>
   >([])
@@ -234,7 +245,7 @@ export function EffectSchemaForm({
         readyRef.current !== value[requestData.prefill.dependency]
       ) {
         setServerErrors([
-          { field: "", message: "Load the saved values before submitting." },
+          { field: "", message: t("Load the saved values before submitting.") },
         ])
         return
       }
@@ -320,6 +331,13 @@ export function EffectSchemaForm({
         (typeof labelAnnotation === "string"
           ? labelAnnotation
           : (SchemaAST.resolveTitle(property.type) ?? String(property.name)))
+      const autoCompleteAnnotation =
+        presentation?.autoComplete ??
+        fieldAnnotation(property.type, FormAutoComplete)
+      const autoComplete =
+        typeof autoCompleteAnnotation === "string"
+          ? autoCompleteAnnotation
+          : undefined
       const description =
         presentation?.description ??
         fieldAnnotation(property.type, FormDescription) ??
@@ -391,7 +409,7 @@ export function EffectSchemaForm({
                     ...field.state.meta.errors.map((error) =>
                       typeof error === "string"
                         ? error
-                        : (error?.message ?? "Invalid value"),
+                        : (error?.message ?? t("Invalid value")),
                     ),
                     ...serverErrors
                       .filter((error) => error.field === path)
@@ -457,7 +475,7 @@ export function EffectSchemaForm({
                   ? field.state.meta.errors.map((error) =>
                       typeof error === "string"
                         ? error
-                        : (error?.message ?? "Invalid value"),
+                        : (error?.message ?? t("Invalid value")),
                     )
                   : []
               return (
@@ -493,9 +511,10 @@ export function EffectSchemaForm({
                     ...options,
                     ...unavailable.map((value) => ({
                       value,
-                      label: `${value} (unavailable)`,
-                      description:
+                      label: t("{{value}} (unavailable)", { value }),
+                      description: t(
                         "This selection is no longer available. Uncheck to remove it.",
+                      ),
                     })),
                   ].map((option) => (
                     <label
@@ -605,7 +624,7 @@ export function EffectSchemaForm({
                   {rows.length === 0 && (
                     <tr>
                       <td colSpan={columns.length} className="px-2 py-1">
-                        No rows
+                        {t("No rows")}
                       </td>
                     </tr>
                   )}
@@ -713,13 +732,16 @@ export function EffectSchemaForm({
           throw new Error("Browser form lists must contain structs")
         const metadata = fieldAnnotation(property.type, FormListInput)
         const emptyItem = () =>
-          getSchemaDefaults(
-            Object.fromEntries(
-              item.propertySignatures.map((property) => [
-                String(property.name),
-                Schema.make(property.type),
-              ]),
+          mergeFormDefaults(
+            getSchemaDefaults(
+              Object.fromEntries(
+                item.propertySignatures.map((property) => [
+                  String(property.name),
+                  Schema.make(property.type),
+                ]),
+              ),
             ),
+            structuredClone(presentation?.rowDefaults ?? {}),
           )
         return (
           <form.Field key={path} name={path} mode="array">
@@ -822,7 +844,7 @@ export function EffectSchemaForm({
             name={path}
             validators={{
               onDynamic: ({ value }) =>
-                disabled ? undefined : validateDateField({ value }),
+                disabled ? undefined : validateDateField({ value, t }),
             }}
           >
             {() => <DateField label={label} readOnly={disabled} />}
@@ -853,7 +875,7 @@ export function EffectSchemaForm({
             validators={{
               onDynamic: () =>
                 !disabled && unmatchedLookups.current.has(path)
-                  ? { message: "Select an option from the suggestions." }
+                  ? { message: t("Select an option from the suggestions.") }
                   : undefined,
             }}
           >
@@ -914,7 +936,7 @@ export function EffectSchemaForm({
                 !freeText &&
                 (unmatchedLookups.current.has(path) ||
                   (emptyValue === "" && !value))
-                  ? { message: "Select an option from the suggestions." }
+                  ? { message: t("Select an option from the suggestions.") }
                   : undefined,
             }}
           >
@@ -950,10 +972,10 @@ export function EffectSchemaForm({
               : [
                   ...field.state.meta.errors.map((error) =>
                     choices.length > 0 && field.state.value === ""
-                      ? "This field is required."
+                      ? t("This field is required.")
                       : typeof error === "string"
                         ? error
-                        : (error?.message ?? "Invalid value"),
+                        : (error?.message ?? t("Invalid value")),
                   ),
                 ]
             return (
@@ -1029,6 +1051,7 @@ export function EffectSchemaForm({
                 ) : choices.length > 0 ? (
                   <select
                     id={path}
+                    autoComplete={autoComplete}
                     name={path}
                     disabled={disabled}
                     aria-required={state?.required}
@@ -1059,7 +1082,7 @@ export function EffectSchemaForm({
                     aria-invalid={errors.length > 0}
                     aria-describedby={`${path}-errors`}
                   >
-                    <option value="">Select an option</option>
+                    <option value="">{t("Select an option")}</option>
                     {choices.map((choice) => (
                       <option key={choice} value={choice}>
                         {choice}
@@ -1069,6 +1092,7 @@ export function EffectSchemaForm({
                 ) : textArea ? (
                   <textarea
                     id={path}
+                    autoComplete={autoComplete}
                     name={path}
                     disabled={disabled}
                     aria-required={state?.required}
@@ -1121,6 +1145,7 @@ export function EffectSchemaForm({
                     id={path}
                     name={path}
                     type={email ? "email" : "text"}
+                    autoComplete={autoComplete}
                     disabled={disabled}
                     aria-required={state?.required}
                     inputMode={numeric ? "decimal" : "text"}
@@ -1266,6 +1291,7 @@ function ExecutableList({
   onRemove: (index: number) => void
   renderItem: (index: number) => ReactNode
 }) {
+  const t = useTranslation()
   const [keys, setKeys] = useState(() =>
     Array.from({ length: count }, (_, index) => index),
   )
@@ -1283,7 +1309,7 @@ function ExecutableList({
               onRemove(index)
             }}
           >
-            Remove
+            {t("Remove")}
           </button>
         </div>
       ))}
@@ -1295,7 +1321,7 @@ function ExecutableList({
           onAdd()
         }}
       >
-        {addButtonLabel ?? `Add ${label.toLowerCase()}`}
+        {addButtonLabel ?? t("Add {{label}}", { label: label.toLowerCase() })}
       </button>
     </fieldset>
   )

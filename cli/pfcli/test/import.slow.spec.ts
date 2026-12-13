@@ -14,6 +14,7 @@ import { join, resolve } from "node:path"
 import { NodeServices } from "@effect/platform-node"
 import { connect } from "@tursodatabase/database"
 import { Cause, Effect, Exit, Option } from "effect"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import {
   DEMO_ORG,
   copySharedBuiltDemoArtifact,
@@ -167,7 +168,7 @@ afterEach(() => {
   delete process.env["PF_ORG"]
 
   for (const tempPath of tempPaths) {
-    rmSync(tempPath, { recursive: true, force: true })
+    cleanupTempPathSync(tempPath)
   }
   tempPaths.length = 0
 })

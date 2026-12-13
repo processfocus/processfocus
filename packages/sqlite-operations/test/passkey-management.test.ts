@@ -19,6 +19,7 @@ import {
   createTestApp,
 } from "@pf/openauth"
 import { TypedSqliteDrizzle } from "@pf/service-drizzle-sqlite"
+import { cleanupTempPath } from "../../../scripts/test-temp.mjs"
 import { TestLayer, setupTestData } from "./auth-server.fixture.js"
 import { describe, expect, it } from "bun:test"
 
@@ -282,7 +283,7 @@ describe("Passkey management HTTP + SQLite", () => {
             }
           } finally {
             server.stop(true)
-            await rm(directory, { recursive: true, force: true })
+            await cleanupTempPath(directory)
           }
         })
       }).pipe(Effect.provide(layer)),

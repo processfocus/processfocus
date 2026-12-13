@@ -1,7 +1,10 @@
 import { AwsFunctionStep } from "@processfocus/plugin-aws-lambda"
 import { Schema as ES, Effect } from "effect"
 import { Form, type OrgUnit, Process, type Role, Sla } from "@pf/process"
-import { enterNumbersForm, showResultForm } from "./calculator-demo-forms"
+import {
+  enterNumbersForm,
+  showResultForm,
+} from "../forms/calculator-demo-forms"
 
 type CalculatorInputState = {
   readonly a: number
@@ -28,7 +31,7 @@ export class CalculatorDemo extends Process {
       },
       form: enterNumbersForm,
       browser: {
-        entrypoint: "src/calculator-demo-forms.ts",
+        entrypoint: "src/forms/calculator-demo-forms.ts",
         exportName: "enterNumbersForm",
       },
       role: employeeRole,
@@ -52,7 +55,7 @@ export class CalculatorDemo extends Process {
       name: "Calculation result",
       form: showResultForm,
       browser: {
-        entrypoint: "src/calculator-demo-forms.ts",
+        entrypoint: "src/forms/calculator-demo-forms.ts",
         exportName: "showResultForm",
       },
       bindings: (state) => ({

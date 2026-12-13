@@ -5,13 +5,13 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { Schema } from "effect"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { afterEach, describe, expect, test } from "bun:test"
 
 const PFORG = resolve(import.meta.dir, "../src/main.ts")
@@ -130,7 +130,7 @@ describe("pforg auth", () => {
 
   afterEach(() => {
     for (const path of tempPaths) {
-      rmSync(path, { recursive: true, force: true })
+      cleanupTempPathSync(path)
     }
     tempPaths.length = 0
   })

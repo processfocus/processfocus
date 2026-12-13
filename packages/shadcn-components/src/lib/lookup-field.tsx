@@ -2,6 +2,7 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from "react"
 import { useFieldContext, useFormContext } from "./form-context"
+import { useTranslation } from "./translation"
 import { Button } from "./ui/button"
 import { Field, FieldDescription, FieldError, FieldLabel } from "./ui/field"
 import { Input } from "./ui/input"
@@ -28,6 +29,7 @@ export function LookupField(props: {
   emptyValue?: "" | null | undefined
   onUnmatchedChange?: ((unmatched: boolean) => void) | undefined
 }) {
+  const t = useTranslation()
   const {
     label,
     descriptionHtml,
@@ -154,7 +156,11 @@ export function LookupField(props: {
                   if (item) select(item)
                 }
               }}
-              placeholder={`${allowFreeText ? "Enter" : "Search"} ${label.toLowerCase()}...`}
+              placeholder={
+                allowFreeText
+                  ? t("Enter {{label}}...", { label: label.toLowerCase() })
+                  : t("Search {{label}}...", { label: label.toLowerCase() })
+              }
               autoFocus={autoFocus}
               disabled={readOnly}
               role="combobox"
@@ -176,7 +182,7 @@ export function LookupField(props: {
               size="icon"
               className="text-muted-foreground absolute top-0 right-0 size-9"
               disabled={readOnly}
-              aria-label={`Clear ${label}`}
+              aria-label={t("Clear {{label}}", { label })}
               onClick={() => {
                 setEditing(null)
                 setRemembered(undefined)
@@ -215,14 +221,14 @@ export function LookupField(props: {
                   role="status"
                   className="text-muted-foreground px-2 py-3 text-sm"
                 >
-                  Loading results…
+                  {t("Loading results…")}
                 </div>
               ) : error ? (
                 <div
                   role="alert"
                   className="text-muted-foreground px-2 py-3 text-sm"
                 >
-                  Failed to load suggestions. Please try again.
+                  {t("Failed to load suggestions. Please try again.")}
                 </div>
               ) : items.length === 0 ? (
                 <div
@@ -231,8 +237,8 @@ export function LookupField(props: {
                 >
                   {emptyMessage ??
                     (allowFreeText
-                      ? "No suggestions found."
-                      : "No results found.")}
+                      ? t("No suggestions found.")
+                      : t("No results found."))}
                 </div>
               ) : (
                 items.map((item, index) => (
@@ -273,7 +279,7 @@ export function LookupField(props: {
             search(editing ?? (allowFreeText ? text : ""))
           }}
         >
-          Retry
+          {t("Retry")}
         </Button>
       )}
       {invalid && <FieldError errors={errors} id={errorId} />}

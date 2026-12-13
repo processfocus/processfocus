@@ -12,6 +12,7 @@ import { useListItemDetail } from "../../hooks/use-list-item-detail"
 import { listDetailTitle } from "../../lib/list-detail-title"
 import { formatCellValue } from "../../utils"
 import { useListRefresh } from "@/app/(protected)/lists/lib/list-refresh-provider"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 
 interface ListDetailClientProps {
   listPath: string
@@ -22,6 +23,7 @@ export default function ListDetailClient({
   listPath,
   itemId,
 }: ListDetailClientProps) {
+  const t = usePlatformTranslator()
   const refreshState = useListRefresh()
   const queryClient = useQueryClient()
   const { currentList, itemDetail, formMetadata, isLoading, error, refetch } =
@@ -41,29 +43,7 @@ export default function ListDetailClient({
   const handleDeleted = useListDeletedCallback(listPath, itemId)
 
   const detailTitle = listDetailTitle(currentList)
-  const isAnyLoading = isLoading
-
-  if (isAnyLoading) {
-    return (
-      <div className="flex-1">
-        <div className="mx-auto max-w-2xl">
-          <div className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-slate-900/60">
-            <div className="mb-6">
-              <h1 className="text-3xl font-semibold text-slate-900 dark:text-slate-50">
-                Item Details
-              </h1>
-              <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-                Loading...
-              </p>
-            </div>
-            <div className="flex items-center justify-center py-12">
-              <Loader2 className="h-8 w-8 animate-spin text-slate-400" />
-            </div>
-          </div>
-        </div>
-      </div>
-    )
-  }
+  if (isLoading) return <LoadingState />
 
   // List not found or no item query
   if (!error && !currentList?.itemQueryName) {
@@ -75,19 +55,22 @@ export default function ListDetailClient({
               <AlertCircle className="h-8 w-8 text-rose-500" />
               <div>
                 <h1 className="text-2xl font-semibold text-rose-900 dark:text-rose-100">
-                  List Not Found
+                  {t("List Not Found")}
                 </h1>
                 <p className="mt-2 text-sm text-rose-600 dark:text-rose-400">
                   {listPath
-                    ? `The list "${listPath}" was not found or doesn't support detail view.`
-                    : "No list specified."}
+                    ? t(
+                        'The list "{{listPath}}" was not found or doesn\'t support detail view.',
+                        { listPath },
+                      )
+                    : t("No list specified.")}
                 </p>
               </div>
             </div>
             <Link href="/lists">
               <Button variant="outline">
                 <ArrowLeft className="mr-2 h-4 w-4" />
-                Back to Lists
+                {t("Back to Lists")}
               </Button>
             </Link>
           </div>
@@ -105,7 +88,7 @@ export default function ListDetailClient({
               <AlertCircle className="h-8 w-8 text-rose-500" />
               <div>
                 <h1 className="text-2xl font-semibold text-rose-900 dark:text-rose-100">
-                  Error Loading Item
+                  {t("Error Loading Item")}
                 </h1>
                 <ListItemLoadError error={error} onRetry={refetch} />
               </div>
@@ -113,7 +96,7 @@ export default function ListDetailClient({
             <Link href={`/lists${listPath}`}>
               <Button variant="outline">
                 <ArrowLeft className="mr-2 h-4 w-4" />
-                Back to List
+                {t("Back to List")}
               </Button>
             </Link>
           </div>
@@ -132,17 +115,19 @@ export default function ListDetailClient({
               <AlertCircle className="h-8 w-8 text-amber-500" />
               <div>
                 <h1 className="text-2xl font-semibold text-amber-900 dark:text-amber-100">
-                  Item Not Found
+                  {t("Item Not Found")}
                 </h1>
                 <p className="mt-2 text-sm text-amber-600 dark:text-amber-400">
-                  The item with ID &quot;{itemId}&quot; was not found.
+                  {t('The item with ID "{{itemId}}" was not found.', {
+                    itemId,
+                  })}
                 </p>
               </div>
             </div>
             <Link href={`/lists${listPath}`}>
               <Button variant="outline">
                 <ArrowLeft className="mr-2 h-4 w-4" />
-                Back to List
+                {t("Back to List")}
               </Button>
             </Link>
           </div>
@@ -179,7 +164,7 @@ export default function ListDetailClient({
                 className="mb-4 inline-flex items-center text-sm text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
               >
                 <ArrowLeft className="mr-1 h-4 w-4" />
-                Back to {currentList.name}
+                {t("Back to {{name}}", { name: currentList.name })}
               </Link>
               <h1 className="text-3xl font-semibold text-slate-900 dark:text-slate-50">
                 {detailTitle ?? currentList.name}
@@ -215,10 +200,10 @@ export default function ListDetailClient({
               className="mb-4 inline-flex items-center text-sm text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
             >
               <ArrowLeft className="mr-1 h-4 w-4" />
-              Back to {currentList.name}
+              {t("Back to {{name}}", { name: currentList.name })}
             </Link>
             <h1 className="text-3xl font-semibold text-slate-900 dark:text-slate-50">
-              {detailTitle ?? "Item Details"}
+              {detailTitle ?? t("Item Details")}
             </h1>
             <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
               {currentList.name}
@@ -242,6 +227,29 @@ export default function ListDetailClient({
               </div>
             ))}
           </dl>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function LoadingState() {
+  const t = usePlatformTranslator()
+  return (
+    <div className="flex-1">
+      <div className="mx-auto max-w-2xl">
+        <div className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-slate-900/60">
+          <div className="mb-6">
+            <h1 className="text-3xl font-semibold text-slate-900 dark:text-slate-50">
+              {t("Item Details")}
+            </h1>
+            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+              {t("Loading...")}
+            </p>
+          </div>
+          <div className="flex items-center justify-center py-12">
+            <Loader2 className="h-8 w-8 animate-spin text-slate-400" />
+          </div>
         </div>
       </div>
     </div>

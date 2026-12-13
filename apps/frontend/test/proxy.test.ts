@@ -2,9 +2,11 @@ import { generateKeyPairSync, sign } from "node:crypto"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { createClient } from "@pf/openauth/client"
 import { InvalidSubjectError } from "@pf/openauth/error"
+import { mockBackendHttp } from "./support/mock-backend-http"
 import { mock } from "bun:test"
 
 mock.module("server-only", () => ({}))
+mockBackendHttp()
 
 import { NextRequest } from "next/server"
 import * as authClient from "../lib/auth/client"
@@ -23,10 +25,10 @@ const { privateKey, publicKey } = generateKeyPairSync("ec", {
 })
 const jwk = { ...publicKey.export({ format: "jwk" }), kid: "signing-key" }
 
-function accessJwt(expiresIn = 60, signingKey = privateKey) {
+function accessJwt(expiresIn = 60, signingKey = privateKey, kid = jwk.kid) {
   const encode = (value: object) =>
     Buffer.from(JSON.stringify(value)).toString("base64url")
-  const header = encode({ alg: "ES256", kid: jwk.kid })
+  const header = encode({ alg: "ES256", kid })
   const payload = encode({
     iss: issuer,
     aud: "proxy-test",
@@ -80,6 +82,99 @@ describe("proxy", () => {
 
   beforeEach(() => {
     vi.restoreAllMocks()
+  })
+
+  test("uses the warm hosted JWKS while checking live role authority", async () => {
+    const jwksUri = "https://same-colour.example.test/.well-known/jwks.json"
+    const environment = process.env
+    process.env = {
+      ...environment,
+      JWKS_URI: jwksUri,
+      FRONTEND_JWT_TOKEN: `header.${Buffer.from(
+        JSON.stringify({
+          iss: issuer,
+          aud: "proxy-test",
+          properties: { clientId: "proxy-test" },
+        }),
+      ).toString("base64url")}.signature`,
+    }
+    let revoked = false
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) => {
+        if (input === jwksUri) return Response.json({ keys: [jwk] })
+        expect(input).toBe("https://graphql.example.com/graphql")
+        expect(init?.method).toBe("POST")
+        return revoked
+          ? Response.json({ errors: [{ message: "Selected role revoked" }] })
+          : Response.json({ data: { __typename: "Query" } })
+      })
+    try {
+      const token = accessJwt()
+      const request = () =>
+        new NextRequest("https://example.com/to-dos", {
+          headers: { cookie: `access_token=${token}` },
+        })
+      expect((await proxy(request())).status).toBe(200)
+      revoked = true
+      expect((await proxy(request())).status).toBe(307)
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+        jwksUri,
+        "https://graphql.example.com/graphql",
+        "https://graphql.example.com/graphql",
+      ])
+    } finally {
+      process.env = environment
+    }
+  })
+
+  test("preserves the session when a newly rotated key cannot be fetched until the cooldown ends", async () => {
+    const jwksUri = "https://same-colour.example.test/.well-known/jwks.json"
+    const keys = [jwk]
+    const getKeys = vi.fn(async () => Response.json({ keys }))
+    const client = createClient({
+      clientID: "proxy-test",
+      issuer,
+      jwksUri,
+      fetch: getKeys,
+    })
+    vi.spyOn(authClient, "getAuthClient").mockReturnValue(client)
+    const authority = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () =>
+        Response.json({ data: { __typename: "Query" } }),
+      )
+    vi.spyOn(console, "error").mockImplementation(() => undefined)
+    const now = Date.now()
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now)
+    const request = (token: string) =>
+      new NextRequest("https://example.com/to-dos", {
+        headers: { cookie: `access_token=${token}; refresh_token=still-valid` },
+      })
+
+    expect((await proxy(request(accessJwt()))).status).toBe(200)
+    expect(
+      (await proxy(request(accessJwt(60, privateKey, "unpublished")))).status,
+    ).toBe(307)
+    expect(getKeys).toHaveBeenCalledTimes(2)
+
+    const rotated = generateKeyPairSync("ec", { namedCurve: "P-256" })
+    keys.push({
+      ...rotated.publicKey.export({ format: "jwk" }),
+      kid: "rotated",
+    })
+    const token = accessJwt(60, rotated.privateKey, "rotated")
+    const delayed = await proxy(request(token))
+    expect(delayed.status).toBe(503)
+    expect(delayed.headers.get("retry-after")).toBe("30")
+    expect(delayed.headers.get("set-cookie")).toBeNull()
+    expect(getKeys).toHaveBeenCalledTimes(2)
+    expect(authority).toHaveBeenCalledTimes(1)
+
+    clock.mockReturnValue(now + 30_000)
+    expect((await proxy(request(token))).status).toBe(200)
+    expect(getKeys).toHaveBeenCalledTimes(3)
+    expect(authority).toHaveBeenCalledTimes(2)
   })
 
   test.each([

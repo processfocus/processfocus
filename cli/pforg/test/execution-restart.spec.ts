@@ -1,6 +1,7 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { afterEach, expect, test } from "bun:test"
 
 const token = "pforg-restart-test-secret"
@@ -9,8 +10,7 @@ const servers: Bun.Server<unknown>[] = []
 
 afterEach(() => {
   for (const server of servers.splice(0)) server.stop(true)
-  for (const root of roots.splice(0))
-    rmSync(root, { recursive: true, force: true })
+  for (const root of roots.splice(0)) cleanupTempPathSync(root)
 })
 
 const setup = (fetch: (request: Request) => Response | Promise<Response>) => {

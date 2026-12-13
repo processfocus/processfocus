@@ -5,7 +5,10 @@ import {
 } from "@/components/journey-timeline"
 import { getSessionWithTokenAndExpiry } from "@/lib/auth/session"
 import { withSessionRetry } from "@/lib/auth/with-session-retry"
+import { getDashboardIdentity } from "@/lib/dashboard-identity"
 import { createServerGraphqlClient } from "@/lib/graphql/server-client"
+import { getRecoveryLocales } from "@/lib/org-identity"
+import { getPlatformTranslator } from "@/lib/platform-translations"
 
 const graphqlNamePattern = /^[_A-Za-z][_0-9A-Za-z]*$/
 
@@ -25,11 +28,16 @@ async function StatsTimeline({
   assertGraphqlName(queryName, "stats view query name")
 
   const session = await getSessionWithTokenAndExpiry()
+  const t = getPlatformTranslator(
+    session
+      ? (await getDashboardIdentity(session.accessToken)).locales
+      : await getRecoveryLocales(),
+  )
   if (!session) {
     return (
       <div className="rounded-lg bg-red-50 p-4 text-red-700 dark:bg-red-900/20 dark:text-red-400">
-        <p className="font-medium">Authentication required</p>
-        <p className="text-sm">Please sign in to view this data.</p>
+        <p className="font-medium">{t("Authentication required")}</p>
+        <p className="text-sm">{t("Please sign in to view this data.")}</p>
       </div>
     )
   }
@@ -63,7 +71,7 @@ async function StatsTimeline({
     if (!data || data.items.length === 0) {
       return (
         <div className="rounded-lg border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
-          No data available for this view yet.
+          {t("No data available for this view yet.")}
         </div>
       )
     }
@@ -74,7 +82,7 @@ async function StatsTimeline({
       default:
         return (
           <div className="rounded-lg border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
-            Unknown renderer type: {renderer}
+            {t("Unknown renderer type: {{renderer}}", { renderer })}
           </div>
         )
     }
@@ -82,9 +90,9 @@ async function StatsTimeline({
     console.error("Stats data fetch failed", error)
     return (
       <div className="rounded-lg bg-red-50 p-4 text-red-700 dark:bg-red-900/20 dark:text-red-400">
-        <p className="font-medium">Error loading data</p>
+        <p className="font-medium">{t("Error loading data")}</p>
         <p className="text-sm">
-          Something went wrong loading this view. Please try again later.
+          {t("Something went wrong loading this view. Please try again later.")}
         </p>
       </div>
     )

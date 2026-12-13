@@ -1,7 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { Effect } from "effect"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import {
   captureStdout,
   loadPfcliCommand,
@@ -65,7 +66,7 @@ describe("pfcli logs", () => {
     servers.length = 0
 
     for (const tempPath of tempPaths) {
-      rmSync(tempPath, { recursive: true, force: true })
+      cleanupTempPathSync(tempPath)
     }
     tempPaths.length = 0
     globalThis.fetch = originalFetch

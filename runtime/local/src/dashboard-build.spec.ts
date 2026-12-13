@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import {
   dashboardEnvironment,
   dashboardOrganisationInputs,
@@ -83,6 +84,6 @@ test("tracks Dashboard artifact and login changes without invalidating backend-o
     expect(await fingerprint()).toBe(original)
   } finally {
     await issuer.stop(true)
-    rmSync(root, { recursive: true, force: true })
+    cleanupTempPathSync(root)
   }
 })

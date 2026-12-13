@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { ConfigProvider, DateTime, Effect, Layer, Schema } from "effect"
@@ -32,6 +32,7 @@ import {
   SqliteGraphqlDbOperationsLive,
 } from "@pf/sqlite-operations"
 import { makePushResolver } from "../../../../packages/graphql-api/src/lib/rxdb/resolver-makers"
+import { cleanupTempPath } from "../../../../scripts/test-temp.mjs"
 import { DraftProcessEventsLive } from "../services/draft-process-events"
 import { expect, it } from "bun:test"
 
@@ -177,6 +178,6 @@ it("saves successive start-form revisions and discards them on local Turso", asy
       ),
     )
   } finally {
-    await rm(directory, { recursive: true, force: true })
+    await cleanupTempPath(directory)
   }
 })

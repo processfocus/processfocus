@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdtemp, readFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -7,6 +7,7 @@ import { Console, Effect, Schema } from "effect"
 import { CliOutput, Command, type HelpDoc } from "effect/cli"
 import { FetchHttpClient } from "effect/http"
 import { generateWithReport } from "usage-spec-effect"
+import { cleanupTempPath } from "../../../scripts/test-temp.mjs"
 import { version } from "../package.json"
 import { generateReference } from "../scripts/generate-reference"
 import { pforgCommand } from "../src/main"
@@ -250,7 +251,7 @@ test("reference generation is deterministic and matches the built artifacts", as
       )
     }
   } finally {
-    await rm(directory, { recursive: true, force: true })
+    await cleanupTempPath(directory)
   }
 })
 

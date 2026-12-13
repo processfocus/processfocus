@@ -19,7 +19,7 @@ import {
   type ManagedRuntime,
   Option,
 } from "effect"
-import { HttpServerRequest, HttpServerResponse } from "effect/http"
+import { HttpClient, HttpServerRequest, HttpServerResponse } from "effect/http"
 import type { PlatformError } from "effect/PlatformError"
 import type { SqlClient } from "effect/sql"
 import type { SqlError } from "effect/sql/SqlError"
@@ -461,6 +461,7 @@ export const YogaLive = Layer.effect(
     const baseSchema = yield* builder.toSchema
     const runtime = yield* ResolverRuntime
     const authConfig = yield* AuthConfig
+    const http = yield* HttpClient.HttpClient
     const awsRequests = new WeakMap<Request, JWTPayload>()
     let awsVerifications = 0
     const delegationManagement = yield* Effect.promise(() =>
@@ -471,7 +472,7 @@ export const YogaLive = Layer.effect(
           return yield* makeDelegationManagementHandler({
             issuerUrls: authConfig.issuerUrls,
             audience: GRAPHQL_AUDIENCE,
-            jwks: createDelegationJwks(authConfig.jwksUri),
+            jwks: createDelegationJwks(authConfig.jwksUri, http),
             isVerificationUnavailable: isJwksThrottled,
           }).pipe(Effect.provideService(DelegationIdentityFacts, db.value))
         }),
@@ -483,7 +484,7 @@ export const YogaLive = Layer.effect(
     // Executor is closed over ManagedRuntime at this boundary.
     const schema = transformSchemaWithAuthDirective(baseSchema, executor)
 
-    const jwtPlugin = useRemoteJwt(authConfig.jwksUri, {
+    const jwtPlugin = useRemoteJwt(authConfig.jwksUri, http, {
       tokenLookupLocations: [
         extractFromHeader({ name: "authorization", prefix: "Bearer" }),
         // Custom connectionParams extractor that also returns the token

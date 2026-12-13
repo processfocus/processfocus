@@ -4,7 +4,8 @@ set -euo pipefail
 
 export PFCLI_TEST_FIXTURE_ROOT
 PFCLI_TEST_FIXTURE_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/pfcli-fixtures-XXXXXX")"
-trap 'rm -rf -- "$PFCLI_TEST_FIXTURE_ROOT"' EXIT
+source ../../scripts/test-temp.sh
+trap 'cleanup_temp_path "$PFCLI_TEST_FIXTURE_ROOT"' EXIT
 
 shopt -s nullglob
 
@@ -14,8 +15,9 @@ if [ ${#slow_test_files[@]} -eq 0 ]; then
   exit 0
 fi
 
-# Match the fast runner's process isolation: these specs mutate globals and
-# exercise child processes and sockets. Keep the fixture ID shared across files.
-for test_file in "${slow_test_files[@]}"; do
-  bun test "$test_file" --isolate --max-concurrency=1 --timeout=60000
+# Keep one fixture root per run: test-helpers.ts locks each shared build and
+# database until ready, then gives each test a private copy. Pair isolated
+# files so real socket and token waits can overlap other work.
+for ((i = 0; i < ${#slow_test_files[@]}; i += 2)); do
+  bun test "${slow_test_files[@]:i:2}" --parallel=2 --isolate --max-concurrency=1 --timeout=60000
 done

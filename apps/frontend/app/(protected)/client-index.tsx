@@ -13,6 +13,7 @@ import {
 import { DashboardSkeleton } from "@/components/dashboard-skeleton"
 import { MobileHomeSwitchboard } from "@/components/mobile-home-switchboard"
 import { useOrgSettings } from "@/components/org-settings-provider"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { useWeeklyExecutionStats } from "@/hooks/use-weekly-execution-stats"
 import {
@@ -48,6 +49,7 @@ function DashboardInner({
   todoCollectionPromise: Promise<Collection<TodoDocType, string>>
 }) {
   "use memo"
+  const t = usePlatformTranslator()
 
   const processesCollection = use(processCollectionPromise)
   const executionsCollection = use(executionCollectionPromise)
@@ -114,13 +116,13 @@ function DashboardInner({
   const { thisWeek, lastWeek } = weeklyStats
   const liveTrend: TrendPoint[] = [
     {
-      label: "Last week",
+      label: t("Last week"),
       completed: lastWeek.completed,
       failed: lastWeek.failed,
       slaBreachRate: 0,
     },
     {
-      label: "This week",
+      label: t("This week"),
       completed: thisWeek.completed,
       failed: thisWeek.failed,
       slaBreachRate: 0,
@@ -194,26 +196,26 @@ function DashboardInner({
             const breachedPct = 100 - onTrackPct - warningPct
             return [
               {
-                label: "On track",
+                label: t("On track"),
                 percentage: onTrackPct,
                 tone: "good" as const,
               },
               {
-                label: "Warning",
+                label: t("Warning"),
                 percentage: warningPct,
                 tone: "warn" as const,
               },
               {
-                label: "Breached",
+                label: t("Breached"),
                 percentage: breachedPct,
                 tone: "bad" as const,
               },
             ]
           })()
         : [
-            { label: "On track", percentage: 0, tone: "good" as const },
-            { label: "Warning", percentage: 0, tone: "warn" as const },
-            { label: "Breached", percentage: 0, tone: "bad" as const },
+            { label: t("On track"), percentage: 0, tone: "good" as const },
+            { label: t("Warning"), percentage: 0, tone: "warn" as const },
+            { label: t("Breached"), percentage: 0, tone: "bad" as const },
           ]
 
     // SLA compliance for running executions (those not yet breached)
@@ -267,7 +269,7 @@ function DashboardInner({
       roleLoad,
       slaDistribution,
     }
-  }, [processesQuery.data, allExecutionsQuery.data, todosQuery.data])
+  }, [t, processesQuery.data, allExecutionsQuery.data, todosQuery.data])
 
   if (isLoading) {
     return <DashboardSkeleton />
@@ -292,6 +294,7 @@ function MobileHomeInner({
   todoCollectionPromise: Promise<Collection<TodoDocType, string>>
 }) {
   "use memo"
+  const t = usePlatformTranslator()
 
   const todosCollection = use(todoCollectionPromise)
   const todosQuery = useLiveQuery((q) =>
@@ -308,7 +311,7 @@ function MobileHomeInner({
   return (
     <div className="flex-1 overflow-y-auto">
       <MobileHomeSwitchboard
-        viewModel={getMobileHomeViewModel(todosQuery.data ?? [])}
+        viewModel={getMobileHomeViewModel(todosQuery.data ?? [], t)}
       />
     </div>
   )

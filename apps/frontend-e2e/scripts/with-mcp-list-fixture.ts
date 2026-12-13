@@ -23,6 +23,11 @@ if (!command)
 appendFileSync(
   join(org, "src/org.ts"),
   `
+import { Schema as ES } from "effect"
+import { List } from "@pf/process"
+import { purchaseOrdersForm } from "./forms/org-forms"
+import { DemoOperations } from "./schema"
+
 // The Settings journey needs its Administrator invitation to stay pending.
 new Invitation(org, "e2e-mcp-abandon-admin", {
   email: "mcp-abandon-admin@example.com",

@@ -6,6 +6,7 @@ import {
   SchemaGetter,
   SchemaIssue,
 } from "effect"
+import { FormPlatformMessage } from "./form-annotations"
 
 /** Preserve the authored numeric-string contract, including explicit non-finite values. */
 export const NumberFromString = Schema.String.pipe(
@@ -16,7 +17,10 @@ export const NumberFromString = Schema.String.pipe(
         ? Effect.succeed(parsed.value)
         : Effect.fail(
             new SchemaIssue.InvalidValue(
-              { message: "Must be a numeric string" },
+              {
+                [FormPlatformMessage]: true,
+                message: "Must be a numeric string",
+              },
               value,
             ),
           )

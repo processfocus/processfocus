@@ -1,12 +1,6 @@
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { NodeServices } from "@effect/platform-node"
@@ -15,6 +9,7 @@ import {
   ORGANISATION_DEPLOY_MANIFEST_FILE,
   ORGANISATION_DEPLOY_MANIFEST_VERSION,
 } from "@pf/process"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { createDeployProgressEventSource } from "../src/utils/deploy-progress-subscription"
 import type {
   DeployProgressEventSource,
@@ -440,7 +435,7 @@ describe("pfcli deploy", () => {
       delete process.env["PFCLI_START_RECEIPT_PATH"]
     else process.env["PFCLI_START_RECEIPT_PATH"] = originalReceiptPath
     for (const p of tempPaths) {
-      rmSync(p, { recursive: true, force: true })
+      cleanupTempPathSync(p)
     }
     tempPaths.length = 0
     globalThis.fetch = originalFetch

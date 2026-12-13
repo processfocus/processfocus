@@ -8,6 +8,7 @@ import {
   parseCalendarDay,
 } from "./date-calendar"
 import { useFieldContext, useFormContext } from "./form-context"
+import { type Translate, english, useTranslation } from "./translation"
 import { Button } from "./ui/button"
 import { Field, FieldDescription, FieldError, FieldLabel } from "./ui/field"
 import { Input } from "./ui/input"
@@ -20,8 +21,14 @@ const dateFormatter = new Intl.DateTimeFormat("en-NZ", {
   timeZone: "UTC",
 })
 
-export const formatDateInputDay = (date: Date): string =>
-  dateFormatter.format(date)
+export const formatDateInputDay = (date: Date, locale?: string): string => {
+  // Keep the displayed day editable using the same DD/MM/YYYY parser.
+  if (locale && locale !== "en") {
+    const [year, month, day] = formatCalendarDay(date).split("-")
+    return `${day}/${month}/${year}`
+  }
+  return dateFormatter.format(date)
+}
 
 const months = [
   "jan",
@@ -70,7 +77,9 @@ const parseFieldDate = (value: unknown): Date | undefined => {
 
 export const validateDateField = ({
   value,
+  t = english,
 }: {
+  t?: Translate
   value: unknown
 }): StandardSchemaV1Issue | undefined => {
   // The form schema owns whether an empty date is required or optional.
@@ -78,7 +87,7 @@ export const validateDateField = ({
   return parseFieldDate(value)
     ? undefined
     : {
-        message: "Please enter a valid date (DD/MM/YYYY).",
+        message: t("Please enter a valid date (DD/MM/YYYY)."),
       }
 }
 
@@ -105,6 +114,7 @@ export function DateField({
   autoFocus?: boolean
   readOnly?: boolean
 }) {
+  const t = useTranslation()
   const [open, setOpen] = useState(false)
   const [month, setMonth] = useState<Date>()
   const [draft, setDraft] = useState<{
@@ -144,10 +154,10 @@ export function DateField({
               draft && draft.value === field.state.value
                 ? draft.text
                 : selected
-                  ? formatDateInputDay(selected)
+                  ? formatDateInputDay(selected, t.locale)
                   : (field.state.value ?? "")
             }
-            placeholder="DD/MM/YYYY"
+            placeholder={t("DD/MM/YYYY")}
             autoFocus={autoFocus}
             readOnly={readOnly}
             aria-invalid={isInvalid}
@@ -184,7 +194,7 @@ export function DateField({
                 type="button"
                 variant="ghost"
                 size="icon"
-                aria-label={`Choose ${label}`}
+                aria-label={t("Choose {{label}}", { label })}
                 className="absolute top-1/2 right-1 size-7 -translate-y-1/2"
               >
                 <CalendarIcon />

@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto"
+import { randomUUID, timingSafeEqual } from "node:crypto"
 import { Effect } from "effect"
 import { type NextRequest, NextResponse } from "next/server"
 import {
@@ -12,7 +12,6 @@ import {
   requiresGoogleWorkspace,
   subjects,
 } from "@pf/auth-session"
-import { OAuthMetadataFetchError } from "@pf/openauth/error"
 import {
   getDummyBypassUserForAuthCallback,
   getLoginErrorForAuthCallback,
@@ -138,20 +137,25 @@ export const GET = async (request: NextRequest) => {
     )
 
     if (verified.err) {
+      const requestId = randomUUID()
+      const failure =
+        "failure" in verified.err ? verified.err.failure : undefined
       console.error({
         message: "Token verification failed after exchange",
+        requestId,
+        upstreamStatus:
+          failure?.category === "http" ? failure.status : undefined,
         error: verified.err,
         errorName: verified.err.constructor.name,
         errorMessage:
           verified.err instanceof Error
             ? verified.err.message
             : String(verified.err),
-        metadataUrl:
-          verified.err instanceof OAuthMetadataFetchError
-            ? verified.err.url
-            : undefined,
+        metadataUrl: "url" in verified.err ? verified.err.url : undefined,
       })
-      return returnToLogin("verification_failed")
+      const response = returnToLogin("verification_failed")
+      response.headers.set("x-pf-request-id", requestId)
+      return response
     }
 
     const session = verified.subject.properties

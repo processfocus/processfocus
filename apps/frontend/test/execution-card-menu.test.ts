@@ -1,15 +1,9 @@
-import {
-  ABANDON_EXECUTION_CONFIRM_LABEL,
-  ABANDON_EXECUTION_DIALOG_DESCRIPTION,
-  ABANDON_EXECUTION_DIALOG_TITLE,
-  ABANDON_EXECUTION_FAILED_MESSAGE,
-  ABANDON_EXECUTION_PENDING_LABEL,
-  ABANDON_EXECUTION_REASON_PLACEHOLDER,
-} from "../app/(protected)/executions/abandon-execution-dialog"
+import { abandonExecutionCopy } from "../app/(protected)/executions/abandon-execution-dialog"
 import {
   canShowAbandonExecution,
   shouldRenderExecutionCardMenu,
 } from "../app/(protected)/executions/execution-card-menu"
+import { getPlatformTranslator } from "../lib/platform-translations"
 import { describe, expect, test } from "bun:test"
 
 describe("shouldRenderExecutionCardMenu", () => {
@@ -53,7 +47,7 @@ describe("shouldRenderExecutionCardMenu", () => {
         isRestarting: false,
         restartOutcome: {
           type: "success",
-          message: "Restarted 2 failed step(s)",
+          message: "Restarted 2 failed steps",
         },
       }),
     ).toBe(true)
@@ -75,23 +69,12 @@ describe("shouldRenderExecutionCardMenu", () => {
 
 describe("abandon execution copy", () => {
   test("uses Cancel execution wording instead of Stop", () => {
-    expect(ABANDON_EXECUTION_DIALOG_TITLE).toBe("Cancel execution")
-    expect(ABANDON_EXECUTION_CONFIRM_LABEL).toBe("Cancel execution")
-    expect(ABANDON_EXECUTION_PENDING_LABEL).toBe("Cancelling...")
-    expect(ABANDON_EXECUTION_DIALOG_DESCRIPTION.toLowerCase()).toContain(
-      "cancel",
-    )
-    expect(ABANDON_EXECUTION_REASON_PLACEHOLDER).toBe(
-      "Why are you cancelling this execution?",
-    )
-    expect(ABANDON_EXECUTION_FAILED_MESSAGE).toBe("Failed to cancel execution")
-    expect(ABANDON_EXECUTION_DIALOG_TITLE.toLowerCase()).not.toContain("stop")
-    expect(ABANDON_EXECUTION_CONFIRM_LABEL.toLowerCase()).not.toContain("stop")
-    expect(ABANDON_EXECUTION_PENDING_LABEL.toLowerCase()).not.toContain("stop")
-    expect(ABANDON_EXECUTION_REASON_PLACEHOLDER.toLowerCase()).not.toContain(
-      "stop",
-    )
-    expect(ABANDON_EXECUTION_FAILED_MESSAGE.toLowerCase()).not.toContain("stop")
+    const copy = abandonExecutionCopy(getPlatformTranslator({}))
+    expect(copy.title).toBe("Cancel execution")
+    expect(copy.pending).toBe("Cancelling...")
+    expect(copy.description).toContain("permanently cancel")
+    expect(copy.placeholder).toBe("Why are you cancelling this execution?")
+    expect(copy.failure).toBe("Failed to cancel execution")
   })
 })
 

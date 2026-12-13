@@ -1,8 +1,9 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { ConfigProvider, Effect, Layer, ManagedRuntime } from "effect"
 import { ActivePolicyRevision, PolicyRevisionPublisher } from "@pf/auth-policy"
+import { cleanupTempPath } from "../../../../scripts/test-temp.mjs"
 import {
   LocalPolicyRevisionLive,
   LocalPolicyRevisionPublisherLive,
@@ -52,6 +53,6 @@ test("revision publication isolates PF_ORG fallback databases and honors explici
     expect(await b.runPromise(current)).toBe("b".repeat(64))
   } finally {
     await Promise.all([a.dispose(), b.dispose(), explicitA.dispose()])
-    await rm(root, { recursive: true, force: true })
+    await cleanupTempPath(root)
   }
 })

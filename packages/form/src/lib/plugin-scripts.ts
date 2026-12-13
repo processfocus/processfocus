@@ -2,6 +2,12 @@
 // Ensures concurrent renders share a single load promise per script.
 const scriptLoadPromises = new Map<string, Promise<void>>()
 
+export class ScriptLoadError extends Error {
+  constructor(readonly src: string) {
+    super(`Failed to load script: ${src}`)
+  }
+}
+
 export function loadScript(src: string, async: boolean): Promise<void> {
   const existing = scriptLoadPromises.get(src)
   if (existing) return existing
@@ -17,7 +23,7 @@ export function loadScript(src: string, async: boolean): Promise<void> {
     el.src = src
     el.async = async
     el.onload = () => resolve()
-    el.onerror = () => reject(new Error(`Failed to load script: ${src}`))
+    el.onerror = () => reject(new ScriptLoadError(src))
     document.head.appendChild(el)
   })
 

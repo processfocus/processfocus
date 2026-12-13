@@ -1,36 +1,81 @@
-import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { generateKeyPairSync, sign } from "node:crypto"
+import { afterEach, expect, test, vi } from "vitest"
+import { subjects } from "@pf/auth-session"
+import { mockBackendHttp } from "./support/mock-backend-http"
 
-const jwtFor = (clientId: string) =>
-  `header.${Buffer.from(
-    JSON.stringify({ properties: { clientId }, aud: "dashboard" }),
-  ).toString("base64url")}.signature`
-
-let config = { jwt: jwtFor("frontend"), issuer: "https://auth.example.test" }
-mock.module("../lib/auth/issuer", () => ({
-  getFrontendAuthClientConfig: () => config,
-  getIssuerUrl: () => config.issuer,
-  validateFrontendJwtIssuer: () => undefined,
-}))
-
+mockBackendHttp()
 const { getAuthClient } = await import("../lib/auth/client")
 
-afterEach(() => mock.restore())
+const encode = (value: object) =>
+  Buffer.from(JSON.stringify(value)).toString("base64url")
 
-test("the warm auth client is reused until its JWT or issuer changes", () => {
-  const clock = spyOn(Date, "now").mockReturnValue(1_000)
-  const initial = getAuthClient()
-  expect(getAuthClient()).toBe(initial)
+const jwtFor = (clientId: string, issuer: string) =>
+  `header.${encode({ iss: issuer, properties: { clientId }, aud: "dashboard" })}.signature`
 
-  clock.mockReturnValue(601_001)
-  expect(getAuthClient()).toBe(initial)
+const environment = process.env
+afterEach(() => {
+  process.env = environment
+  vi.restoreAllMocks()
+})
 
-  config = { ...config, jwt: jwtFor("another-frontend") }
-  const changedJwt = getAuthClient()
-  expect(changedJwt).not.toBe(initial)
-  expect(getAuthClient()).toBe(changedJwt)
+test("a runtime JWKS URI change reloads keys while the OAuth issuer stays canonical", async () => {
+  const issuer = "https://public.example.test"
+  const blue = "https://blue.example.test/.well-known/jwks.json"
+  const green = "https://green.example.test/.well-known/jwks.json"
+  process.env = {
+    ...environment,
+    FRONTEND_JWT_TOKEN: jwtFor("frontend", issuer),
+    JWKS_URI: blue,
+  }
+  const { privateKey, publicKey } = generateKeyPairSync("ec", {
+    namedCurve: "P-256",
+  })
+  const jwk = { ...publicKey.export({ format: "jwk" }), kid: "current" }
+  const payload = encode({
+    iss: issuer,
+    aud: "dashboard",
+    exp: Math.floor(Date.now() / 1000) + 60,
+    mode: "access",
+    type: "user",
+    properties: { clientId: "test-client", userId: "test-user" },
+  })
+  const signingInput = `${encode({ alg: "ES256", kid: jwk.kid })}.${payload}`
+  const signature = sign("sha256", Buffer.from(signingInput), {
+    key: privateKey,
+    dsaEncoding: "ieee-p1363",
+  })
+  const token = `${signingInput}.${signature.toString("base64url")}`
+  const requests = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (input) =>
+      String(input) === `${issuer}/.well-known/oauth-authorization-server`
+        ? Response.json({ jwks_uri: blue })
+        : Response.json({ keys: [jwk] }),
+    )
 
-  config = { ...config, issuer: "https://another-auth.example.test" }
-  const changedIssuer = getAuthClient()
-  expect(changedIssuer).not.toBe(changedJwt)
-  expect(getAuthClient()).toBe(changedIssuer)
+  const verify = async () =>
+    expect((await getAuthClient().verify(subjects, token)).err).toBeUndefined()
+  await verify()
+  await verify()
+  expect(requests.mock.calls.map(([url]) => url)).toEqual([blue])
+
+  process.env["JWKS_URI"] = green
+  await verify()
+  expect(requests.mock.calls.map(([url]) => url)).toEqual([blue, green])
+  const authorize = async () =>
+    new URL((await getAuthClient().authorize(`${issuer}/callback`)).url)
+  expect((await authorize()).origin).toBe(issuer)
+  process.env["FRONTEND_JWT_TOKEN"] = jwtFor("another-frontend", issuer)
+  expect((await authorize()).searchParams.get("client_id")).toBe(
+    "another-frontend",
+  )
+
+  delete process.env["JWKS_URI"]
+  await verify()
+  expect(requests.mock.calls.map(([url]) => url)).toEqual([
+    blue,
+    green,
+    `${issuer}/.well-known/oauth-authorization-server`,
+    blue,
+  ])
 })

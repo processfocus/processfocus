@@ -1,7 +1,8 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DateTime, Effect, Result, Schema } from "effect"
+import { cleanupTempPath } from "../../../../scripts/test-temp.mjs"
 import { isForm } from "./brands"
 import { buildFlowContext } from "./flow-context"
 import { Form } from "./form"
@@ -71,6 +72,6 @@ it("resolves and validates a separately bundled Form in the host runtime", async
       ),
     ).toMatchObject({ name: "actual-execution:item" })
   } finally {
-    await rm(directory, { recursive: true, force: true })
+    await cleanupTempPath(directory)
   }
 })

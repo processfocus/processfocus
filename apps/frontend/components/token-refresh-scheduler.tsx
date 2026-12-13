@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation"
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { Session } from "@pf/auth-session"
 import { getRealtimeRecipientId } from "@pf/auth-session/realtime-recipient"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { disconnectAllAdapters } from "@/lib/appsync-events/reconnect-registry"
 import {
   REFRESH_BUFFER_SECONDS,
@@ -48,6 +49,7 @@ export function TokenRefreshScheduler({
   onRefresh,
   onInvalidSession,
 }: TokenRefreshSchedulerProps) {
+  const t = usePlatformTranslator()
   const router = useRouter()
   const expiresAtRef = useRef(initialExpiresAt)
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -340,19 +342,22 @@ export function TokenRefreshScheduler({
     }
   }, [scheduleRefresh, handleVisibilityChange, clearScheduledRefresh])
 
+  const [beforeRefresh, afterRefresh] = t(
+    "Session verification is temporarily busy. {{refresh}} to try again.",
+  ).split("{{refresh}}")
   return (
     <div aria-live="polite">
       {throttledExpiry === initialExpiresAt && (
         <p>
-          Session verification is temporarily busy.{" "}
+          {beforeRefresh}
           <button
             type="button"
             className="min-h-6 underline"
             onClick={() => window.location.reload()}
           >
-            Refresh this page
-          </button>{" "}
-          to try again.
+            {t("Refresh this page")}
+          </button>
+          {afterRefresh}
         </p>
       )}
     </div>

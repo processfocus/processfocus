@@ -2,7 +2,7 @@ import { cookies } from "next/headers"
 import { NextResponse } from "next/server"
 import { subjects } from "@pf/auth-session"
 import { getRealtimeRecipientId } from "@pf/auth-session/realtime-recipient"
-import { OAuthUnavailableError } from "@pf/openauth/error"
+import { isOAuthUnavailableError } from "@pf/openauth/error"
 import { getAuthClient } from "@/lib/auth/client"
 import { decodeJwtPayload } from "@/lib/auth/jwt"
 import {
@@ -89,7 +89,7 @@ async function refresh(
   // Call refresh() directly to always get new tokens
   // (verify() only refreshes when token is expired, but we want proactive refresh)
   const result = await authClient.refresh(refreshToken)
-  if (result.err instanceof OAuthUnavailableError)
+  if (isOAuthUnavailableError(result.err))
     return NextResponse.json(
       { success: false, error: oauthRetryMessage },
       oauthUnavailableResponse(
@@ -111,7 +111,7 @@ async function refresh(
     result.tokens.access,
     undefined,
   )
-  if (verified.err instanceof OAuthUnavailableError) {
+  if (isOAuthUnavailableError(verified.err)) {
     // Keep a received rotation even though verification cannot finish yet.
     await setTokenCookies(cookieStore, result.tokens)
     return NextResponse.json(

@@ -1,6 +1,6 @@
 import { PostHog, makePostHogConfiguration } from "@processfocus/plugin-posthog"
 import type { ConfigurationContract } from "@processfocus/runtime"
-import { Schema as ES, Effect, Layer } from "effect"
+import { Effect, Layer } from "effect"
 import {
   AuthenticationConfig,
   PoliciesConfig,
@@ -15,36 +15,30 @@ import {
 } from "@pf/business-calendar"
 import {
   DocumentStore,
-  Form,
   Invitation,
-  List,
   OrgUnit,
   Organisation,
-  Process,
   Role,
 } from "@pf/process"
-import { BugReportFix } from "./bug-report-fix"
-import { CalculatorDemo } from "./calculator-demo"
 import { demoConfiguration } from "./configuration"
-import { DeadlineDemo } from "./deadline-demo"
-import { DependentLookups } from "./dependent-lookups"
-import { FileUploadTest } from "./file-upload-test"
-import { testDocumentsId } from "./file-upload-test-forms"
-import { HelloSystemStart } from "./hello-system-start"
+import { testDocumentsId } from "./forms/file-upload-test-forms"
 import { hostedCiClients, hostedCiPolicyFiles } from "./hosted-ci"
-import { IncidentResponse } from "./incident-response"
-import { OnBoarding } from "./on-boarding"
-import { purchaseOrdersForm } from "./org-forms"
-import { processStartDemoForm } from "./process-start-demo-form"
-import { PurchaseRequest } from "./purchase-request"
-import { ScheduledStart } from "./scheduled-start"
-import {
-  DemoOperations,
-  DemoOperationsLive,
-  TypedDemoDrizzleLayer,
-} from "./schema"
-import { TimeOffRequest } from "./time-off-request"
-import { VendorOnboarding } from "./vendor-onboarding"
+import { registerProcessCatalogBrowsing } from "./lists/process-catalog-browsing"
+import { registerPurchaseOrders } from "./lists/purchase-orders"
+import { BugReportFix } from "./processes/bug-report-fix"
+import { CalculatorDemo } from "./processes/calculator-demo"
+import { DeadlineDemo } from "./processes/deadline-demo"
+import { DependentLookups } from "./processes/dependent-lookups"
+import { FileUploadTest } from "./processes/file-upload-test"
+import { HelloSystemStart } from "./processes/hello-system-start"
+import { IncidentResponse } from "./processes/incident-response"
+import { OnBoarding } from "./processes/on-boarding"
+import { PurchaseRequest } from "./processes/purchase-request"
+import { ScheduledStart } from "./processes/scheduled-start"
+import { registerStartRequestDemo } from "./processes/start-request-demo"
+import { TimeOffRequest } from "./processes/time-off-request"
+import { VendorOnboarding } from "./processes/vendor-onboarding"
+import { DemoOperationsLive, TypedDemoDrizzleLayer } from "./schema"
 
 const demoPostHogConfiguration = makePostHogConfiguration({}, { enabled: true })
 
@@ -187,22 +181,7 @@ new FileUploadTest(operations, "file-upload-test", {
   role: employee,
 })
 
-const processStartDemo = new Process(operations, "start-request-demo", {
-  name: "Start Request Demo",
-  purpose: "Demonstrate conditional questions on a Process start form",
-})
-processStartDemo
-  .start(
-    new Form(processStartDemo, "Request", {
-      form: processStartDemoForm,
-      browser: {
-        entrypoint: "src/process-start-demo-form.ts",
-        exportName: "processStartDemoForm",
-      },
-      role: employee,
-    }),
-  )
-  .end()
+registerStartRequestDemo(operations, employee)
 
 // Configure custom Cedar policies
 new PoliciesConfig(org, "policies", {
@@ -215,67 +194,9 @@ new PoliciesConfig(org, "policies", {
 })
 
 // Lists
-new List(org, "purchase-orders", {
-  name: "Purchase Orders",
-  purpose: "View all purchase orders",
-  roles: [employee],
-  startProcess: purchaseRequest,
-  output: {
-    id: ES.String.annotate({ title: "ID" }),
-    item: ES.String.annotate({ title: "Item" }),
-    price: ES.Number.annotate({ title: "Price" }),
-  },
-  query: (ctx) =>
-    Effect.gen(function* () {
-      const ops = yield* DemoOperations
-      return yield* ops.queryPurchaseOrders(ctx)
-    }).pipe(Effect.orDie),
-  form: () => purchaseOrdersForm.fields,
-  browser: { entrypoint: "src/org-forms.ts", exportName: "purchaseOrdersForm" },
-  itemQuery: (id) =>
-    Effect.gen(function* () {
-      const ops = yield* DemoOperations
-      return yield* ops.queryPurchaseOrderById(id)
-    }).pipe(
-      Effect.catch((error) =>
-        Effect.gen(function* () {
-          yield* Effect.logError("Item query failed", { error })
-          return null
-        }),
-      ),
-    ),
-  update: (id, input) =>
-    Effect.gen(function* () {
-      const ops = yield* DemoOperations
-      return yield* ops.updatePurchaseOrder(id, {
-        item: input.item,
-        price: input.price,
-      })
-    }).pipe(
-      Effect.catch((error) =>
-        Effect.gen(function* () {
-          yield* Effect.logError("Update failed", { error })
-          return null
-        }),
-      ),
-    ),
-})
+registerPurchaseOrders(org, employee, purchaseRequest)
 
-new List(org, "process-catalog-browsing", {
-  name: "Process Catalog Browsing",
-  purpose: "Browse imported process metadata without edits",
-  roles: [employee],
-  output: {
-    id: ES.String.annotate({ title: "ID" }),
-    name: ES.String.annotate({ title: "Name" }),
-    path: ES.String.annotate({ title: "Path" }),
-  },
-  query: (ctx) =>
-    Effect.gen(function* () {
-      const ops = yield* DemoOperations
-      return yield* ops.queryProcessCatalog(ctx)
-    }).pipe(Effect.orDie),
-})
+registerProcessCatalogBrowsing(org, employee)
 
 /**
  * Combined custom database layer for job worker integration.

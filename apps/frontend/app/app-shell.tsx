@@ -4,13 +4,13 @@ import { QueryClientProvider } from "@tanstack/react-query"
 import dynamic from "next/dynamic"
 import { usePathname } from "next/navigation"
 import { ListRefreshProvider } from "@/app/(protected)/lists/lib/list-refresh-provider"
-import { AppSidebar } from "@/components/app-sidebar"
+import { AppSidebar, getNavigation } from "@/components/app-sidebar"
 import { useSession } from "@/components/auth-provider"
 import { BrowserOnly } from "@/components/browser-only"
 import { FeaturePermissionsProvider } from "@/components/feature-permissions-provider"
-import { Header, navigation } from "@/components/Header"
+import { Header } from "@/components/Header"
 import { OrgSettingsProvider } from "@/components/org-settings-provider"
-import { PlatformLocaleContext } from "@/components/platform-locale-context"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { getSessionCacheScope } from "@/lib/auth/session-cache-scope"
 import type { CurrentProviderUser } from "@/lib/current-provider-user"
@@ -49,13 +49,14 @@ export function AppShell({
   showSettings,
   showAuthorization,
 }: AppShellProps) {
+  const t = usePlatformTranslator()
   const pathname = usePathname()
   const session = useSession()
 
   // Get the singleton QueryClient for browser, or a fresh one for SSR
   const queryClient = getQueryClient(getSessionCacheScope(session))
 
-  const currentSection = navigation.find((item) => {
+  const currentSection = getNavigation(t).find((item) => {
     if (item.id === "dashboard") return pathname === "/"
     if (item.id === "todos") return pathname === "/to-dos"
     if (item.id === "processes") return pathname === "/processes"
@@ -93,16 +94,7 @@ export function AppShell({
                 />
                 <main className="flex-1 px-4 pt-4 pb-10 sm:px-8 sm:pt-6 sm:pb-16 lg:px-12">
                   <DevImportCompletedProvider>
-                    <ListRefreshProvider>
-                      <PlatformLocaleContext.Provider
-                        value={{
-                          readerLocale: providerUser?.locale,
-                          organisationLocale: orgIdentity?.locale,
-                        }}
-                      >
-                        {children}
-                      </PlatformLocaleContext.Provider>
-                    </ListRefreshProvider>
+                    <ListRefreshProvider>{children}</ListRefreshProvider>
                   </DevImportCompletedProvider>
                 </main>
               </div>

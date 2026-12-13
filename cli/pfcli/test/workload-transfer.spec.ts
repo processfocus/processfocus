@@ -1,7 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect } from "effect"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { runDownloadDb } from "../src/commands/db/download"
 import { runUploadDb } from "../src/commands/db/upload"
 import type { CliError } from "../src/errors"
@@ -122,7 +123,7 @@ it.each(["download", "upload"])(
       )
     } finally {
       server.stop(true)
-      rmSync(root, { recursive: true, force: true })
+      cleanupTempPathSync(root)
     }
   },
 )

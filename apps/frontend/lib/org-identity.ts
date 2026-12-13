@@ -36,6 +36,7 @@ const FRONTEND_JWT_TOKEN = getFrontendJwt()
 
 interface PublicOrgIdentity {
   readonly name: string | null
+  readonly locale: string | null
   readonly acronym: string | null
 }
 
@@ -55,5 +56,18 @@ export async function getPublicOrgIdentity(): Promise<PublicOrgIdentity | null> 
   const client = createServerGraphqlClient(FRONTEND_JWT_TOKEN)
   const org = await retryGraphqlRead(() => fetchOrgIdentity(client))
   if (!org) return null
-  return { name: org.name ?? null, acronym: org.acronym ?? null }
+  return {
+    locale: org.locale,
+    name: org.name ?? null,
+    acronym: org.acronym ?? null,
+  }
+}
+
+// Recovery must still render when the public identity read is unavailable.
+export async function getRecoveryLocales() {
+  try {
+    return { organisationLocale: (await getPublicOrgIdentity())?.locale }
+  } catch {
+    return {}
+  }
 }

@@ -1,4 +1,5 @@
 import { Context, Effect, Layer, Logger, ManagedRuntime } from "effect"
+import { FetchHttpClient } from "effect/http"
 import { createSchema } from "graphql-yoga"
 import { SignJWT, exportJWK, generateKeyPair } from "jose"
 import { InvalidRolePreparation } from "@pf/auth-api"
@@ -111,6 +112,7 @@ test("Lambda GraphQL logs request and field failures at the right level with ver
     const yoga = await Effect.runPromiseWith(stubServices)(
       Yoga.pipe(
         Effect.provide(YogaLive),
+        Effect.provide(FetchHttpClient.layer),
         Effect.provideService(AppSchemaBuilder, {
           toSchema: Effect.succeed(
             createSchema<UserContext>({

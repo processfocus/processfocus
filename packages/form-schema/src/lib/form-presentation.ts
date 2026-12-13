@@ -2,7 +2,9 @@ import { Schema } from "effect"
 
 /** Request data only. The executable schema remains the source of field structure. */
 export const FormPresentation = Schema.Struct({
+  rowDefaults: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
   label: Schema.optional(Schema.String),
+  autoComplete: Schema.optional(Schema.String),
   description: Schema.optional(Schema.String),
   text: Schema.optional(Schema.String),
   href: Schema.optional(Schema.String),

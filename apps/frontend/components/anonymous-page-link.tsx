@@ -9,6 +9,7 @@ import {
   PopoverTrigger,
 } from "@pf/shadcn-components"
 import { CopyButton } from "@/components/copy-button"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 
 /** Only rendered from the caller's authorized List metadata. */
 export function AnonymousPageLink({
@@ -18,6 +19,7 @@ export function AnonymousPageLink({
   name: string
   path: string
 }) {
+  const t = usePlatformTranslator()
   const [address, setAddress] = useState<string | null>(null)
   return (
     <Popover>
@@ -27,7 +29,7 @@ export function AnonymousPageLink({
           variant="outline"
           onClick={() => setAddress(new URL(path, window.location.origin).href)}
         >
-          {name} page QR code
+          {t("{{name}} page QR code", { name })}
         </Button>
       </PopoverTrigger>
       {address ? (
@@ -35,7 +37,7 @@ export function AnonymousPageLink({
           <QRCodeSVG
             value={address}
             size={192}
-            title={`${name} page`}
+            title={t("{{name}} page", { name })}
             className="mx-auto h-auto max-w-full"
           />
           <div className="flex items-center gap-2">
@@ -48,7 +50,10 @@ export function AnonymousPageLink({
             >
               {address}
             </a>
-            <CopyButton value={address} label={`Copy ${name} page URL`} />
+            <CopyButton
+              value={address}
+              label={t("Copy {{name}} page URL", { name })}
+            />
           </div>
         </PopoverContent>
       ) : null}

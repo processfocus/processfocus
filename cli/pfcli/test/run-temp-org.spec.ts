@@ -1,6 +1,7 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { expect, it } from "bun:test"
 
 const script = resolve(import.meta.dir, "../src/run-temp-org.ts")
@@ -61,7 +62,7 @@ it.each([
       wrapper.kill("SIGKILL")
       await wrapper.exited
       await output.cancel()
-      rmSync(workspace, { recursive: true, force: true })
+      cleanupTempPathSync(workspace)
     }
   },
 )

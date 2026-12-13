@@ -12,6 +12,7 @@ import {
   useReactFlow,
   useViewportStore,
 } from "@xyflow/react"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import "@xyflow/react/dist/style.css"
 import type { Edge, Node } from "@xyflow/react"
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react"
@@ -89,6 +90,8 @@ function WorkflowFlowInner({
   onHeightChange,
   onFormStepSelect,
 }: WorkflowFlowInnerProps) {
+  const t = usePlatformTranslator()
+
   const { resolvedTheme } = useTheme()
   const colorMode: ColorMode = resolvedTheme === "dark" ? "dark" : "light"
   const [{ nodes, measuredHeight }, setLayout] = useState<{
@@ -216,6 +219,14 @@ function WorkflowFlowInner({
       <SwimlaneLabels nodes={nodes} />
       <div className="min-w-0 flex-1">
         <ReactFlow
+          ariaLabelConfig={{
+            "controls.ariaLabel": t("Control Panel"),
+            "controls.zoomIn.ariaLabel": t("Zoom In"),
+            "controls.zoomOut.ariaLabel": t("Zoom Out"),
+            "controls.fitView.ariaLabel": t("Fit View"),
+            "controls.interactive.ariaLabel": t("Toggle Interactivity"),
+            "minimap.ariaLabel": t("Mini Map"),
+          }}
           nodes={nodes}
           edges={highlightedEdges}
           forceColorMode={colorMode}
@@ -251,6 +262,8 @@ function StaticWorkflowFlow({
   initialNodes: Node[]
   edges: Edge[]
 }) {
+  const t = usePlatformTranslator()
+
   const initialHeight = calculateContainerHeight(initialNodes)
   const [containerHeight, setContainerHeight] = useState(initialHeight)
   const [selectedStep, setSelectedStep] = useState<WorkflowStepData | null>(
@@ -265,7 +278,7 @@ function StaticWorkflowFlow({
   return (
     <>
       <section
-        aria-label="Workflow diagram"
+        aria-label={t("Workflow diagram")}
         style={{ width: "100%", height: `${containerHeight}px` }}
       >
         <ReactFlowProvider>

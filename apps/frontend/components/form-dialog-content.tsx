@@ -4,6 +4,7 @@ import { XIcon } from "lucide-react"
 import type * as React from "react"
 import { useRef } from "react"
 import { buttonVariants } from "@pf/shadcn-components"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import {
   DialogClose,
   DialogContent,
@@ -32,6 +33,7 @@ export function FormDialogContent({
   bodyClassName,
   onCloseAutoFocus,
 }: FormDialogContentProps) {
+  const t = usePlatformTranslator()
   const titleRef = useRef<HTMLHeadingElement>(null)
   return (
     <DialogContent
@@ -70,7 +72,7 @@ export function FormDialogContent({
           )}
         >
           <XIcon />
-          <span className="sr-only">Close</span>
+          <span className="sr-only">{t("Close")}</span>
         </DialogClose>
       </div>
       <div

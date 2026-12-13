@@ -9,6 +9,7 @@ import { EffectSchemaForm } from "@pf/form/effect-schema-form"
 import { Button } from "@pf/shadcn-components"
 import { DateTimeDisplay } from "@pf/shadcn-components/date-time-display"
 import { InvitationDetailSkeleton } from "./invitation-detail-skeleton"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import {
   Dialog,
   DialogContent,
@@ -17,6 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { accountError, accountMessage } from "@/lib/account-messages"
 import type { LoginAuthProviders } from "@/lib/auth/providers"
 import { invitationForm } from "@/lib/forms/invitation"
 import { useGraphqlClient } from "@/lib/graphql/client-provider"
@@ -45,6 +47,7 @@ function InvitationEditor({
   invitationId,
   invitationMethods,
 }: InvitationDetailClientProps) {
+  const t = usePlatformTranslator()
   const router = useRouter()
   const client = useGraphqlClient()
   const [formReady, setFormReady] = useState(false)
@@ -116,14 +119,14 @@ function InvitationEditor({
 
   const title = invitationId
     ? isImmutable
-      ? "Invitation History"
-      : "Invitation Details"
-    : "New Invitation"
+      ? t("Invitation History")
+      : t("Invitation Details")
+    : t("New Invitation")
   const description = invitationId
     ? isImmutable
-      ? "Accepted and legacy-closed invitations are immutable history."
-      : "Review and update the invitation before the user signs in."
-    : "Create an invitation and assign the roles it should grant."
+      ? t("Accepted and legacy-closed invitations are immutable history.")
+      : t("Review and update the invitation before the user signs in.")
+    : t("Create an invitation and assign the roles it should grant.")
 
   const schema = invitationForm(
     roles.map((role) => ({
@@ -132,6 +135,7 @@ function InvitationEditor({
       description: role.path,
     })),
     isReadOnly,
+    t,
   )
 
   const handleSave = async (values: Record<string, unknown>) => {
@@ -139,7 +143,7 @@ function InvitationEditor({
       return [
         {
           field: "",
-          message: "Wait for the current action to finish before saving.",
+          message: t("Wait for the current action to finish before saving."),
         },
       ]
     }
@@ -160,17 +164,14 @@ function InvitationEditor({
             ...submitted.roleIds,
           ])
       if (result.__typename === "SaveInvitationFailure") {
-        return [{ field: "", message: result.error }]
+        return [{ field: "", message: accountMessage(t, result.error) }]
       } else {
         router.push("/settings/invitations")
         router.refresh()
         return undefined
       }
     } catch (saveError) {
-      let message = "Failed to save invitation"
-      if (saveError instanceof Error) {
-        message = saveError.message
-      }
+      const message = accountError(t, saveError, t("Failed to save invitation"))
       return [{ field: "", message }]
     } finally {
       operationBusy.current = false
@@ -189,21 +190,22 @@ function InvitationEditor({
 
       const result = await deleteInvitation(client, invitationId)
       if (!result.success) {
-        let message = "Failed to delete invitation"
+        let message = t("Failed to delete invitation")
         if (typeof result.error === "string") {
           message = result.error
         }
-        setError(message)
+        setError(accountMessage(t, message))
       } else {
         setDeleteDialogOpen(false)
         router.push("/settings/invitations")
         router.refresh()
       }
     } catch (deleteError) {
-      let message = "Failed to delete invitation"
-      if (deleteError instanceof Error) {
-        message = deleteError.message
-      }
+      const message = accountError(
+        t,
+        deleteError,
+        t("Failed to delete invitation"),
+      )
       setError(message)
     }
     setDeleting(false)
@@ -213,10 +215,10 @@ function InvitationEditor({
   const registrationLinkStatusLabel = (
     status: string | null | undefined,
   ): string => {
-    if (status === "ACTIVE") return "Active"
-    if (status === "EXPIRED") return "Expired"
-    if (status === "REVOKED") return "Revoked"
-    return "Not generated"
+    if (status === "ACTIVE") return t("Active")
+    if (status === "EXPIRED") return t("Expired")
+    if (status === "REVOKED") return t("Revoked")
+    return t("Not generated")
   }
 
   const copyLinkToClipboard = async (url: string) => {
@@ -243,7 +245,7 @@ function InvitationEditor({
       if (action === "revoke") {
         const result = await revokeRegistrationLink(client, invitationId)
         if (result.__typename === "SaveInvitationFailure") {
-          setError(result.error)
+          setError(accountMessage(t, result.error))
         } else {
           setRevealedLink(null)
           await refetchInvitation()
@@ -259,7 +261,7 @@ function InvitationEditor({
             : rotateRegistrationLink
       const result = await run(client, invitationId)
       if (result.__typename === "RegistrationLinkActionFailure") {
-        setError(result.error)
+        setError(accountMessage(t, result.error))
       } else {
         if (generation === visibilityGeneration.current) {
           setRevealedLink(result.registrationLinkUrl)
@@ -268,10 +270,11 @@ function InvitationEditor({
         await refetchInvitation()
       }
     } catch (linkError) {
-      let message = "Registration link action failed"
-      if (linkError instanceof Error) {
-        message = linkError.message
-      }
+      const message = accountError(
+        t,
+        linkError,
+        t("Registration link action failed"),
+      )
       setError(message)
     } finally {
       setLinkBusy(false)
@@ -288,11 +291,9 @@ function InvitationEditor({
       role="alert"
       className="rounded-md border border-red-200 bg-red-50 p-4 text-red-700"
     >
-      <p className="font-medium">Error</p>
+      <p className="font-medium">{t("Error")}</p>
       <p className="text-sm">
-        {queryError instanceof Error
-          ? queryError.message
-          : "Failed to load invitation data"}
+        {accountError(t, queryError, t("Failed to load invitation data"))}
       </p>
     </div>
   ) : null
@@ -308,7 +309,7 @@ function InvitationEditor({
   if (invitationId && !invitationDetail) {
     return (
       <div className="rounded-md border border-red-200 bg-red-50 p-4 text-red-700">
-        <p className="font-medium">Invitation not found</p>
+        <p className="font-medium">{t("Invitation not found")}</p>
       </div>
     )
   }
@@ -324,30 +325,34 @@ function InvitationEditor({
         </div>
 
         <Button asChild variant="outline">
-          <Link href="/settings/invitations">Back to Invited Users</Link>
+          <Link href="/settings/invitations">{t("Back to Invited Users")}</Link>
         </Button>
       </div>
 
       {!invitationId ? (
         <div className="space-y-2 text-sm text-slate-600 dark:text-slate-400">
           <p>
-            <strong>Invitations are not sent automatically.</strong>
+            <strong>{t("Invitations are not sent automatically.")}</strong>
             {invitationMethods?.sso || invitationMethods?.passkey
-              ? " After creating the invitation:"
+              ? ` ${t("After creating the invitation:")}`
               : null}
           </p>
           {invitationMethods?.sso || invitationMethods?.passkey ? (
             <ul className="list-disc space-y-1 pl-5">
               {invitationMethods.sso ? (
                 <li>
-                  <strong>SSO:</strong> Ask the person to visit the login page
-                  and sign in using the invited email address.
+                  <strong>{t("SSO:")}</strong>{" "}
+                  {t(
+                    "Ask the person to visit the login page and sign in using the invited email address.",
+                  )}
                 </li>
               ) : null}
               {invitationMethods.passkey ? (
                 <li>
-                  <strong>Passkey:</strong> Generate a registration link and
-                  send it to the person yourself.
+                  <strong>{t("Passkey:")}</strong>{" "}
+                  {t(
+                    "Generate a registration link and send it to the person yourself.",
+                  )}
                 </li>
               ) : null}
             </ul>
@@ -359,7 +364,7 @@ function InvitationEditor({
 
       {error && (
         <div className="rounded-md border border-red-200 bg-red-50 p-4 text-red-700">
-          <p className="font-medium">Error</p>
+          <p className="font-medium">{t("Error")}</p>
           <p className="text-sm">{error}</p>
         </div>
       )}
@@ -380,24 +385,26 @@ function InvitationEditor({
               {invitationDetail ? (
                 <div className="space-y-1 text-sm text-slate-600 dark:text-slate-400">
                   <p>
-                    Status:{" "}
+                    {t("Status:")}{" "}
                     <span className="font-medium text-slate-900 dark:text-slate-100">
                       {invitationDetail.status === "PENDING"
-                        ? "Pending"
+                        ? t("Pending")
                         : invitationDetail.status === "ACCEPTED"
-                          ? "Accepted"
-                          : "Legacy closed"}
+                          ? t("Accepted")
+                          : t("Legacy closed")}
                     </span>
                   </p>
                   {invitationDetail.status === "ACCEPTED" ? (
                     <p>
-                      Accepted by{" "}
-                      {[
-                        invitationDetail.acceptedByProvider,
-                        invitationDetail.acceptedBySubject,
-                      ]
-                        .filter(Boolean)
-                        .join(" / ") || "unknown identity"}
+                      {t("Accepted by {{identity}}", {
+                        identity:
+                          [
+                            invitationDetail.acceptedByProvider,
+                            invitationDetail.acceptedBySubject,
+                          ]
+                            .filter(Boolean)
+                            .join(" / ") || t("unknown identity"),
+                      })}
                       {invitationDetail.acceptedAt && (
                         <>
                           {" "}
@@ -412,7 +419,7 @@ function InvitationEditor({
                   ) : null}
                   {invitationDetail.status === "LEGACY_CLOSED" ? (
                     <p>
-                      Closed during migration
+                      {t("Closed during migration")}
                       {invitationDetail.legacyClosureReason
                         ? ` (${invitationDetail.legacyClosureReason})`
                         : ""}
@@ -426,25 +433,27 @@ function InvitationEditor({
                           />
                         </>
                       )}
-                      . This does not claim that this invitation created the
-                      user or assigned roles.
+                      {t(
+                        ". This does not claim that this invitation created the user or assigned roles.",
+                      )}
                     </p>
                   ) : null}
                 </div>
               ) : null}
               {invitationDetail && invitationDetail.status === "PENDING" ? (
                 <div className="space-y-4 rounded-lg border border-slate-200 bg-white p-6 dark:border-slate-700 dark:bg-slate-900">
-                  <h2 className="text-lg font-semibold">Registration Link</h2>
+                  <h2 className="text-lg font-semibold">
+                    {t("Registration Link")}
+                  </h2>
                   <p className="text-sm text-slate-600 dark:text-slate-400">
-                    Passkey Invitation registration requires a seven-day
-                    Registration Link. The bulk list never includes the bearer
-                    token; generate or reveal it explicitly when you need to
-                    share it outside Process Focus.
+                    {t(
+                      "Passkey Invitation registration requires a seven-day Registration Link. The bulk list never includes the bearer token; generate or reveal it explicitly when you need to share it outside Process Focus.",
+                    )}
                   </p>
 
                   <div className="space-y-1 text-sm text-slate-600 dark:text-slate-400">
                     <p>
-                      Status:{" "}
+                      {t("Status:")}{" "}
                       <span className="font-medium text-slate-900 dark:text-slate-100">
                         {registrationLinkStatusLabel(
                           invitationDetail.registrationLinkStatus,
@@ -453,7 +462,7 @@ function InvitationEditor({
                     </p>
                     {invitationDetail.registrationLinkExpiresAt ? (
                       <p>
-                        Expires:{" "}
+                        {t("Expires:")}{" "}
                         <DateTimeDisplay
                           kind="timestamp"
                           value={invitationDetail.registrationLinkExpiresAt}
@@ -463,10 +472,11 @@ function InvitationEditor({
                     ) : null}
                     {invitationDetail.registrationLinkGeneratedAt ? (
                       <p>
-                        Last generated
                         {invitationDetail.registrationLinkGeneratedBy
-                          ? ` by ${invitationDetail.registrationLinkGeneratedBy}`
-                          : ""}
+                          ? t("Last generated by {{name}}", {
+                              name: invitationDetail.registrationLinkGeneratedBy,
+                            })
+                          : t("Last generated")}
                         {" · "}
                         <DateTimeDisplay
                           kind="timestamp"
@@ -476,10 +486,11 @@ function InvitationEditor({
                     ) : null}
                     {invitationDetail.registrationLinkRevealedAt ? (
                       <p>
-                        Last revealed
                         {invitationDetail.registrationLinkRevealedBy
-                          ? ` by ${invitationDetail.registrationLinkRevealedBy}`
-                          : ""}
+                          ? t("Last revealed by {{name}}", {
+                              name: invitationDetail.registrationLinkRevealedBy,
+                            })
+                          : t("Last revealed")}
                         {" · "}
                         <DateTimeDisplay
                           kind="timestamp"
@@ -489,10 +500,11 @@ function InvitationEditor({
                     ) : null}
                     {invitationDetail.registrationLinkRevokedAt ? (
                       <p>
-                        Last revoked
                         {invitationDetail.registrationLinkRevokedBy
-                          ? ` by ${invitationDetail.registrationLinkRevokedBy}`
-                          : ""}
+                          ? t("Last revoked by {{name}}", {
+                              name: invitationDetail.registrationLinkRevokedBy,
+                            })
+                          : t("Last revoked")}
                         {" · "}
                         <DateTimeDisplay
                           kind="timestamp"
@@ -505,8 +517,9 @@ function InvitationEditor({
                   {revealedLink ? (
                     <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-950">
                       <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
-                        Registration link (copy now; it is not stored in this
-                        page after you leave)
+                        {t(
+                          "Registration link (copy now; it is not stored in this page after you leave)",
+                        )}
                       </p>
                       <code className="block break-all text-sm text-slate-900 dark:text-slate-100">
                         {revealedLink}
@@ -517,7 +530,7 @@ function InvitationEditor({
                         variant="outline"
                         onClick={() => copyLinkToClipboard(revealedLink)}
                       >
-                        Copy to clipboard
+                        {t("Copy to clipboard")}
                       </Button>
                       <figure className="space-y-2 pt-2">
                         <QRCodeSVG
@@ -528,12 +541,12 @@ function InvitationEditor({
                           bgColor="#ffffff"
                           fgColor="#000000"
                           role="img"
-                          title="Registration link QR code"
-                          aria-label="Registration link QR code"
+                          title={t("Registration link QR code")}
+                          aria-label={t("Registration link QR code")}
                           className="h-auto max-w-full"
                         />
                         <figcaption className="text-sm text-slate-600 dark:text-slate-400">
-                          Scan to register on your phone.
+                          {t("Scan to register on your phone.")}
                         </figcaption>
                       </figure>
                     </div>
@@ -551,8 +564,8 @@ function InvitationEditor({
                       >
                         {invitationDetail.registrationLinkStatus ===
                         "NOT_GENERATED"
-                          ? "Generate registration link"
-                          : "Generate new registration link"}
+                          ? t("Generate registration link")
+                          : t("Generate new registration link")}
                       </Button>
                     ) : null}
                     {invitationDetail.registrationLinkStatus === "ACTIVE" ? (
@@ -562,7 +575,7 @@ function InvitationEditor({
                           onClick={() => handleRegistrationLinkAction("reveal")}
                           disabled={saving || deleting || linkBusy}
                         >
-                          Copy / reveal link
+                          {t("Copy / reveal link")}
                         </Button>
                         <Button
                           type="button"
@@ -570,7 +583,7 @@ function InvitationEditor({
                           onClick={() => handleRegistrationLinkAction("rotate")}
                           disabled={saving || deleting || linkBusy}
                         >
-                          Rotate link
+                          {t("Rotate link")}
                         </Button>
                         <Button
                           type="button"
@@ -578,7 +591,7 @@ function InvitationEditor({
                           onClick={() => handleRegistrationLinkAction("revoke")}
                           disabled={saving || deleting || linkBusy}
                         >
-                          Revoke link
+                          {t("Revoke link")}
                         </Button>
                       </>
                     ) : null}
@@ -588,7 +601,7 @@ function InvitationEditor({
 
               {roles.length === 0 ? (
                 <div className="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-700">
-                  No roles are available.
+                  {t("No roles are available.")}
                 </div>
               ) : null}
 
@@ -600,7 +613,7 @@ function InvitationEditor({
                     onClick={() => setDeleteDialogOpen(true)}
                     disabled={saving || deleting || linkBusy}
                   >
-                    Delete Invitation
+                    {t("Delete Invitation")}
                   </Button>
                 ) : null}
 
@@ -616,15 +629,16 @@ function InvitationEditor({
                     }
                   >
                     {saving
-                      ? "Saving..."
+                      ? t("Saving...")
                       : invitationId
-                        ? "Save"
-                        : "Create Invitation"}
+                        ? t("Save")
+                        : t("Create Invitation")}
                   </Button>
                 ) : (
                   <p className="ml-auto text-sm text-slate-500 dark:text-slate-400">
-                    No bootstrap or edit actions are available for this
-                    invitation.
+                    {t(
+                      "No bootstrap or edit actions are available for this invitation.",
+                    )}
                   </p>
                 )}
               </div>
@@ -635,10 +649,11 @@ function InvitationEditor({
               >
                 <DialogContent>
                   <DialogHeader>
-                    <DialogTitle>Delete Invitation</DialogTitle>
+                    <DialogTitle>{t("Delete Invitation")}</DialogTitle>
                     <DialogDescription>
-                      This removes the invitation for{" "}
-                      {invitationDetail?.email ?? "this user"}.
+                      {t("This removes the invitation for {{email}}.", {
+                        email: invitationDetail?.email ?? t("this user"),
+                      })}
                     </DialogDescription>
                   </DialogHeader>
 
@@ -649,7 +664,7 @@ function InvitationEditor({
                       onClick={() => setDeleteDialogOpen(false)}
                       disabled={saving || deleting || linkBusy}
                     >
-                      Cancel
+                      {t("Cancel")}
                     </Button>
                     <Button
                       type="button"
@@ -657,7 +672,7 @@ function InvitationEditor({
                       onClick={handleDelete}
                       disabled={saving || deleting || linkBusy}
                     >
-                      {deleting ? "Deleting..." : "Delete Invitation"}
+                      {deleting ? t("Deleting...") : t("Delete Invitation")}
                     </Button>
                   </DialogFooter>
                 </DialogContent>

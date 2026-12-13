@@ -6,6 +6,7 @@ import {
   parseCalendarDay,
 } from "./date-calendar"
 import { formatDateInputDay } from "./date-field"
+import { useTranslation } from "./translation"
 import { Button } from "./ui/button"
 import { Input } from "./ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover"
@@ -31,12 +32,15 @@ export function LocalDateTimeInput({
   onChange: (value: string) => void
   onBlur: () => void
 }) {
+  const t = useTranslation()
   const [open, setOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
   // Keep even a partial value in form state so drafts retain either input.
   const [day = "", time = ""] = value.split(" ")
   const selected = parseCalendarDay(day)
-  const displayDay = selected ? formatDateInputDay(selected) : "Choose date"
+  const displayDay = selected
+    ? formatDateInputDay(selected, t.locale)
+    : t("Choose date")
   const change = (nextDay: string, nextTime: string) =>
     onChange(nextDay || nextTime ? `${nextDay} ${nextTime}` : "")
 
@@ -61,7 +65,7 @@ export function LocalDateTimeInput({
           <PopoverContent
             className="w-auto p-3"
             align="start"
-            aria-label={`${label}: calendar`}
+            aria-label={t("{{label}}: calendar", { label })}
           >
             <DateCalendar
               selected={selected}
@@ -82,7 +86,7 @@ export function LocalDateTimeInput({
           step={1}
           value={time}
           className="w-auto"
-          aria-label={`${label}: time`}
+          aria-label={t("{{label}}: time", { label })}
           aria-required={required}
           aria-invalid={invalid}
           aria-describedby={describedBy}
@@ -93,13 +97,13 @@ export function LocalDateTimeInput({
           <Button
             type="button"
             variant="ghost"
-            aria-label={`Clear ${label}`}
+            aria-label={t("Clear {{label}}", { label })}
             onClick={() => {
               onChange("")
               triggerRef.current?.focus()
             }}
           >
-            Clear
+            {t("Clear")}
           </Button>
         )}
       </div>

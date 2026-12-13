@@ -1,7 +1,8 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, FileSystem, Layer, Logger, Result } from "effect"
+import { cleanupTempPath } from "../../../../scripts/test-temp.mjs"
 import {
   OrganisationLoadError,
   OrganisationProvider,
@@ -103,6 +104,6 @@ it.each([
       )
     }
   } finally {
-    await rm(directory, { recursive: true, force: true })
+    await cleanupTempPath(directory)
   }
 })

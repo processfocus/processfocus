@@ -19,6 +19,7 @@ import {
   FormDecorationError,
   decorateAst,
   mapFormFields,
+  record,
 } from "./form-decoration"
 
 type StructuralContent = Schema.Top & StructuralOnlyMarker
@@ -34,10 +35,6 @@ export interface FormAuthoring<
   Steps extends Record<string, StepMeta | FormStepMeta>,
   Item,
 > {
-  readonly value: <A>(
-    resolve: Resolver<State, Steps, Item, A>,
-    fallback?: NoInfer<A>,
-  ) => DeferredValue<A>
   readonly query: <A>(
     resolve: Resolver<State, Steps, Item, A>,
   ) => DeferredValue<A>
@@ -82,38 +79,28 @@ export const assertResolvedFormFields = (
   visit(Schema.Struct(fields).ast)
 }
 
-const operations = new Map<symbol, string>([
-  [FormLabel, "label"],
-  [FormDescription, "description"],
-  [FormAutoComplete, "autoComplete"],
-  [FormDefault, "default"],
-])
-
 /** Walk both sides of transformations without changing their decoding contract. */
 const mapChildren = (
   ast: SchemaAST.AST,
-  map: (ast: SchemaAST.AST, path: string) => SchemaAST.AST,
+  map: (ast: SchemaAST.AST, path: string, input: boolean) => SchemaAST.AST,
   path: string,
-  mapAnnotations: (
-    annotations: Record<PropertyKey, unknown>,
-    ast: SchemaAST.AST,
-    path: string,
-  ) => Record<PropertyKey, unknown>,
+  mapField: (ast: SchemaAST.AST, path: string) => SchemaAST.AST,
+  input: boolean,
 ): SchemaAST.AST => {
-  const encoding = ast.encoding
+  // Only the final encoding link declares the request input fields.
+  const links = ast.encoding
+  const encoding = links
     ? Arr.map(
-        ast.encoding,
-        (link) => new SchemaAST.Link(map(link.to, path), link.transformation),
+        links,
+        (link, index) =>
+          new SchemaAST.Link(
+            map(link.to, path, input && index === links.length - 1),
+            link.transformation,
+          ),
       )
     : undefined
+  const bindChildren = input && !encoding
   const context = ast.context
-    ? new SchemaAST.Context(
-        ast.context.isOptional,
-        ast.context.isMutable,
-        ast.context.constructorDefault,
-        mapAnnotations({ ...ast.context.annotations }, ast, path),
-      )
-    : undefined
   switch (ast._tag) {
     case "Objects":
       return new SchemaAST.Objects(
@@ -121,7 +108,9 @@ const mapChildren = (
           (property) =>
             new SchemaAST.PropertySignature(
               property.name,
-              map(property.type, `${path}.${String(property.name)}`),
+              bindChildren
+                ? mapField(property.type, `${path}.${String(property.name)}`)
+                : map(property.type, `${path}.${String(property.name)}`, false),
             ),
         ),
         ast.indexSignatures,
@@ -134,8 +123,10 @@ const mapChildren = (
     case "Arrays":
       return new SchemaAST.Arrays(
         ast.isMutable,
-        ast.elements.map((element, index) => map(element, `${path}[${index}]`)),
-        ast.rest.map((element) => map(element, `${path}[]`)),
+        ast.elements.map((element, index) =>
+          map(element, `${path}[${index}]`, bindChildren),
+        ),
+        ast.rest.map((element) => map(element, path, bindChildren)),
         ast.annotations,
         ast.checks,
         encoding,
@@ -144,7 +135,7 @@ const mapChildren = (
       )
     case "Union":
       return new SchemaAST.Union(
-        ast.types.map((type) => map(type, path)),
+        ast.types.map((type) => map(type, path, bindChildren)),
         ast.options,
         ast.annotations,
         ast.checks,
@@ -182,6 +173,7 @@ interface FormDeclarationCompiler<
   readonly project: <Fields extends Schema.Struct.Fields>(
     fields: Fields,
     args?: readonly [State, FlowContext<Steps>, Item],
+    bindings?: Readonly<Record<string, unknown>>,
   ) => Fields
 }
 
@@ -191,7 +183,7 @@ export const createFormAuthoring = <
   Item,
 >(): FormDeclarationCompiler<State, Steps, Item> => {
   const resolvers = new WeakMap<object, Resolver<State, Steps, Item, unknown>>()
-  const value = <A>(
+  const defer = <A>(
     resolve: Resolver<State, Steps, Item, A>,
     fallback?: NoInfer<A>,
   ): DeferredValue<A> => {
@@ -203,13 +195,12 @@ export const createFormAuthoring = <
     return descriptor
   }
   const helpers: FormAuthoring<State, Steps, Item> = {
-    value,
-    query: value,
+    query: defer,
     content: (resolve, fallback = TextBlock("")) => {
       structuralAst(fallback, "content.fallback")
       // The fallback was validated as a structural leaf; annotations preserves it.
       return fallback.annotate({
-        [FormDeferredContent]: value(resolve, fallback),
+        [FormDeferredContent]: defer(resolve, fallback),
       }) as StructuralContent
     },
   }
@@ -217,6 +208,7 @@ export const createFormAuthoring = <
   const project = <Fields extends Schema.Struct.Fields>(
     fields: Fields,
     args?: readonly [State, FlowContext<Steps>, Item],
+    bindings?: Readonly<Record<string, unknown>>,
   ): Fields => {
     const evaluated = new Map<object, unknown>()
     const resolve = (
@@ -232,8 +224,33 @@ export const createFormAuthoring = <
       const resolved = evaluated.get(descriptor)
       return resolved === undefined ? descriptor.fallback : resolved
     }
-    const inputOwners = new Map<string, SchemaAST.AST>()
-    const visit = (source: SchemaAST.AST, path: string): SchemaAST.AST => {
+    const targets = new Map<string, Record<string, unknown>>()
+    const index = (
+      entries: Readonly<Record<string, unknown>>,
+      prefix: string,
+    ) => {
+      for (const [name, binding] of Object.entries(entries)) {
+        const path = `${prefix}.${name}`
+        const { fields: children, ...operations } =
+          binding === undefined ? {} : record(binding, path)
+        targets.set(path, operations)
+        if (children !== undefined) index(record(children, path), path)
+      }
+    }
+    if (bindings) index(bindings, "form")
+    const unmatched = new Set(targets.keys())
+    const visitField = (source: SchemaAST.AST, path: string): SchemaAST.AST => {
+      const ast = visit(source, path)
+      const binding = targets.get(path)
+      if (!binding) return ast
+      unmatched.delete(path)
+      return decorateAst(ast, binding, path)
+    }
+    const visit = (
+      source: SchemaAST.AST,
+      path: string,
+      input = true,
+    ): SchemaAST.AST => {
       // Effect stores annotations added after a check on that check. Bring form
       // metadata onto the field so deferred values are resolved exactly once.
       const annotations: Record<PropertyKey, unknown> = {
@@ -243,7 +260,10 @@ export const createFormAuthoring = <
         ? Arr.map(source.checks, (check) => {
             const remaining = { ...check.annotations }
             for (const key of [
-              ...operations.keys(),
+              FormLabel,
+              FormDescription,
+              FormAutoComplete,
+              FormDefault,
               FormLookupInput,
               FormCalendarSlotInput,
               FormDeferredContent,
@@ -265,7 +285,6 @@ export const createFormAuthoring = <
         source,
         { annotations, checks },
       )
-      if (!inputOwners.has(path)) inputOwners.set(path, original)
       const content = Reflect.get(
         original.annotations ?? {},
         FormDeferredContent,
@@ -279,24 +298,15 @@ export const createFormAuthoring = <
           path,
         )
       }
-      let ast = mapChildren(original, visit, path, visitAnnotations)
+      let ast = mapChildren(original, visit, path, visitField, input)
       for (const key of Object.getOwnPropertySymbols(
         original.annotations ?? {},
       )) {
         const annotation = Reflect.get(original.annotations ?? {}, key)
         if (isDeferredValue(annotation)) {
-          const operation = operations.get(key)
-          if (!operation)
-            return fail(
-              path,
-              "deferred value is not allowed in this schema annotation",
-            )
-          ast = annotateAst(ast, { [key]: undefined })
-          ast = decorateAst(
-            ast,
-            { [operation]: resolve(annotation, path) },
+          return fail(
             path,
-            inputOwners.get(path),
+            "deferred value is not allowed in this schema annotation",
           )
         } else if (key === FormLookupInput || key === FormCalendarSlotInput) {
           if (
@@ -335,32 +345,10 @@ export const createFormAuthoring = <
       }
       return ast
     }
-    const visitAnnotations = (
-      annotations: Record<PropertyKey, unknown>,
-      ast: SchemaAST.AST,
-      path: string,
-    ): Record<PropertyKey, unknown> => {
-      if (
-        !Object.getOwnPropertySymbols(annotations).some((key) =>
-          isDeferredValue(annotations[key]),
-        )
-      )
-        return annotations
-      const resolved = visit(annotateAst(ast, annotations), path).annotations
-      return Object.fromEntries(
-        Reflect.ownKeys(annotations).map((key) => [
-          key,
-          Reflect.get(resolved ?? {}, key),
-        ]),
-      )
-    }
-    const resolved = mapFormFields(
-      fields,
-      (ast, name) => visit(ast, `form.${name}`),
-      (annotations, ast, name) =>
-        visitAnnotations(annotations, ast, `form.${name}`),
-      (ast, name) => visit(ast, `form.${name}`),
+    const resolved = mapFormFields(fields, (ast, name) =>
+      visitField(ast, `form.${name}`),
     )
+    for (const path of unmatched) fail(path, "Unknown form binding")
     assertResolvedFormFields(resolved)
     return resolved
   }

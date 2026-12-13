@@ -147,6 +147,7 @@ const METADATA_ATTEMPTS = 3
 const METADATA_BUDGET_MS = 10_000
 const METADATA_ATTEMPT_MS = 2_000
 const METADATA_BACKOFF_MS = 125
+const KEY_REFRESH_COOLDOWN_MS = 30_000
 
 function httpFailure(response: ResponseLike): OAuthRequestFailure {
   const retryAfter = response.headers?.get("Retry-After")?.trim() ?? null
@@ -180,14 +181,34 @@ function isTransient(failure: OAuthRequestFailure): boolean {
 function cacheVerificationData<T>(load: () => Promise<T>, maxAgeMs: number) {
   let cached: { value: T; expiresAt: number } | undefined
   let pending: Promise<T> | undefined
+  let lastRefresh: { previous: T; result: Promise<T>; retryAt: number } | undefined
+
+  const reload = (): Promise<T> => {
+    pending ??= load().then((value) => {
+      cached = { value, expiresAt: Date.now() + maxAgeMs }
+      return value
+    }).finally(() => { pending = undefined })
+    return pending
+  }
+
   return {
     read(): Promise<T> {
       if (cached && cached.expiresAt > Date.now()) return Promise.resolve(cached.value)
-      pending ??= load().then((value) => {
-        cached = { value, expiresAt: Date.now() + maxAgeMs }
-        return value
-      }).finally(() => { pending = undefined })
-      return pending
+      return reload()
+    },
+    refresh(previous: T): Promise<T | { retryAfter: string }> {
+      if (pending) return pending
+      if (cached && cached.value !== previous) return Promise.resolve(cached.value)
+      const now = Date.now()
+      // A token's kid is untrusted. Bound reloads across all missing kids,
+      // including when the issuer is unavailable.
+      if (lastRefresh && now < lastRefresh.retryAt)
+        return lastRefresh.previous === previous
+          ? lastRefresh.result
+          : Promise.resolve({ retryAfter: String(Math.ceil((lastRefresh.retryAt - now) / 1000)) })
+      const result = reload()
+      lastRefresh = { previous, result, retryAt: now + KEY_REFRESH_COOLDOWN_MS }
+      return result
     },
     lastSuccess: () => cached?.value,
   }
@@ -283,6 +304,8 @@ export interface ClientInput {
    * want the client to use it too.
    */
   fetch?: FetchLike
+  /** Trusted JWKS endpoint for this issuer. Omit it to use OAuth discovery. */
+  jwksUri?: string
   /**
    * Refresh cached discovery and keys after this age. By default they are
    * reused for the lifetime of the client.
@@ -783,7 +806,7 @@ export function createClient(input: ClientInput): Client {
       const signal = AbortSignal.timeout(Math.max(1, Math.floor(timeout)))
       let failure: OAuthRequestFailure
       try {
-        const response = await f(url, { signal })
+        const response = await f(url, { cache: "no-store", signal })
         if (response.ok) {
           const json = await response.json()
           try {
@@ -820,12 +843,12 @@ export function createClient(input: ClientInput): Client {
     maxAge,
   )
   const keys = cacheVerificationData(async () => {
-    const { jwks_uri } = await metadata.read()
-    return fetchJson(jwks_uri, (json) => {
+    const jwksUri = input.jwksUri ?? (await metadata.read()).jwks_uri
+    return fetchJson(jwksUri, (json) => {
       const { keys } = Schema.decodeUnknownSync(Schema.Struct({
         keys: Schema.Array(Schema.Record(Schema.String, Schema.Unknown)),
       }))(json)
-      return createLocalJWKSet({ keys: [...keys] })
+      return { uri: jwksUri, resolve: createLocalJWKSet({ keys: [...keys] }) }
     })
   }, maxAge)
 
@@ -1061,7 +1084,7 @@ export function createClient(input: ClientInput): Client {
       token: string,
       options?: VerifyOptions,
     ): Promise<VerifyResult<T> | VerifyError> {
-      let jwks: ReturnType<typeof createLocalJWKSet>
+      let jwks: Awaited<ReturnType<typeof keys.read>>
       let staleKeysError: OAuthMetadataFetchError | undefined
       try {
         jwks = await keys.read()
@@ -1073,14 +1096,27 @@ export function createClient(input: ClientInput): Client {
         staleKeysError = error
       }
 
-      try {
-        const result = await jwtVerify<{
+      const verifyWith = (keySet: typeof jwks) =>
+        jwtVerify<{
           mode: "access"
           type: keyof T
           properties: StandardSchemaV1.InferInput<T[keyof T]>
-        }>(token, jwks, {
+        }>(token, keySet.resolve, {
           issuer,
-            audience: options?.audience ?? audience ?? clientID,
+          audience: options?.audience ?? audience ?? clientID,
+        })
+
+      try {
+        const result = await verifyWith(jwks).catch(async (error: unknown) => {
+          if (!(error instanceof errors.JWKSNoMatchingKey)) throw error
+          if (staleKeysError) throw staleKeysError
+          const refreshed = await keys.refresh(jwks)
+          if ("retryAfter" in refreshed)
+            throw new OAuthMetadataFetchError(jwks.uri, "JWKS refresh is cooling down", undefined, {
+              category: "cooldown",
+              retryAfter: refreshed.retryAfter,
+            })
+          return verifyWith(refreshed)
         })
         const validated = await subjects[result.payload.type]![
           "~standard"
@@ -1097,8 +1133,7 @@ export function createClient(input: ClientInput): Client {
           err: new InvalidSubjectError(),
         }
       } catch (e) {
-        if (staleKeysError && e instanceof errors.JWKSNoMatchingKey)
-          return { err: staleKeysError }
+        if (e instanceof OAuthMetadataFetchError) return { err: e }
         if (e instanceof errors.JWTExpired && options?.refresh) {
           const refreshed = await this.refresh(options.refresh)
           if (refreshed.err) return refreshed

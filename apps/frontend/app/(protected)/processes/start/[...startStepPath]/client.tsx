@@ -7,13 +7,17 @@ import {
   StartProcessForm,
 } from "../../components/start-process-form"
 import { useReturnToList } from "@/app/(protected)/lists/lib/list-refresh-provider"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { useFormMetadata } from "@/hooks/use-form-metadata"
+import { getDisplayErrorMessage } from "@/lib/errors/get-display-error-message"
 
 interface StartProcessClientProps {
   startStepPath: string
 }
 
 function StartProcessClientInner({ startStepPath }: StartProcessClientProps) {
+  const t = usePlatformTranslator()
+
   const router = useRouter()
   const returnToList = useReturnToList()
 
@@ -39,7 +43,7 @@ function StartProcessClientInner({ startStepPath }: StartProcessClientProps) {
           <div className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-slate-900/60">
             <div className="mb-6">
               <h1 className="text-3xl font-semibold text-slate-900 dark:text-slate-50">
-                Loading...
+                {t("Loading...")}
               </h1>
             </div>
             <FormSkeleton />
@@ -57,19 +61,22 @@ function StartProcessClientInner({ startStepPath }: StartProcessClientProps) {
           <div className="rounded-2xl border border-rose-200 bg-rose-50 p-8 shadow-sm dark:border-rose-800 dark:bg-rose-900/20">
             <div className="mb-6">
               <h1 className="text-3xl font-semibold text-rose-900 dark:text-rose-100">
-                Unable to Load Form
+                {t("Unable to Load Form")}
               </h1>
             </div>
             <p className="mb-4 text-sm text-rose-600 dark:text-rose-400">
-              {metadataError?.message ??
-                "You may not have permission to access this process."}
+              {getDisplayErrorMessage(
+                metadataError,
+                t("You may not have permission to access this process."),
+                t,
+              )}
             </p>
             <button
               type="button"
               onClick={() => handleClose()}
               className="rounded-full bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-rose-500"
             >
-              Go Back
+              {t("Go back")}
             </button>
           </div>
         </div>

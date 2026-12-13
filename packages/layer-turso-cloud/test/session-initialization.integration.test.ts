@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Session } from "@tursodatabase/serverless"
@@ -19,6 +19,7 @@ import {
   SqlReadBatchError,
   getTursoHttpStatus,
 } from "@pf/db-info"
+import { cleanupTempPath } from "../../../scripts/test-temp.mjs"
 import {
   TursoCloudBatch,
   TursoTelemetryServiceName,
@@ -204,7 +205,7 @@ afterAll(async () => {
   proxy?.stop(true)
   daemon?.kill()
   await daemon?.exited
-  if (directory) await rm(directory, { recursive: true, force: true })
+  if (directory) await cleanupTempPath(directory)
 })
 beforeEach(() => {
   requests.length = 0

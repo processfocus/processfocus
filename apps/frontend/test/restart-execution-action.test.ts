@@ -1,5 +1,5 @@
+import { getPlatformTranslator } from "../lib/platform-translations"
 import {
-  RESTART_EXECUTION_GENERIC_ERROR,
   type RestartExecutionMutationResult,
   type RestartExecutionOutcome,
   formatRestartFailureMessage,
@@ -10,8 +10,9 @@ import { describe, expect, mock, test } from "bun:test"
 
 describe("formatRestartSuccessMessage", () => {
   test("includes the restarted-step count when available", () => {
-    expect(formatRestartSuccessMessage(3)).toBe("Restarted 3 failed step(s)")
-    expect(formatRestartSuccessMessage(0)).toBe("Restarted 0 failed step(s)")
+    expect(formatRestartSuccessMessage(1)).toBe("Restarted 1 failed step")
+    expect(formatRestartSuccessMessage(3)).toBe("Restarted 3 failed steps")
+    expect(formatRestartSuccessMessage(0)).toBe("Restarted 0 failed steps")
   })
 
   test("uses a generic success message when count is unavailable", () => {
@@ -27,18 +28,43 @@ describe("formatRestartSuccessMessage", () => {
 describe("formatRestartFailureMessage", () => {
   test("falls back to a safe generic error", () => {
     expect(formatRestartFailureMessage(undefined)).toBe(
-      RESTART_EXECUTION_GENERIC_ERROR,
+      "Failed to restart execution",
     )
     expect(formatRestartFailureMessage(null)).toBe(
-      RESTART_EXECUTION_GENERIC_ERROR,
+      "Failed to restart execution",
     )
-    expect(formatRestartFailureMessage("")).toBe(
-      RESTART_EXECUTION_GENERIC_ERROR,
-    )
+    expect(formatRestartFailureMessage("")).toBe("Failed to restart execution")
   })
 })
 
 describe("runRestartExecution", () => {
+  test("reports Dutch restart counts and preserves non-platform errors", async () => {
+    const t = getPlatformTranslator({ readerLocale: "nl-NL" })
+    const outcomes: RestartExecutionOutcome[] = []
+    for (const result of [
+      { success: true, restartedCount: 1 },
+      { success: true, restartedCount: 3 },
+      { success: false, error: "No failed todos found for this execution" },
+      { success: false, error: "Review A & B" },
+    ]) {
+      await runRestartExecution({
+        t,
+        isPending: false,
+        restart: async () => result,
+        onPendingChange: () => {},
+        onOutcome: (outcome) => outcomes.push(outcome),
+      })
+    }
+    expect(outcomes).toEqual([
+      { type: "success", message: "1 mislukte stap opnieuw gestart" },
+      { type: "success", message: "3 mislukte stappen opnieuw gestart" },
+      {
+        type: "error",
+        message: "Geen mislukte taken gevonden voor deze uitvoering",
+      },
+      { type: "error", message: "Review A & B" },
+    ])
+  })
   test("reports success with restarted-step count", async () => {
     const pendingChanges: boolean[] = []
     let outcome: RestartExecutionOutcome | null = null
@@ -61,7 +87,7 @@ describe("runRestartExecution", () => {
     expect(pendingChanges).toEqual([true, false])
     expect(outcome).toEqual({
       type: "success",
-      message: "Restarted 2 failed step(s)",
+      message: "Restarted 2 failed steps",
     })
   })
 
@@ -107,7 +133,7 @@ describe("runRestartExecution", () => {
     expect(pendingChanges).toEqual([true, false])
     expect(outcome).toEqual({
       type: "error",
-      message: RESTART_EXECUTION_GENERIC_ERROR,
+      message: "Failed to restart execution",
     })
   })
 

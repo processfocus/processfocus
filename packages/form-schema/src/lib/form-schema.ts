@@ -1,7 +1,7 @@
 import type { DateTime, Effect } from "effect"
 import { Schema } from "effect"
 import isURL from "validator/lib/isURL"
-import type { DeferredValue, FormValue } from "./deferred-value"
+import type { DeferredValue } from "./deferred-value"
 import {
   FormAutoComplete,
   FormCalendarSlotInput,
@@ -16,6 +16,7 @@ import {
   FormLookupInput,
   FormNumberInput,
   FormPermission,
+  FormPlatformMessage,
   FormProviderUserInput,
   FormRadioInput,
   FormReadOnly,
@@ -339,9 +340,9 @@ export const isMetricBreakdownOptions = (
  * This ensures type safety for default values.
  */
 export interface FieldOptions<T = unknown> {
-  label?: FormValue<string>
-  description?: FormValue<string>
-  autoComplete?: FormValue<string>
+  label?: string
+  description?: string
+  autoComplete?: string
   readOnly?: boolean
   permission?: FieldPermissionMetadata
   /**
@@ -354,18 +355,9 @@ export interface FieldOptions<T = unknown> {
    * TextField({ default: "N/A" })
    * ```
    *
-   * @example Lazy default using execution state
-   * ```typescript
-   * const flow = process.start(prevStep)
-   * new Form(flow, "Approval", {
-   *   form: ({ value }) => ({
-   *     cost: TextField({ default: value((state) => String(state.value)) }),
-   *     count: NumberField({ default: value((state) => state.count) }),
-   *   }),
-   * })
-   * ```
+   * For execution-dependent defaults, use the Form step's server bindings.
    */
-  default?: FormValue<T> | (() => T)
+  default?: T | (() => T)
 }
 
 export interface ListFieldMetadata {
@@ -512,6 +504,7 @@ const httpsUrlSchema = Schema.String.pipe(
   // Strict runtime validation via validator.js.
   Schema.check(
     Schema.makeFilter(isHttpsUrl, {
+      [FormPlatformMessage]: true,
       message: "Must be a valid HTTPS URL (e.g. https://example.com/path)",
       arbitraryConstraint: {
         patterns: [
@@ -615,7 +608,10 @@ export const LocalDateTimeField = (
         new RegExp(
           `^(?:${localDateTimePattern.source})${options?.required ? "" : "?"}$`,
         ),
-        { message: "Choose a date and enter a time." },
+        {
+          [FormPlatformMessage]: true,
+          message: "Choose a date and enter a time.",
+        },
       ),
     ).annotate({
       [FormLocalDateTimeInput]: true,
@@ -627,6 +623,7 @@ export const LocalDateTimeField = (
 const requiredBooleanSchema = Schema.Boolean.pipe(
   Schema.check(
     Schema.makeFilter((b): b is boolean => b === true, {
+      [FormPlatformMessage]: true,
       message: "This field is required",
       toJsonSchema: () => ({ type: "boolean", enum: [true] }),
       [FormRequired]: true,
@@ -992,6 +989,7 @@ export const LookupField = (
   }
   const value = Schema.String.check(
     Schema.isMinLength(1, {
+      [FormPlatformMessage]: true,
       message: "Select an option from the suggestions.",
     }),
   )
@@ -1067,9 +1065,7 @@ export type ProviderUserFieldOptions = Omit<
   FieldOptions<ProviderUserDefault>,
   "default"
 > & {
-  readonly default?:
-    | FormValue<ProviderUserDefault>
-    | (() => ProviderUserDefault)
+  readonly default?: ProviderUserDefault | (() => ProviderUserDefault)
 }
 
 /**

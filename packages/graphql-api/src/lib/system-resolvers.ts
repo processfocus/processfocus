@@ -941,7 +941,9 @@ export const systemSchema = Effect.gen(function* () {
           currentProviderUser,
         )
         const presentation = Object.fromEntries(
-          Object.entries(form.resolvePresentation(state, ctx, item)).filter(
+          Object.entries(
+            form.resolvePresentation(state, ctx, item, currentProviderUser),
+          ).filter(
             ([path]) =>
               !inaccessible.has(form.submissionPath(path.split(".")).join(".")),
           ),

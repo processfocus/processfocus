@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import type { ProjectGraph } from "@nx/devkit"
 import {
@@ -31,6 +31,7 @@ import {
   validateRuntimeContractOwnership,
   validateRuntimeHostDependencyFiles,
 } from "./check-project-boundaries"
+import { cleanupTempPath } from "./test-temp.mjs"
 
 test("endpoint discovery cannot reclaim realtime behavior and the client stays portable", () => {
   for (const content of [
@@ -1248,7 +1249,9 @@ const fixtureDirectories: string[] = []
 
 afterAll(async () => {
   await Promise.all(
-    fixtureDirectories.map((directory) => rm(directory, { recursive: true })),
+    fixtureDirectories.map((directory) =>
+      cleanupTempPath(directory, { recursive: true }),
+    ),
   )
 })
 

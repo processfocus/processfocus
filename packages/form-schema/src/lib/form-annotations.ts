@@ -15,6 +15,10 @@ export const FormPermission = Symbol.for("pf/form/annotation/Permission")
 
 export const FormRequired = Symbol.for("pf/form/annotation/Required")
 
+export const FormPlatformMessage = Symbol.for(
+  "pf/form/annotation/PlatformMessage",
+)
+
 export const FormMessage = Symbol.for("pf/form/annotation/Message")
 
 export const FormAutoComplete = Symbol.for("pf/form/annotation/AutoComplete")

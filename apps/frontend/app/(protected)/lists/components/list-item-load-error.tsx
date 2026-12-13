@@ -3,6 +3,7 @@
 import { ClientError } from "graphql-request"
 import { Button } from "@pf/shadcn-components"
 import { StaleBrowserFormRecovery } from "@/components/browser-form-definition"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { StaleBrowserFormError } from "@/lib/dev/form-revision"
 
 export function ListItemLoadError({
@@ -12,8 +13,9 @@ export function ListItemLoadError({
   error: unknown
   onRetry: () => unknown
 }) {
+  const t = usePlatformTranslator()
   if (error instanceof StaleBrowserFormError)
-    return <StaleBrowserFormRecovery error={error} />
+    return <StaleBrowserFormRecovery />
 
   const diagnostics =
     error instanceof ClientError
@@ -33,12 +35,12 @@ export function ListItemLoadError({
     <div className="space-y-4" role="alert">
       <p className="text-sm text-rose-600 dark:text-rose-400">
         {denied
-          ? "You do not have permission to access this item."
-          : "Unable to load this item."}
+          ? t("You do not have permission to access this item.")
+          : t("Unable to load this item.")}
       </p>
       {diagnostics ? (
         <details className="text-sm text-slate-600 dark:text-slate-400">
-          <summary>Error details</summary>
+          <summary>{t("Error details")}</summary>
           <p className="mt-2 whitespace-pre-wrap break-words">{diagnostics}</p>
         </details>
       ) : null}
@@ -47,7 +49,7 @@ export function ListItemLoadError({
           void onRetry()
         }}
       >
-        Try Again
+        {t("Try Again")}
       </Button>
     </div>
   )

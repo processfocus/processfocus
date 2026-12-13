@@ -12,6 +12,7 @@ import {
   SessionAuthorityThrottled,
   sessionAuthorityRetryMessage,
 } from "./session-authority-throttled"
+import { requestBackend } from "@/lib/backend-http"
 import { getGraphqlEndpoint } from "@/lib/graphql/endpoint"
 
 const AUTHORITY_ATTEMPTS = 3
@@ -26,7 +27,6 @@ async function fetchSessionAuthority(
     | "query DelegatedSessionAuthority { delegatedSession }",
 ): Promise<Response> {
   const deadline = performance.now() + AUTHORITY_BUDGET_MS
-  const signal = AbortSignal.timeout(AUTHORITY_BUDGET_MS)
   const options = {
     method: "POST",
     headers: {
@@ -36,10 +36,9 @@ async function fetchSessionAuthority(
     body: JSON.stringify({ query }),
     cache: "no-store",
     redirect: "error",
-    signal,
   } satisfies RequestInit
 
-  let response = await fetch(endpoint, options)
+  let response = await requestBackend(endpoint, options)
   for (let attempt = 1; response.status === 429; attempt += 1) {
     const retryAfter = response.headers.get("Retry-After")?.trim() ?? null
     const delay = retryAfterDelay(retryAfter)
@@ -57,9 +56,9 @@ async function fetchSessionAuthority(
       throw throttled
     if (wait > 0)
       await new Promise<void>((resolve) => setTimeout(resolve, wait))
-    if (signal.aborted || performance.now() >= deadline) throw throttled
+    if (performance.now() >= deadline) throw throttled
     try {
-      response = await fetch(endpoint, options)
+      response = await requestBackend(endpoint, options)
     } catch {
       // No new authority response arrived; the last result is still retryable.
       throw throttled

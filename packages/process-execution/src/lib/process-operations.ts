@@ -43,10 +43,10 @@ import {
 import {
   executableFields,
   executableOriginalValues,
-  extractValidationErrors,
   getSchemaAnnotationDeep,
   getSubmissionFields,
   prepareExecutableSubmission,
+  submissionValidationFailure,
 } from "@pf/form-submission-schema"
 import {
   BusinessCalendarQueries,
@@ -521,7 +521,10 @@ const applyAuthoritativeFormRules = <
       inaccessible,
     )
     if (prepared.errors.length > 0)
-      return yield* new InputValidationError({ errors: [...prepared.errors] })
+      return yield* new InputValidationError({
+        errors: [...prepared.errors],
+        platformErrorIndexes: prepared.errors.map((_, i) => i),
+      })
     // Inapplicable fields cannot influence rules or be edited, but retain server-owned values.
     for (const name of inaccessible) {
       if (Object.hasOwn(preservedValues, name))
@@ -1435,6 +1438,7 @@ export const startProcess = <
         rawExternalParticipantEmail.trim().length === 0)
     ) {
       return yield* new InputValidationError({
+        platformErrorIndexes: [0],
         errors: [
           {
             field: step.embed.externalParticipantEmailField,
@@ -1456,9 +1460,7 @@ export const startProcess = <
       )(ruleValidatedInput).pipe(
         Effect.mapError(
           (parseError) =>
-            new InputValidationError({
-              errors: extractValidationErrors(parseError),
-            }),
+            new InputValidationError(submissionValidationFailure(parseError)),
         ),
       )) as ProcessState
     }
@@ -1484,6 +1486,7 @@ export const startProcess = <
       normalizedExternalParticipantEmail === null
     ) {
       return yield* new InputValidationError({
+        platformErrorIndexes: [0],
         errors: [
           {
             field: step.embed.externalParticipantEmailField,
@@ -1628,9 +1631,7 @@ const prepareTodoForm = <
       )(prepared).pipe(
         Effect.mapError(
           (error) =>
-            new InputValidationError({
-              errors: extractValidationErrors(error),
-            }),
+            new InputValidationError(submissionValidationFailure(error)),
         ),
       )) as ProcessState
     })

@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import isEmail from "validator/lib/isEmail"
-import { FormEmailInput } from "./form-annotations"
+import { FormEmailInput, FormPlatformMessage } from "./form-annotations"
 import { type FieldOptions, applyFieldAnnotations } from "./form-schema"
 
 /**
@@ -31,7 +31,7 @@ export const Email = Schema.Trim.pipe(
           allow_utf8_local_part: true,
           allow_ip_domain: true,
         }),
-      { message: "must be a valid email address" },
+      { [FormPlatformMessage]: true, message: "must be a valid email address" },
     ),
   ),
   Schema.annotate({

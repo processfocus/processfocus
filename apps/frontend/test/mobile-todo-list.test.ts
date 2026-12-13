@@ -1,11 +1,15 @@
 import { describe, expect, test } from "vitest"
 import { createMobileTodoList } from "../app/(protected)/to-dos/lib/mobile-todo-list"
+import { getPlatformTranslator } from "../lib/platform-translations"
+
+const english = getPlatformTranslator({ readerLocale: "en" })
+const dutch = getPlatformTranslator({ readerLocale: "nl-BE" })
 
 describe("createMobileTodoList", () => {
   test("orders todos by mobile urgency first", () => {
     const now = Date.now()
     const assignedAt = new Date(now - 1000 * 60 * 60 * 24 * 2).toISOString()
-    const list = createMobileTodoList([
+    const list = createMobileTodoList(english, [
       {
         id: "draft",
         processName: "Onboarding",
@@ -60,7 +64,7 @@ describe("createMobileTodoList", () => {
     const assignedAt = new Date(
       Date.now() - 1000 * 60 * 60 * 24 * 2,
     ).toISOString()
-    const list = createMobileTodoList([
+    const list = createMobileTodoList(english, [
       {
         id: "draft-1",
         processName: "  Purchase   Request ",
@@ -111,7 +115,7 @@ describe("createMobileTodoList", () => {
 
   test("marks overdue work and retains its deadline for display", () => {
     const dueAt = new Date(Date.now() - 1000 * 60 * 60 * 26).toISOString()
-    const [item] = createMobileTodoList([
+    const [item] = createMobileTodoList(english, [
       {
         id: "overdue-1",
         processName: "Finance",
@@ -133,7 +137,7 @@ describe("createMobileTodoList", () => {
   })
 
   test("links correction-required todos to email correction", () => {
-    const [item] = createMobileTodoList([
+    const [item] = createMobileTodoList(dutch, [
       {
         id: "correction-1",
         processName: "Purchase approval",
@@ -147,16 +151,20 @@ describe("createMobileTodoList", () => {
     ])
 
     expect(item.status).toBe("Correction Required")
-    expect(item.cue).toBe("Correction required")
+    expect(item.title).toBe("External review")
+    expect(item.cue).toBe("Correctie nodig")
     expect(item.dueAt).toBeNull()
-    expect(item.actionLabel).toBe("Correct email")
+    expect(item.actionLabel).toBe("E-mailadres corrigeren")
     expect(item.href).toBe(
       "/to-dos/correct/finance/purchase/review?todoId=correction-1",
     )
   })
 
-  test("keeps completed todos from linking back to completion", () => {
-    const [item] = createMobileTodoList([
+  test.each([
+    { t: english, cue: "Completed", action: "Done" },
+    { t: dutch, cue: "Afgerond", action: "Afgerond" },
+  ])("shows $cue without linking back to completion", ({ t, cue, action }) => {
+    const [item] = createMobileTodoList(t, [
       {
         id: "completed-1",
         processName: "Purchase approval",
@@ -170,15 +178,15 @@ describe("createMobileTodoList", () => {
     ])
 
     expect(item.status).toBe("Completed")
-    expect(item.cue).toBe("Completed")
+    expect(item.cue).toBe(cue)
     expect(item.dueAt).toBeNull()
-    expect(item.actionLabel).toBe("Done")
+    expect(item.actionLabel).toBe(action)
     expect(item.href).toBeNull()
   })
 
   test("retains future deadlines for the shared display", () => {
     const dueAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 29).toISOString()
-    const [item] = createMobileTodoList([
+    const [item] = createMobileTodoList(english, [
       {
         id: "active-1",
         processName: "Board",

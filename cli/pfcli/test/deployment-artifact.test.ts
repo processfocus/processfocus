@@ -4,11 +4,11 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  rmSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { createPreflightHarness } from "./preflight-harness"
 import { expect, test } from "bun:test"
 
@@ -129,6 +129,6 @@ test("deployment artifact completes GraphQL across independent bundles and rejec
     }
   } finally {
     preflightHarness.cleanup()
-    rmSync(directory, { recursive: true, force: true })
+    cleanupTempPathSync(directory)
   }
 }, 150_000)

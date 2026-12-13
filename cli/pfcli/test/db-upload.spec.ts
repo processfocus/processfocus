@@ -1,7 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, Exit } from "effect"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { runUploadDb } from "../src/commands/db/upload"
 import type { ExecutionSnapshot } from "../src/utils/execution-subscription"
 import {
@@ -89,7 +90,7 @@ describe("pfcli db upload", () => {
     globalThis.fetch = originalFetch
 
     for (const p of tempPaths) {
-      rmSync(p, { recursive: true, force: true })
+      cleanupTempPathSync(p)
     }
     tempPaths.length = 0
 

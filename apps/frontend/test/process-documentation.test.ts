@@ -1,7 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, test } from "vitest"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { inlineRelativeImages } from "../app/(protected)/processes/workflow/[...processPath]/process-documentation"
 
 describe("inlineRelativeImages", () => {
@@ -9,7 +10,7 @@ describe("inlineRelativeImages", () => {
 
   afterEach(() => {
     if (tempDir) {
-      rmSync(tempDir, { force: true, recursive: true })
+      cleanupTempPathSync(tempDir)
       tempDir = undefined
     }
   })

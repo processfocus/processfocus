@@ -16,6 +16,7 @@ import { tmpdir } from "node:os"
 import { dirname, isAbsolute, join, relative, resolve } from "node:path"
 import { type BrowserContext, type Page, chromium } from "@playwright/test"
 import { Option, Schema } from "effect"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 
 // Visible interactions and screenshots use agent-browser. CDP is used only for
 // the genuine virtual authenticator, reading issued HTTP-only cookies and passive
@@ -558,7 +559,7 @@ function cleanup(): Promise<void> {
       await ab(session, ["close"]).catch(() => {})
     if (cliMode || administration)
       writeFileSync(handoff.policyPath, "// No additional permits.\n")
-    rmSync(cliRoot, { recursive: true, force: true })
+    cleanupTempPathSync(cliRoot)
   })()
   return cleanupPromise
 }

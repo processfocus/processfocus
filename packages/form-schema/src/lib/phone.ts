@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { FormPhoneInput } from "./form-annotations"
+import { FormPhoneInput, FormPlatformMessage } from "./form-annotations"
 import { type FieldOptions, applyFieldAnnotations } from "./form-schema"
 
 /**
@@ -40,6 +40,7 @@ const isPhoneNumber = (s: string): boolean => {
 export const Phone = Schema.Trim.pipe(
   Schema.check(
     Schema.makeFilter((s) => isPhoneNumber(s), {
+      [FormPlatformMessage]: true,
       message: "must be a valid phone number (7-15 digits)",
     }),
   ),

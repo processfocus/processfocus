@@ -1,7 +1,9 @@
+import type { TFunction } from "i18next"
 import "server-only"
 
 import { schemaToJson } from "@cedar-policy/cedar-wasm/nodejs"
 import { getFrontendJwt } from "@pf/auth-session"
+import { cedarLoadError } from "./cedar-load-error"
 import type {
   AuthorizationAction,
   AuthorizationCedar,
@@ -95,7 +97,9 @@ const parseEntity = (
   }
 }
 
-export const loadAuthorizationCedar = async (): Promise<AuthorizationCedar> => {
+export const loadAuthorizationCedar = async (
+  t: TFunction,
+): Promise<AuthorizationCedar> => {
   const token = getFrontendJwt()
   if (!token) {
     return {
@@ -103,7 +107,7 @@ export const loadAuthorizationCedar = async (): Promise<AuthorizationCedar> => {
       entities: [],
       policiesText: "",
       schemaText: "",
-      loadError: "FRONTEND_JWT_TOKEN is not configured",
+      loadError: t("FRONTEND_JWT_TOKEN is not configured"),
     }
   }
 
@@ -116,7 +120,7 @@ export const loadAuthorizationCedar = async (): Promise<AuthorizationCedar> => {
         entities: [],
         policiesText: "",
         schemaText: "",
-        loadError: "cedarPolicies query returned no data",
+        loadError: t("cedarPolicies query returned no data"),
       }
     }
 
@@ -167,8 +171,7 @@ export const loadAuthorizationCedar = async (): Promise<AuthorizationCedar> => {
       entities: [],
       policiesText: "",
       schemaText: "",
-      loadError:
-        error instanceof Error ? error.message : "Failed to load Cedar schema",
+      loadError: cedarLoadError(t, "schema", error),
     }
   }
 }

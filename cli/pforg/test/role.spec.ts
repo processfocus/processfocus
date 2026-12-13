@@ -1,6 +1,7 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { expect, test } from "bun:test"
 
 const email = "user@example.test"
@@ -70,7 +71,7 @@ const runRole = async (
     return { stdout, stderr, exitCode, requests }
   } finally {
     server.stop(true)
-    rmSync(root, { recursive: true, force: true })
+    cleanupTempPathSync(root)
   }
 }
 

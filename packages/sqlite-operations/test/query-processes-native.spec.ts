@@ -1,10 +1,4 @@
-import {
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs"
+import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { connect } from "@tursodatabase/database"
@@ -16,6 +10,7 @@ import {
 } from "@pf/graphql-db-operations"
 import { TypedSqliteDrizzleLayer } from "@pf/service-drizzle-sqlite"
 import { DatabaseTestFile } from "@pf/service-drizzle-sqlite/test-file"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import {
   SqliteProcessCollectionQueriesLive,
   SqliteProcessQueriesLive,
@@ -209,6 +204,6 @@ it("bounds targeted Process lookups on native Turso WAL and MVCC", async () => {
     }
     expect(targetedScans).toEqual([])
   } finally {
-    rmSync(directory, { recursive: true, force: true })
+    cleanupTempPathSync(directory)
   }
 }, 120000)

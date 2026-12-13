@@ -1,9 +1,9 @@
 "use client"
-
 import {
   CollectionTableCard,
   type CollectionTableColumn,
 } from "@/components/collections/collection-table-card"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import type { AllSettingsRolesQuery } from "@/lib/generated/gql/graphql"
 
 type RolePage = AllSettingsRolesQuery["allRoles"]
@@ -22,29 +22,30 @@ function orgUnitName(rolePath: string): string {
   return segments.slice(0, -1).join("/")
 }
 
-const columns: CollectionTableColumn<Role>[] = [
-  {
-    key: "orgUnit",
-    label: "Org Unit",
-    cellClassName: "text-slate-600 dark:text-slate-400",
-    render: (role) => orgUnitName(role.path),
-  },
-  {
-    key: "name",
-    label: "Role Name",
-    cellClassName: "font-medium",
-    render: (role) => role.name,
-  },
-  {
-    key: "path",
-    label: "Path",
-    cellClassName: "font-mono text-sm text-slate-500 dark:text-slate-400",
-    render: (role) => role.path,
-  },
-]
-
 export function RolesTable({ data, onPageChange }: RolesTableProps) {
   "use memo"
+
+  const t = usePlatformTranslator()
+  const columns: CollectionTableColumn<Role>[] = [
+    {
+      key: "orgUnit",
+      label: t("Org Unit"),
+      cellClassName: "text-slate-600 dark:text-slate-400",
+      render: (role) => orgUnitName(role.path),
+    },
+    {
+      key: "name",
+      label: t("Role Name"),
+      cellClassName: "font-medium",
+      render: (role) => role.name,
+    },
+    {
+      key: "path",
+      label: t("Path"),
+      cellClassName: "font-mono text-sm text-slate-500 dark:text-slate-400",
+      render: (role) => role.path,
+    },
+  ]
 
   return (
     <CollectionTableCard
@@ -56,7 +57,7 @@ export function RolesTable({ data, onPageChange }: RolesTableProps) {
       hasNextPage={data.hasNextPage}
       onPageChange={onPageChange}
       getRowKey={(role) => role.id}
-      emptyMessage="No roles found"
+      emptyMessage={t("No roles found")}
     />
   )
 }

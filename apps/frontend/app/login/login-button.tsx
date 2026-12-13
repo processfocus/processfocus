@@ -1,6 +1,7 @@
 "use client"
 
 import { Button } from "@pf/shadcn-components"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 
 const PROVIDER_LABELS: Record<string, string> = {
   google: "Google",
@@ -15,6 +16,7 @@ interface LoginButtonProps {
 }
 
 export function LoginButton({ provider, redirect }: LoginButtonProps) {
+  const t = usePlatformTranslator()
   const label = PROVIDER_LABELS[provider] ?? provider
 
   async function handleLogin() {
@@ -29,7 +31,7 @@ export function LoginButton({ provider, redirect }: LoginButtonProps) {
 
   return (
     <Button onClick={handleLogin} className="w-full">
-      Sign in with {label}
+      {t("Sign in with {{provider}}", { provider: label })}
     </Button>
   )
 }

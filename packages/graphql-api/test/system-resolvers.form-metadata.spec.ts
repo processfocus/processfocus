@@ -22,6 +22,7 @@ import {
 import { AuthorizationService, CurrentPrincipal } from "@pf/auth-policy"
 import {
   CurrentProviderUser,
+  ListField,
   LookupField,
   ProviderUserField,
   TextField,
@@ -1085,6 +1086,10 @@ const makeCurrentProviderUserDefaultOrganisation = () => {
     role: employee,
     form: () => ({
       requestedFor: ProviderUserField({ default: CurrentProviderUser }),
+      rows: ListField({ owner: ProviderUserField() }),
+    }),
+    bindings: () => ({
+      rows: { fields: { owner: { default: CurrentProviderUser } as const } },
     }),
   })
 
@@ -1541,13 +1546,22 @@ describe("systemSchema formMetadata", () => {
     expect(result?.totalFields).toBe(1)
   })
 
-  it("does not resolve CurrentProviderUser defaults for service accounts", async () => {
+  it("resolves CurrentProviderUser in row templates only for provider user sessions", async () => {
     const { org, stepPath } = makeCurrentProviderUserDefaultOrganisation()
+    const user = await Effect.runPromise(
+      resolveFormMetadata(org, { stepPath }, makeContext([])),
+    )
+    expect(user?.requestData).toMatchObject({
+      presentation: { rows: { rowDefaults: { owner: "current@example.com" } } },
+    })
 
     const result = await Effect.runPromise(
       resolveFormMetadata(org, { stepPath }, makeServiceAccountContext()),
     )
 
+    expect(result?.requestData).not.toHaveProperty(
+      "presentation.rows.rowDefaults.owner",
+    )
     expect(result?.defaultValues).toMatchObject({
       requestedFor: "",
     })

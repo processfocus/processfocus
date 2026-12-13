@@ -13,6 +13,7 @@ import {
   PopoverContent,
   useFieldContext,
   useFormContext,
+  useTranslation,
 } from "@pf/shadcn-components"
 import {
   type LookupOptions,
@@ -62,6 +63,7 @@ export function SchemaTypeahead({
       }
     | undefined
 }) {
+  const t = useTranslation()
   const service = useLookup()
   const control = useFieldContext<string | null | undefined>()
   const cacheKey = control.name
@@ -370,9 +372,9 @@ export function SchemaTypeahead({
               value={text}
               placeholder={
                 resolution === "loading"
-                  ? "Loading selection…"
+                  ? t("Loading selection…")
                   : resolution === "unavailable"
-                    ? "Selection unavailable"
+                    ? t("Selection unavailable")
                     : undefined
               }
               onFocus={() => search("", true)}
@@ -420,7 +422,7 @@ export function SchemaTypeahead({
               size="icon"
               className="text-muted-foreground absolute top-0 right-0 size-9"
               disabled={unavailable}
-              aria-label={`Clear ${label}`}
+              aria-label={t("Clear {{label}}", { label })}
               onClick={() => {
                 resolutionGeneration.current += 1
                 selected.current = null
@@ -441,8 +443,8 @@ export function SchemaTypeahead({
         {resolution !== "idle" && (
           <div role="status">
             {resolution === "loading"
-              ? "Loading selection…"
-              : "Selection unavailable"}
+              ? t("Loading selection…")
+              : t("Selection unavailable")}
           </div>
         )}
         {(result.status === "error" || result.status === "overflow") &&
@@ -460,7 +462,7 @@ export function SchemaTypeahead({
                 } else search(request?.filter ?? "", true)
               }}
             >
-              Retry
+              {t("Retry")}
             </Button>
           )}
         {open && !unavailable && (
@@ -475,15 +477,17 @@ export function SchemaTypeahead({
           >
             <div role="status" className="text-muted-foreground px-2 text-sm">
               {result.status === "overflow"
-                ? "Choices couldn't be loaded. Please contact the form owner."
+                ? t(
+                    "Choices couldn't be loaded. Please contact the form owner.",
+                  )
                 : result.status === "loading" || result.status === "idle"
-                  ? "Loading results…"
+                  ? t("Loading results…")
                   : result.status === "error"
-                    ? "Couldn't load choices"
+                    ? t("Couldn't load choices")
                     : result.status === "ready" && items.length === 0
-                      ? (emptyMessage ?? "No matches")
+                      ? (emptyMessage ?? t("No matches"))
                       : result.status === "ready" && result.hasMore
-                        ? "More matches—keep typing"
+                        ? t("More matches—keep typing")
                         : ""}
             </div>
             <div

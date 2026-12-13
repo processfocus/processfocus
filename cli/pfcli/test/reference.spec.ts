@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdtemp, readFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -6,6 +6,7 @@ import { NodeServices } from "@effect/platform-node"
 import { ConfigProvider, Console, Effect, Schema } from "effect"
 import { CliOutput, Command, type HelpDoc } from "effect/cli"
 import { generateWithReport } from "usage-spec-effect"
+import { cleanupTempPath } from "../../../scripts/test-temp.mjs"
 import { generateReference } from "../scripts/generate-reference"
 import { pfcliCommand } from "../src/main"
 import { CLI_PACKAGE_VERSION as version } from "../src/package-metadata"
@@ -266,7 +267,7 @@ test("exported defaults, literal choices, repeated flags and variadic arguments 
         ?.default,
     ).toEqual([String(config["isSecret"])])
   } finally {
-    await rm(directory, { recursive: true, force: true })
+    await cleanupTempPath(directory)
   }
 })
 
@@ -280,7 +281,7 @@ test("reference generation is deterministic and matches distribution artifacts",
       )
     }
   } finally {
-    await rm(directory, { recursive: true, force: true })
+    await cleanupTempPath(directory)
   }
 })
 
@@ -308,6 +309,6 @@ test("offline command-tree import/export does not perform operational IO", async
       await readFile(join(dist, "pfcli.usage.kdl"), "utf8"),
     )
   } finally {
-    await rm(directory, { recursive: true, force: true })
+    await cleanupTempPath(directory)
   }
 })

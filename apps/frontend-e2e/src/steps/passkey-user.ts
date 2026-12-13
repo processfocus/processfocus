@@ -60,6 +60,14 @@ export async function createPasskeyUser(
   let retainDevice: (() => Promise<void>) | undefined
   try {
     const page = options.page ?? (await context.newPage())
+    let callbackRequestId: string | undefined
+    if (options.verifyAt === "graphql") {
+      page.on("response", (response) => {
+        const url = new URL(response.url())
+        if (url.origin === origin && url.pathname === "/api/auth/callback")
+          callbackRequestId = response.headers()["x-pf-request-id"]
+      })
+    }
     const cdp = await context.newCDPSession(page)
     await cdp.send("WebAuthn.enable")
     const authenticatorId = await addVirtualPasskeyAuthenticator(cdp)
@@ -130,7 +138,18 @@ export async function createPasskeyUser(
     }
     const ready = async () => {
       if (options.verifyAt === "graphql") {
-        await page.waitForURL(`${origin}/`, { waitUntil: "commit" })
+        await page.waitForURL(
+          (url) =>
+            url.href === `${origin}/` ||
+            (url.origin === origin &&
+              url.pathname === "/login" &&
+              url.searchParams.get("error") === "verification_failed"),
+          { waitUntil: "commit" },
+        )
+        if (new URL(page.url()).pathname === "/login")
+          throw new Error(
+            `Token verification failed after exchange (requestId: ${callbackRequestId ?? "unavailable"})`,
+          )
         // This is an API client. Stop Dashboard replication before releasing
         // the fixture's pause on the local job worker; retain the session cookies.
         await page.goto("about:blank")
