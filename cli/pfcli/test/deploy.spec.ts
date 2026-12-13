@@ -727,7 +727,10 @@ describe("pfcli deploy", () => {
   it.each(["source", "distribution"])(
     "builds embed origins for consecutive %s deploys",
     async (mode) => {
-      const orgPath = mkdtempSync(join(__dirname, ".deploy-build-"))
+      // Resolve workspace packages while keeping retained CI fixtures out of Git.
+      const fixtureRoot = join(__dirname, "tmp")
+      mkdirSync(fixtureRoot, { recursive: true })
+      const orgPath = mkdtempSync(join(fixtureRoot, "deploy-build-"))
       tempPaths.push(orgPath)
       mkdirSync(join(orgPath, "src"))
       writeFileSync(
