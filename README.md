@@ -53,6 +53,10 @@ Your new organisation includes a **Todo** process in the **Operations**
 department. An employee creates a task with a title and description, then a
 manager acknowledges the task and marks it complete.
 
+## Documentation
+
+The full [Process Focus documentation is here](https://www.processfocus.com/docs/).
+
 ## Why Process Focus
 
 Model who does the work alongside how it gets done. Then run that model and
@@ -73,6 +77,10 @@ give your team a Dashboard to work from.
   so a two-day turnaround doesn't count the weekend.
 - **Choose where it runs.** Develop and test locally, then deploy to your own
   infrastructure or Process Focus Cloud.
+- **Control everything via MCP.** Connect a Process Focus system via
+  MCP to your favourite agent, and it can do whatever you can
+  do. Process Focus tracks agent changes as a subprincipal of you, so
+  it's always clear if something was done by an agent on your behalf.
 
 ## License
 
