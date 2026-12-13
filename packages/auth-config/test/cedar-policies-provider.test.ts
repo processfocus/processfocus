@@ -3,6 +3,7 @@ import * as os from "node:os"
 import * as path from "node:path"
 import { Cause, ConfigProvider, Effect, Exit, Layer, Option } from "effect"
 import { Organisation, OrganisationProviderTest } from "@pf/process"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import {
   CedarPoliciesDirNotFoundError,
   CedarPoliciesProvider,
@@ -98,7 +99,7 @@ describe("StaticCedarPoliciesProvider", () => {
   })
 
   afterEach(() => {
-    fs.rmSync(tempDir, { recursive: true, force: true })
+    cleanupTempPathSync(tempDir)
   })
 
   it("reads single .cedar file from CEDAR_PATH", async () => {

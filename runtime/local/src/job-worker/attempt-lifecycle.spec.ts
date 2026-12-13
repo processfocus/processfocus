@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type Queue, QueueService } from "@processfocus/runtime"
@@ -31,6 +31,7 @@ import {
   type SqliteQueueMaintenance,
   SqliteQueueServiceLive,
 } from "@pf/sqlite-queue-service"
+import { cleanupTempPath } from "../../../../scripts/test-temp.mjs"
 import {
   AttemptEscalation,
   type AttemptPolicy,
@@ -108,7 +109,7 @@ const runTest = async <E>(
       ),
     )
   } finally {
-    await rm(directory, { recursive: true, force: true })
+    await cleanupTempPath(directory)
   }
 }
 

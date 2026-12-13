@@ -22,6 +22,7 @@ import {
 } from "node:fs"
 import { join, relative, resolve } from "node:path"
 import { stripVTControlCharacters } from "node:util"
+import { redactNxDiagnostics } from "./nx-quiet-redaction.ts"
 
 const args = process.argv.slice(2)
 
@@ -57,7 +58,8 @@ const collectStream = async (
   let full = ""
   let buf = ""
   const consumeLine = (line: string): void => {
-    if (forwardProgress && isProgressLine(line)) console.log(line)
+    if (forwardProgress && isProgressLine(line))
+      console.log(redactNxDiagnostics(line))
   }
   while (true) {
     const { done, value } = await reader.read()
@@ -152,7 +154,7 @@ if (inheritIo) {
   process.exit(exitCode)
 }
 
-const [stdoutRaw, stderrRaw, rawExitCode] = await Promise.all([
+const [stdout, stderr, rawExitCode] = await Promise.all([
   collectStream(proc.stdout, true),
   collectStream(proc.stderr, true),
   proc.exited,
@@ -163,7 +165,7 @@ clearInterval(heartbeat)
 const traceWarning =
   /^::warning::Nx CI (?:trace upload failed or timed out|tracing has missing or invalid OTLP configuration)\.$/gm
 if (tracingEnabled) {
-  const warnings = new Set(stderrRaw.match(traceWarning))
+  const warnings = new Set(stderr.match(traceWarning))
   for (const warning of warnings) console.error(warning)
 }
 
@@ -174,13 +176,15 @@ if (exitCode === 0) {
   process.exit(0)
 }
 
-writeFileSync(join(diagnosticsDirectory, "stdout.log"), stdoutRaw)
-writeFileSync(join(diagnosticsDirectory, "stderr.log"), stderrRaw)
+const stdoutLog = redactNxDiagnostics(stdout)
+const stderrLog = redactNxDiagnostics(stderr)
+writeFileSync(join(diagnosticsDirectory, "stdout.log"), stdoutLog)
+writeFileSync(join(diagnosticsDirectory, "stderr.log"), stderrLog)
 
 const failures = new Map<string, string | null>()
 // Summary parsing is a fallback for a missing hook (e.g. an Nx startup error).
 // Normalize before matching: Nx colors both the heading and the list markers.
-for (const raw of [stdoutRaw, stderrRaw]) {
+for (const raw of [stdoutLog, stderrLog]) {
   const plain = stripVTControlCharacters(raw)
   for (const match of plain.matchAll(
     /Failed tasks:\s*((?:\s*-\s*[^\n]+\n?)+)/g,
@@ -226,6 +230,46 @@ const bounded = (raw: string, limit: number): string => {
   return `${text.slice(0, limit / 2)}\n... [truncated; full diagnostics below] ...\n${text.slice(-limit / 2)}`
 }
 
+// Bun reports errors before their (fail) line (✗ with color), even with --dots.
+// Timeouts instead have an explanation immediately after the failing test name.
+const summarizeBunFailures = (id: string, output: string): string[] => {
+  const lines = stripVTControlCharacters(output).split(/\r?\n/)
+  const summaries: string[] = []
+  let file: string | undefined
+  let errorLines: string[] = []
+  for (const [index, raw] of lines.entries()) {
+    const line = raw.trim().replace(/^(?:::group::|##\[group\])/, "")
+    // The standard reporter sometimes repeats failures in a recap without files.
+    if (/^\d+ tests? failed:$/.test(line)) file = undefined
+    const header = line.match(/^([^:]+\.[cm]?[jt]sx?):$/)?.[1]
+    if (header) {
+      file = header
+      errorLines = []
+    }
+    if (/^(?:Expected|Received):/.test(line) && errorLines.length > 0)
+      errorLines.push(line)
+    else if (/^(?:error|[A-Z]\w*[A-Z]\w*(?: \[\w+\])?|Error):/.test(line))
+      errorLines = [line]
+
+    const name = line.match(/^(?:\(fail\)|✗) (.+?) \[[\d.]+m?s\]$/)?.[1]
+    if (!file || !name) continue
+    const timeout = lines[index + 1]?.trim()
+    if (timeout?.startsWith("^ this test timed out")) errorLines = [timeout]
+    summaries.push(
+      `- ${id} — ${file} — ${name}`,
+      ...errorLines.slice(0, 3).map((error) => `  ${error.slice(0, 300)}`),
+    )
+    errorLines = []
+  }
+  return summaries
+}
+
+const testSummary = [...failures].flatMap(([id, output]) =>
+  output ? summarizeBunFailures(id, output) : [],
+)
+if (testSummary.length > 0)
+  console.log(`\nFailing Bun tests:\n${testSummary.join("\n")}`)
+
 for (const [id, output] of failures) {
   console.log(`\n> ${id}\n`)
   console.log(
@@ -243,10 +287,10 @@ if (
   console.error(
     "Exact failed-task diagnostics unavailable. Bounded Nx stdout/stderr excerpts follow (may include other tasks):",
   )
-  console.log(bounded(stdoutRaw, 4_096))
+  console.log(bounded(stdoutLog, 4_096))
   const stderrExcerpt = tracingEnabled
-    ? stderrRaw.replace(traceWarning, "")
-    : stderrRaw
+    ? stderrLog.replace(traceWarning, "")
+    : stderrLog
   console.error(bounded(stderrExcerpt, 4_096))
   console.error("Re-run with NX_QUIET_INHERIT=1 for live diagnostics.")
 }

@@ -12,6 +12,7 @@ import { listDetailTitle } from "../../../lib/list-detail-title"
 import { formatCellValue } from "../../../utils"
 import { useListRefresh } from "@/app/(protected)/lists/lib/list-refresh-provider"
 import { FormDialogContent } from "@/components/form-dialog-content"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { Dialog } from "@/components/ui/dialog"
 
 interface ListDetailModalClientProps {
@@ -23,6 +24,7 @@ function ListDetailModalClientInner({
   listPath,
   itemId,
 }: ListDetailModalClientProps) {
+  const t = usePlatformTranslator()
   const refreshState = useListRefresh()
   const router = useRouter()
   const queryClient = useQueryClient()
@@ -43,7 +45,7 @@ function ListDetailModalClientInner({
 
   const handleDeleted = useListDeletedCallback(listPath, itemId)
 
-  const listName = currentList?.name ?? "Loading..."
+  const listName = currentList?.name ?? t("Loading...")
   const detailTitle = listDetailTitle(currentList) ?? listName
   const isAnyLoading = isLoading
 
@@ -65,7 +67,7 @@ function ListDetailModalClientInner({
             onClick={handleClose}
             className="rounded-full bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-rose-500"
           >
-            Go Back
+            {t("Go Back")}
           </button>
         </div>
       )
@@ -76,15 +78,15 @@ function ListDetailModalClientInner({
         <div className="space-y-4">
           <p className="text-sm text-rose-600 dark:text-rose-400">
             {listPath
-              ? "List not found or doesn't support detail view."
-              : "No list specified."}
+              ? t("List not found or doesn't support detail view.")
+              : t("No list specified.")}
           </p>
           <button
             type="button"
             onClick={handleClose}
             className="rounded-full bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-rose-500"
           >
-            Go Back
+            {t("Go Back")}
           </button>
         </div>
       )
@@ -94,14 +96,14 @@ function ListDetailModalClientInner({
       return (
         <div className="space-y-4">
           <p className="text-sm text-amber-600 dark:text-amber-400">
-            Item not found.
+            {t("Item not found.")}
           </p>
           <button
             type="button"
             onClick={handleClose}
             className="rounded-full bg-slate-600 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-slate-500"
           >
-            Go Back
+            {t("Go Back")}
           </button>
         </div>
       )
@@ -169,7 +171,11 @@ function ListDetailModalClientInner({
       <FormDialogContent
         className="sm:max-w-4xl"
         title={
-          isLoading ? "Loading..." : error ? "Error Loading Item" : detailTitle
+          isLoading
+            ? t("Loading...")
+            : error
+              ? t("Error Loading Item")
+              : detailTitle
         }
       >
         {renderContent()}
@@ -181,6 +187,7 @@ function ListDetailModalClientInner({
 export default function ListDetailModalClient(
   props: ListDetailModalClientProps,
 ) {
+  const t = usePlatformTranslator()
   const router = useRouter()
 
   const handleClose = useCallback(() => {
@@ -193,8 +200,8 @@ export default function ListDetailModalClient(
         <Dialog open={true} onOpenChange={(open) => !open && handleClose()}>
           <FormDialogContent
             className="sm:max-w-4xl"
-            title="Loading..."
-            description="Loading..."
+            title={t("Loading...")}
+            description={t("Loading...")}
           >
             <div className="flex items-center justify-center py-8">
               <Loader2 className="h-6 w-6 animate-spin text-slate-400" />

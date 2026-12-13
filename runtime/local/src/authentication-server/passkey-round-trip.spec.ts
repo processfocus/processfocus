@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 
 import { existsSync } from "node:fs"
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type BrowserContext, type Page, chromium } from "@playwright/test"
@@ -31,6 +31,7 @@ import {
   SqliteAuthenticationDatabaseLive,
   SqliteOpenAuthStorageServiceLive,
 } from "@pf/sqlite-operations"
+import { cleanupTempPath } from "../../../../scripts/test-temp.mjs"
 import { describe, expect, it } from "bun:test"
 
 interface RegistrationCeremony {
@@ -83,7 +84,7 @@ const contendedLocalRuntime = Layer.unwrap(
   Effect.gen(function* () {
     const dir = yield* Effect.acquireRelease(
       Effect.promise(() => mkdtemp(join(tmpdir(), "passkey-round-trip-"))),
-      (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
+      (dir) => Effect.promise(() => cleanupTempPath(dir)),
     )
     const path = join(dir, "pf.db")
     yield* Effect.void.pipe(Effect.provide(DatabaseTestFile(path)))

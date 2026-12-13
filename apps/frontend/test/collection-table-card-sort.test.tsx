@@ -3,6 +3,7 @@ import { act } from "react"
 import { type Root, createRoot } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { CollectionTableHeaderRow } from "../components/collections/collection-table-header-row"
+import { PlatformLocaleContext } from "../components/platform-locale-context"
 
 describe("CollectionTableCard sortable headers", () => {
   let cleanupDom: (() => void) | undefined
@@ -24,45 +25,53 @@ describe("CollectionTableCard sortable headers", () => {
     vi.restoreAllMocks()
   })
 
-  test("renders sortable headers as accessible controls with reserved icon space", async () => {
-    const onSortChange = vi.fn()
+  test.each([
+    ["en", "Not sorted"],
+    ["nl-BE", "Niet gesorteerd"],
+  ])(
+    "keeps authored labels and sort keys with %s instructions",
+    async (readerLocale, instruction) => {
+      const onSortChange = vi.fn()
 
-    await act(async () => {
-      root.render(
-        <table>
-          <thead>
-            <CollectionTableHeaderRow
-              columns={[
-                {
-                  key: "name",
-                  label: "Name",
-                  sortable: true,
-                  sortDirection: null,
-                  render: (item: { readonly name: string }) => item.name,
-                },
-              ]}
-              onSortChange={onSortChange}
-            />
-          </thead>
-        </table>,
-      )
-    })
+      await act(async () => {
+        root.render(
+          <PlatformLocaleContext.Provider value={{ readerLocale }}>
+            <table>
+              <thead>
+                <CollectionTableHeaderRow
+                  columns={[
+                    {
+                      key: "name",
+                      label: "Save",
+                      sortable: true,
+                      sortDirection: null,
+                      render: (item: { readonly name: string }) => item.name,
+                    },
+                  ]}
+                  onSortChange={onSortChange}
+                />
+              </thead>
+            </table>
+          </PlatformLocaleContext.Provider>,
+        )
+      })
 
-    const header = container.querySelector("th")
-    const button = container.querySelector("th button")
-    const iconSlot = container.querySelector("th button span:nth-child(2)")
+      const header = container.querySelector("th")
+      const button = container.querySelector("th button")
+      const iconSlot = container.querySelector("th button span:nth-child(2)")
 
-    expect(header?.getAttribute("aria-sort")).toBe("none")
-    expect(button?.textContent).toContain("Name")
-    expect(button?.textContent).toContain("Not sorted")
-    expect(iconSlot).not.toBeNull()
+      expect(header?.getAttribute("aria-sort")).toBe("none")
+      expect(button?.textContent).toContain("Save")
+      expect(button?.textContent).toContain(instruction)
+      expect(iconSlot).not.toBeNull()
 
-    await act(async () => {
-      button?.click()
-    })
+      await act(async () => {
+        button?.click()
+      })
 
-    expect(onSortChange).toHaveBeenCalledWith("name")
-  })
+      expect(onSortChange).toHaveBeenCalledWith("name")
+    },
+  )
 
   test("shows active ascending and descending sort state", async () => {
     await act(async () => {

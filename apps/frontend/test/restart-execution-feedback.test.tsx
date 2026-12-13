@@ -2,7 +2,6 @@ import { JSDOM } from "jsdom"
 import { act } from "react"
 import { type Root, createRoot } from "react-dom/client"
 import { RestartExecutionFeedback } from "../app/(protected)/executions/restart-execution-feedback"
-import { RESTART_EXECUTION_PENDING_LABEL } from "../lib/restart-execution-action"
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 
 describe("RestartExecutionFeedback", () => {
@@ -50,7 +49,7 @@ describe("RestartExecutionFeedback", () => {
     expect(feedback?.getAttribute("role")).toBe("status")
     expect(feedback?.getAttribute("aria-live")).toBe("polite")
     expect(feedback?.getAttribute("aria-busy")).toBe("true")
-    expect(feedback?.textContent).toBe(RESTART_EXECUTION_PENDING_LABEL)
+    expect(feedback?.textContent).toBe("Restarting...")
   })
 
   test("presents a visible success confirmation", async () => {
@@ -60,7 +59,7 @@ describe("RestartExecutionFeedback", () => {
           isRestarting={false}
           outcome={{
             type: "success",
-            message: "Restarted 2 failed step(s)",
+            message: "Restarted 2 failed steps",
           }}
         />,
       )
@@ -71,7 +70,7 @@ describe("RestartExecutionFeedback", () => {
     )
     expect(feedback?.getAttribute("role")).toBe("status")
     expect(feedback?.getAttribute("aria-busy")).toBe("false")
-    expect(feedback?.textContent).toBe("Restarted 2 failed step(s)")
+    expect(feedback?.textContent).toBe("Restarted 2 failed steps")
   })
 
   test("presents a resolver error as an alert", async () => {

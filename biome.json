@@ -126,6 +126,29 @@
   },
   "overrides": [
     {
+      "includes": [
+        "apps/frontend/lib/auth/providers.ts",
+        "apps/frontend/lib/auth/ssr-session.ts",
+        "apps/frontend/lib/backend-http.ts",
+        "apps/frontend/lib/graphql/server-client.ts",
+        "packages/graphql-api/src/lib/jwks.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "fetch": "Use the Effect HttpClient for Process Focus backend calls."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["apps/frontend-e2e/src/steps/**"],
       "linter": {
         "rules": {

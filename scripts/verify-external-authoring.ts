@@ -1,9 +1,10 @@
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { cp, mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { Result, Schema } from "effect"
 import { isForm, isOrganisation } from "../packages/process/src/lib/brands"
+import { cleanupTempPath } from "./test-temp.mjs"
 
 const fixture = resolve("fixtures/external-authoring")
 const pfcli = resolve("cli/pfcli/src/main.ts")
@@ -111,5 +112,5 @@ try {
   )
     throw new Error("Host accepted invalid packaged plugin input")
 } finally {
-  await rm(directory, { recursive: true, force: true })
+  await cleanupTempPath(directory)
 }

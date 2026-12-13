@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { NodeFileSystem } from "@effect/platform-node"
@@ -34,6 +34,7 @@ import { transformSchemaWithAuthDirective } from "../../../../packages/graphql-a
 import { createResolverExecutor } from "../../../../packages/graphql-api/src/lib/resolver-utils"
 import { systemSchema } from "../../../../packages/graphql-api/src/lib/system-resolvers"
 import type { UserContext } from "../../../../packages/graphql-api/src/lib/types"
+import { cleanupTempPathSync } from "../../../../scripts/test-temp.mjs"
 import { sqliteDbCase } from "../test-support/graphql-db-matrix"
 import {
   type EnqueuedJob,
@@ -264,6 +265,6 @@ test("pforg restarts a failed execution through Yoga/Cedar and the runtime worke
   } finally {
     server?.stop(true)
     await runtime.dispose()
-    rmSync(root, { recursive: true, force: true })
+    cleanupTempPathSync(root)
   }
 }, 30_000)

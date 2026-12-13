@@ -44,7 +44,6 @@ import {
   EmailField,
   FileField,
   FormDefault,
-  type FormValue,
   ListField,
   LookupField,
   NumberFieldFrom,
@@ -803,7 +802,7 @@ const makeOptionalSubmissionOrganisation = (
     display: TextField({ readOnly: true }),
     help: TextBlock("Help"),
   }
-  const fields = (resolved: FormValue<string> | undefined) => ({
+  const fields = (resolved: string | undefined) => ({
     count: NumberFieldFrom(
       NumberFromString,
       resolved === undefined ? {} : { default: resolved },
@@ -814,14 +813,14 @@ const makeOptionalSubmissionOrganisation = (
   })
   const start = new Form(process, "Start", {
     role: employee,
-    form: ({ value }) =>
-      fields(lazy ? value(() => defaultValue) : defaultValue),
+    form: Schema.Struct(fields(lazy ? undefined : defaultValue)),
+    bindings: () => (lazy ? { count: { default: defaultValue } } : {}),
   })
   const flow = process.start(start)
   const complete = new Form(flow, "Complete", {
     role: employee,
-    form: ({ value }) =>
-      fields(lazy ? value(() => defaultValue) : defaultValue),
+    form: Schema.Struct(fields(lazy ? undefined : defaultValue)),
+    bindings: () => (lazy ? { count: { default: defaultValue } } : {}),
   })
   flow.next(complete).end()
   return {

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto"
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { expect, test } from "bun:test"
 
 for (const args of [
@@ -89,6 +90,6 @@ test.each([
     expect(result.stderr.toString()).not.toContain("test-private-control-token")
     expect(existsSync(evidence)).toBe(false)
   } finally {
-    rmSync(root, { recursive: true, force: true })
+    cleanupTempPathSync(root)
   }
 })

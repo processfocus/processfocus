@@ -1,13 +1,14 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { findForbiddenDashboardClientChunkMatches } from "../scripts/assert-dashboard-client-chunks"
 import { afterEach, describe, expect, test } from "bun:test"
 
 let tempDir: string | undefined
 
 afterEach(() => {
-  if (tempDir) rmSync(tempDir, { recursive: true, force: true })
+  if (tempDir) cleanupTempPathSync(tempDir)
   tempDir = undefined
 })
 

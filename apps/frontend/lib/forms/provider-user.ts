@@ -7,58 +7,66 @@ import {
   TextField,
   Wrapper,
 } from "@pf/form-schema"
+import { getPlatformTranslator } from "@/lib/platform-translations"
 
 export const providerUserForm = (
   roles: readonly CheckboxGroupOption[],
   provider: string,
   taskAssignmentEmailAvailable: boolean,
+  t = getPlatformTranslator({}),
 ) =>
   Schema.Struct({
     identity: Wrapper(
       {
         explanation: TextBlock(
           provider === "passkey"
-            ? "First and last names can be edited here. Email remains read-only; full name is computed from the saved names."
-            : "Email and name come from the external identity provider and are read-only here.",
+            ? t(
+                "First and last names can be edited here. Email remains read-only; full name is computed from the saved names.",
+              )
+            : t(
+                "Email and name come from the external identity provider and are read-only here.",
+              ),
         ),
-        email: TextField({ label: "Email", readOnly: true }),
+        email: TextField({ label: t("Email"), readOnly: true }),
         firstName:
           provider === "passkey"
-            ? Schema.optional(TextField({ label: "First Name" }))
-            : TextField({ label: "First Name", readOnly: true }),
+            ? Schema.optional(TextField({ label: t("First Name") }))
+            : TextField({ label: t("First Name"), readOnly: true }),
         lastName:
           provider === "passkey"
-            ? Schema.optional(TextField({ label: "Last Name" }))
-            : TextField({ label: "Last Name", readOnly: true }),
+            ? Schema.optional(TextField({ label: t("Last Name") }))
+            : TextField({ label: t("Last Name"), readOnly: true }),
         fullName: TextField({
-          label: "Full Name (auto-computed)",
+          label: t("Full Name (auto-computed)"),
           readOnly: true,
         }),
       },
-      { label: "User Information" },
+      { label: t("User Information") },
     ),
     assignments: Wrapper(
       {
-        roleIds: CheckboxGroupField({ label: "Roles", options: roles }),
+        roleIds: CheckboxGroupField({ label: t("Roles"), options: roles }),
       },
-      { label: "Role Assignments" },
+      { label: t("Role Assignments") },
     ),
     notifications: Wrapper(
       {
         taskAssignmentEmail: BooleanField({
-          label: "Task Assignment Emails",
+          label: t("Task Assignment Emails"),
           description: taskAssignmentEmailAvailable
-            ? "Send email notifications when new tasks are assigned"
-            : "Email delivery is not configured.",
+            ? t("Send email notifications when new tasks are assigned")
+            : t("Email delivery is not configured."),
           readOnly: !taskAssignmentEmailAvailable,
           default: false,
         }),
         executionFailureEmail: BooleanField({
-          label: "Execution failures",
-          description: "Send email notifications for fatal execution failures",
+          label: t("Execution failures"),
+          description: t(
+            "Send email notifications for fatal execution failures",
+          ),
           default: false,
         }),
       },
-      { label: "Notification Preferences" },
+      { label: t("Notification Preferences") },
     ),
   })

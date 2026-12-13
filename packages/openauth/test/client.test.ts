@@ -1,8 +1,10 @@
+import { SignJWT, exportJWK, generateKeyPair } from "jose"
 import { object, string } from "valibot"
 import { createClient } from "../src/client.js"
 import {
   InvalidAccessTokenError,
   InvalidRefreshTokenError,
+  InvalidSubjectError,
   OAuthMetadataFetchError,
 } from "../src/error.js"
 import { DummyProvider } from "../src/provider/dummy.js"
@@ -270,6 +272,170 @@ describe("verify", () => {
         },
       },
     })
+  })
+})
+
+describe("configured JWKS endpoint", () => {
+  const issuer = "https://public-issuer.example.test"
+  const jwksUri = "https://same-colour.example.test/.well-known/jwks.json"
+
+  async function signingKey(kid: string) {
+    const { privateKey, publicKey } = await generateKeyPair("ES256")
+    const jwk = { ...await exportJWK(publicKey), kid }
+    const token = async (overrides: Record<string, unknown> = {}, keyId = kid) =>
+      new SignJWT({
+        iss: issuer,
+        aud: "dashboard",
+        exp: Math.floor(Date.now() / 1000) + 120,
+        mode: "access",
+        type: "user",
+        properties: { userID: "123" },
+        ...overrides,
+      }).setProtectedHeader({ alg: "ES256", kid: keyId }).sign(privateKey)
+    return { jwk, token }
+  }
+
+  test("shares concurrent cold requests and verifies every token against warm keys", async () => {
+    const key = await signingKey("current")
+    const fetch = mock(async (input: unknown) => {
+      expect(input).toBe(jwksUri)
+      return Response.json({ keys: [key.jwk] })
+    })
+    const client = createClient({
+      issuer,
+      clientID: "dashboard",
+      jwksUri,
+      fetch,
+    })
+    const valid = await key.token()
+    const cold = await Promise.all([
+      client.verify(subjects, valid),
+      client.verify(subjects, valid),
+    ])
+    expect(cold.map((result) => result.err)).toEqual([undefined, undefined])
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect((await client.verify(subjects, valid)).err).toBeUndefined()
+
+    const other = await signingKey("other")
+    for (const token of [
+      await other.token({}, key.jwk.kid),
+      await key.token({ iss: jwksUri }),
+      await key.token({ aud: "different-client" }),
+      await key.token({ exp: 1 }),
+    ]) {
+      expect((await client.verify(subjects, token)).err).toBeInstanceOf(InvalidAccessTokenError)
+    }
+    const invalidSubject = await key.token({ properties: { userID: 123 } })
+    expect((await client.verify(subjects, invalidSubject)).err).toBeInstanceOf(InvalidSubjectError)
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  test("shares one refresh when a key rotates during the cold JWKS read", async () => {
+    const current = await signingKey("current")
+    const rotated = await signingKey("rotated")
+    const originalToken = await current.token()
+    const rotatedToken = await rotated.token()
+    const missingKid = await current.token({}, "not-published")
+    const initialRead = Promise.withResolvers<Response>()
+    const fetch = mock(async () =>
+      Response.json({ keys: [current.jwk, rotated.jwk] }),
+    ).mockImplementationOnce(() => initialRead.promise)
+    const client = createClient({ issuer, clientID: "dashboard", jwksUri, fetch })
+
+    const original = client.verify(subjects, originalToken)
+    const initialResponse = Response.json({ keys: [current.jwk] })
+    const verifications = Promise.all([
+      original,
+      client.verify(subjects, rotatedToken),
+      client.verify(subjects, rotatedToken),
+      client.verify(subjects, missingKid),
+    ])
+    initialRead.resolve(initialResponse)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect((await verifications).map((result) => result.err)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      expect.any(InvalidAccessTokenError),
+    ])
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  test("deduplicates rotation, bounds unknown-key refreshes, and retries after an outage", async () => {
+    const current = await signingKey("current")
+    const rotated = await signingKey("rotated")
+    const later = await signingKey("later")
+    let keys = [current.jwk]
+    let unavailable = false
+    const fetch = mock(async (input: unknown) => {
+      expect(input).toBe(jwksUri)
+      return unavailable
+        ? new Response(null, { status: 503, headers: { "Retry-After": "120" } })
+        : Response.json({ keys })
+    })
+    const client = createClient({ issuer, clientID: "dashboard", jwksUri, fetch })
+    const originalToken = await current.token()
+    expect((await client.verify(subjects, originalToken)).err).toBeUndefined()
+    expect(fetch).toHaveBeenCalledTimes(1)
+
+    keys = [current.jwk, rotated.jwk]
+    const rotatedToken = await rotated.token()
+    const results = await Promise.all([
+      client.verify(subjects, rotatedToken),
+      client.verify(subjects, rotatedToken),
+    ])
+    expect(results.map((result) => result.err)).toEqual([undefined, undefined])
+    expect(fetch).toHaveBeenCalledTimes(2)
+
+    const laterToken = await later.token()
+    keys = [current.jwk, rotated.jwk, later.jwk]
+    expect((await client.verify(subjects, laterToken)).err).toBeInstanceOf(OAuthMetadataFetchError)
+    expect(fetch).toHaveBeenCalledTimes(2)
+
+    setSystemTime(Date.now() + 31_000)
+    unavailable = true
+    const outage = await Promise.all([
+      client.verify(subjects, laterToken),
+      client.verify(subjects, laterToken),
+    ])
+    expect(outage.map((result) => result.err)).toEqual([
+      expect.any(OAuthMetadataFetchError),
+      expect.any(OAuthMetadataFetchError),
+    ])
+    expect((await client.verify(subjects, originalToken)).err).toBeUndefined()
+    expect((await client.verify(subjects, laterToken)).err).toBeInstanceOf(OAuthMetadataFetchError)
+    expect(fetch).toHaveBeenCalledTimes(3)
+
+    setSystemTime(Date.now() + 31_000)
+    unavailable = false
+    keys = [later.jwk]
+    expect((await client.verify(subjects, laterToken)).err).toBeUndefined()
+    expect(fetch).toHaveBeenCalledTimes(4)
+  })
+
+  test("does not reuse keys removed by a scheduled reload during the refresh cooldown", async () => {
+    const current = await signingKey("current")
+    const rotated = await signingKey("rotated")
+    let keys = [current.jwk]
+    const client = createClient({
+      issuer,
+      clientID: "dashboard",
+      jwksUri,
+      verificationCacheMaxAgeMs: 1_000,
+      fetch: async () => Response.json({ keys }),
+    })
+    const originalToken = await current.token()
+    const rotatedToken = await rotated.token()
+    expect((await client.verify(subjects, originalToken)).err).toBeUndefined()
+    keys = [current.jwk, rotated.jwk]
+    expect((await client.verify(subjects, rotatedToken)).err).toBeUndefined()
+
+    setSystemTime(Date.now() + 2_000)
+    keys = [rotated.jwk]
+    expect((await client.verify(subjects, rotatedToken)).err).toBeUndefined()
+    expect((await client.verify(subjects, originalToken)).err).toBeInstanceOf(OAuthMetadataFetchError)
+    setSystemTime(Date.now() + 31_000)
+    expect((await client.verify(subjects, originalToken)).err).toBeInstanceOf(InvalidAccessTokenError)
   })
 })
 

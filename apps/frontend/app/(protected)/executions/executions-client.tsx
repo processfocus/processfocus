@@ -1,6 +1,8 @@
 "use client"
+
 import type { Collection } from "@tanstack/db"
 import { useLiveQuery } from "@tanstack/react-db"
+import type { TFunction } from "i18next"
 import { ChevronLeft } from "lucide-react"
 import Image from "next/image"
 import Link from "next/link"
@@ -9,6 +11,7 @@ import { Suspense, use, useRef, useState } from "react"
 import { deepEqual } from "rxdb/plugins/utils"
 import { DateTimeDisplay } from "@pf/shadcn-components/date-time-display"
 import { ExecutionCardMenu } from "./execution-card-menu"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { ProcessWorkflowLink } from "@/components/process-workflow-link"
 import { TabPill } from "@/components/ui/tab-pill"
 import { WithoutWaitingBadge } from "@/components/without-waiting-badge"
@@ -57,6 +60,8 @@ function parseExecutionTabKey(value: string | null): ExecutionTabKey | null {
 }
 
 function ExecutionsSkeleton() {
+  const t = usePlatformTranslator()
+
   return (
     <div className="flex-1 overflow-y-auto">
       <section className="space-y-6">
@@ -65,10 +70,10 @@ function ExecutionsSkeleton() {
             <div className="text-center">
               <output
                 className="inline-block h-8 w-8 animate-spin rounded-full border-4 border-solid border-blue-600 border-r-transparent motion-reduce:animate-[spin_1.5s_linear_infinite]"
-                aria-label="Loading executions"
+                aria-label={t("Loading executions")}
               />
               <p className="mt-4 text-sm text-slate-500 dark:text-slate-400">
-                Loading executions...
+                {t("Loading executions...")}
               </p>
             </div>
           </div>
@@ -92,6 +97,7 @@ function ExecutionsPageInner({
   onMobileBack?: () => void
 }) {
   "use memo"
+  const t = usePlatformTranslator()
 
   const executionCollection = use(collectionPromise)
   const { initialSync, retryInitialSync } = useExecutionCollection()
@@ -244,14 +250,16 @@ function ExecutionsPageInner({
     initialSync.status === "error" ? (
       <div role="alert" className="rounded-2xl border border-amber-300 p-6">
         <p>
-          Executions could not finish loading. Check your connection and retry.
+          {t(
+            "Executions could not finish loading. Check your connection and retry.",
+          )}
         </p>
         <button
           type="button"
           onClick={retryInitialSync}
           className="mt-2 font-semibold text-blue-600"
         >
-          Retry loading executions
+          {t("Retry loading executions")}
         </button>
       </div>
     ) : null
@@ -265,38 +273,38 @@ function ExecutionsPageInner({
       {syncError}
       {!resultsComplete && !syncError && (
         <p role="status" className="text-sm text-slate-500">
-          Loading executions…
+          {t("Loading executions...")}
         </p>
       )}
       {!isMobileDetailRoute && (
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900/60">
           <div className="flex flex-wrap items-center gap-2">
             <TabPill
-              label="In Progress"
+              label={t("In Progress")}
               count={runningCount}
               active={tab === "in-progress"}
               onClick={() => handleSelectTab("in-progress")}
             />
             <TabPill
-              label="Completed"
+              label={t("Completed")}
               count={completedCount}
               active={tab === "completed"}
               onClick={() => handleSelectTab("completed")}
             />
             <TabPill
-              label="Failed"
+              label={t("Failed")}
               count={failedCount}
               active={tab === "failed"}
               onClick={() => handleSelectTab("failed")}
             />
             <TabPill
-              label="All"
+              label={t("All")}
               count={executions.length}
               active={tab === "all"}
               onClick={() => handleSelectTab("all")}
             />
             <TabPill
-              label="Not started"
+              label={t("Not started")}
               count={
                 executions.filter((e) => e.status === "Not started").length
               }
@@ -315,8 +323,10 @@ function ExecutionsPageInner({
           />
         ) : !resultsComplete ? null : (
           <EmptyState
-            title="Execution not found"
-            description="This execution is no longer available or you no longer have access to it."
+            title={t("Execution not found")}
+            description={t(
+              "This execution is no longer available or you no longer have access to it.",
+            )}
           />
         )
       ) : filtered.length === 0 ? (
@@ -324,13 +334,15 @@ function ExecutionsPageInner({
           <EmptyState
             title={
               executions.length === 0
-                ? "No executions in this view"
-                : "No matching executions"
+                ? t("No executions in this view")
+                : t("No matching executions")
             }
             description={
               executions.length === 0
-                ? "Start a process from the catalog to see live executions."
-                : "There are no executions matching the selected filter. Choose another filter to see executions."
+                ? t("Start a process from the catalog to see live executions.")
+                : t(
+                    "There are no executions matching the selected filter. Choose another filter to see executions.",
+                  )
             }
           />
         ) : null
@@ -361,14 +373,33 @@ function ExecutionsPageInner({
             <LiveExecutionDetail execution={selectedExecution} />
           ) : isRouteExecutionMissing && resultsComplete ? (
             <EmptyState
-              title="Execution not found"
-              description="This execution is no longer available or you no longer have access to it."
+              title={t("Execution not found")}
+              description={t(
+                "This execution is no longer available or you no longer have access to it.",
+              )}
             />
           ) : null}
         </div>
       )}
     </section>
   )
+}
+
+function executionStatusLabel(status: ExecutionStatus, t: TFunction) {
+  switch (status) {
+    case "Running":
+      return t("Running")
+    case "Completed":
+      return t("Completed")
+    case "Failed":
+      return t("Failed")
+    case "Abandoned":
+      return t("Abandoned")
+    case "Not started":
+      return t("Not started")
+    default:
+      return status
+  }
 }
 
 function ExecutionListCard({
@@ -381,6 +412,7 @@ function ExecutionListCard({
   onSelect: () => void
 }) {
   "use memo"
+  const t = usePlatformTranslator()
 
   const waitingStep = execution.steps.find(
     (step) =>
@@ -426,29 +458,32 @@ function ExecutionListCard({
                 executionStatusTheme.Running,
             )}
           >
-            {execution.status}
+            {executionStatusLabel(execution.status, t)}
           </span>
         </div>
       </div>
       <p className="text-sm text-slate-500 dark:text-slate-400">
         {execution.status === "Completed"
-          ? "Finished"
-          : `Step ${execution.completedSteps} of ${execution.totalSteps}`}
+          ? t("Finished")
+          : t("Step {{step}} of {{total}}", {
+              step: execution.completedSteps,
+              total: execution.totalSteps,
+            })}
       </p>
       <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
         <span>
-          Started{" "}
+          {t("Started")}{" "}
           <DateTimeDisplay kind="timestamp" value={execution.startedAt} />
         </span>
         <span>
           {execution.status === "Completed" && execution.finishedAt ? (
             <>
-              Completed{" "}
+              {t("Completed")}{" "}
               <DateTimeDisplay kind="timestamp" value={execution.finishedAt} />
             </>
           ) : (
             <>
-              Last activity{" "}
+              {t("Last activity")}{" "}
               <DateTimeDisplay kind="timestamp" value={execution.updatedAt} />
             </>
           )}
@@ -465,7 +500,7 @@ function ExecutionListCard({
             )}
           >
             {waitingStep.status === "Correction Required"
-              ? `Correction required: ${waitingStep.name}`
+              ? t("Correction required: {{name}}", { name: waitingStep.name })
               : waitingStep.name}
           </span>
         </div>
@@ -536,7 +571,41 @@ interface ExecutionData {
   steps: readonly ExecutionStep[]
 }
 
+// Deadline activity arrives as one line per deadline. Keep authored names and timestamps intact.
+function deadlineActivity(text: string, t: TFunction) {
+  return text
+    .split("\n")
+    .map((line) => {
+      const match =
+        /^Deadline (.*): (pending|triggered|disarmed)(?: (.+))?; due (.+)$/.exec(
+          line,
+        )
+      if (!match) return line
+      const [, name, activity, at, due] = match
+      switch (activity) {
+        case "pending":
+          return t("Deadline {{name}}: pending; due {{due}}", { name, due })
+        case "triggered":
+          return t("Deadline {{name}}: triggered {{at}}; due {{due}}", {
+            name,
+            at,
+            due,
+          })
+        case "disarmed":
+          return t("Deadline {{name}}: disarmed {{at}}; due {{due}}", {
+            name,
+            at,
+            due,
+          })
+        default:
+          return line
+      }
+    })
+    .join("\n")
+}
+
 function renderTimeline(
+  t: TFunction,
   steps: readonly ExecutionStep[],
   renderStep: (step: ExecutionStep) => React.ReactNode,
 ) {
@@ -552,7 +621,11 @@ function renderTimeline(
         <li key={first.id}>
           <details>
             <summary className="w-fit cursor-pointer rounded-lg bg-emerald-100 px-3 py-1.5 text-sm font-semibold text-emerald-900 hover:bg-emerald-200 dark:bg-emerald-900/60 dark:text-emerald-100 dark:hover:bg-emerald-900">
-              {completedSystemSteps.length} completed system steps
+              {t("{{count}} completed system step", {
+                count: completedSystemSteps.length,
+                defaultValue_one: "{{count}} completed system step",
+                defaultValue_other: "{{count}} completed system steps",
+              })}
             </summary>
             <ul className="mt-3 space-y-4 pl-3">
               {completedSystemSteps.map(renderStep)}
@@ -618,6 +691,7 @@ function getParticipants(steps: readonly ExecutionStep[]) {
 
 function LiveExecutionDetail({ execution }: { execution: ExecutionData }) {
   "use memo"
+  const t = usePlatformTranslator()
 
   // Find current waiting step for display
   const currentWaitingStep = execution.steps.find(
@@ -635,12 +709,16 @@ function LiveExecutionDetail({ execution }: { execution: ExecutionData }) {
             {execution.withoutWaiting && <WithoutWaitingBadge />}
           </h3>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Started{" "}
-            <DateTimeDisplay kind="timestamp" value={execution.startedAt} />.
+            {t("Started")}{" "}
+            <DateTimeDisplay kind="timestamp" value={execution.startedAt} />.{" "}
             {currentWaitingStep?.status === "Correction Required"
-              ? ` Correction required on ${currentWaitingStep.name}.`
+              ? t("Correction required on {{name}}.", {
+                  name: currentWaitingStep.name,
+                })
               : currentWaitingStep?.providerUser
-                ? ` Current assignee: ${currentWaitingStep.providerUser.firstName} ${currentWaitingStep.providerUser.lastName}`
+                ? t("Current assignee: {{name}}", {
+                    name: `${currentWaitingStep.providerUser.firstName} ${currentWaitingStep.providerUser.lastName}`,
+                  })
                 : ""}
           </p>
         </div>
@@ -652,7 +730,7 @@ function LiveExecutionDetail({ execution }: { execution: ExecutionData }) {
                 executionStatusTheme.Running,
             )}
           >
-            {execution.status}
+            {executionStatusLabel(execution.status, t)}
           </span>
           <ProcessWorkflowLink
             processName={execution.processName}
@@ -664,7 +742,7 @@ function LiveExecutionDetail({ execution }: { execution: ExecutionData }) {
       {/* Progress */}
       {execution.status === "Not started" && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-800 dark:border-amber-900/40 dark:bg-amber-950/20 dark:text-amber-200">
-          <h4 className="text-sm font-semibold">Not started</h4>
+          <h4 className="text-sm font-semibold">{t("Not started")}</h4>
           <p className="mt-2 text-sm">{execution.notStartedReason}</p>
         </div>
       )}
@@ -672,12 +750,12 @@ function LiveExecutionDetail({ execution }: { execution: ExecutionData }) {
         (execution.failureReason || failedStep) && (
           <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-rose-800 dark:border-rose-900/40 dark:bg-rose-950/20 dark:text-rose-200">
             <h4 className="text-sm font-semibold tracking-wide uppercase">
-              Failure
+              {t("Failure")}
             </h4>
             <p className="mt-2 text-sm leading-relaxed">
               {execution.failureReason ??
                 failedStep?.failureReason ??
-                "A system step failed."}
+                t("A system step failed.")}
             </p>
           </div>
         )}
@@ -685,22 +763,22 @@ function LiveExecutionDetail({ execution }: { execution: ExecutionData }) {
       {execution.status === "Abandoned" && (
         <div className="rounded-2xl border border-slate-300 bg-slate-100 p-4 text-slate-700 dark:border-slate-600 dark:bg-slate-800/40 dark:text-slate-300">
           <h4 className="text-sm font-semibold tracking-wide uppercase">
-            Abandoned
+            {t("Abandoned")}
           </h4>
           <p className="mt-2 text-sm leading-relaxed">
-            {execution.abandonedReason || "This execution was abandoned."}
+            {execution.abandonedReason || t("This execution was abandoned.")}
           </p>
         </div>
       )}
 
       <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-900/60">
         <h4 className="text-sm font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-          Progress
+          {t("Progress")}
         </h4>
         <div className="mt-4 space-y-3">
           <div className="flex items-center justify-between text-sm">
             <span className="text-slate-600 dark:text-slate-300">
-              Steps completed
+              {t("Steps completed")}
             </span>
             <span className="font-semibold text-slate-900 dark:text-slate-100">
               {execution.completedSteps} / {execution.totalSteps}
@@ -721,10 +799,13 @@ function LiveExecutionDetail({ execution }: { execution: ExecutionData }) {
       {execution.steps.length > 0 && (
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-900/60">
           <h4 className="text-sm font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-            Timeline
+            {t("Timeline")}
           </h4>
           <ul className="mt-4 space-y-4">
-            {renderTimeline(execution.steps, (step) => {
+            {renderTimeline(t, execution.steps, (step) => {
+              const participant =
+                step.providerUser &&
+                `${step.providerUser.firstName} ${step.providerUser.lastName}`
               const isEmbeddedSubmission =
                 step.submittedViaEmbeddedForm === true
               const hasExternalSubmitterEmail =
@@ -768,7 +849,7 @@ function LiveExecutionDetail({ execution }: { execution: ExecutionData }) {
                     {/* External submissions can have internal roles but external submitters. */}
                     {showExternalSubmissionInfo ? (
                       <span className="rounded-full bg-cyan-500/10 px-2 py-0.5 text-[11px] font-semibold text-cyan-700 dark:text-cyan-300">
-                        External Participant
+                        {t("External Participant")}
                       </span>
                     ) : step.assignedProviderUserEmail ? (
                       <span className="rounded-full bg-blue-500/10 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:text-blue-300">
@@ -788,38 +869,46 @@ function LiveExecutionDetail({ execution }: { execution: ExecutionData }) {
                   {showExternalSubmissionInfo && hasExternalSubmitterEmail ? (
                     <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
                       {step.status === "Waiting"
-                        ? "Waiting for"
+                        ? t("Waiting for {{name}}", {
+                            name: step.externalSubmitterEmail,
+                          })
                         : isEmbeddedSubmission
-                          ? "Submitted via embedded form by"
-                          : "Submitted by"}{" "}
-                      {step.externalSubmitterEmail}
+                          ? t("Submitted via embedded form by {{name}}", {
+                              name: step.externalSubmitterEmail,
+                            })
+                          : t("Submitted by {{name}}", {
+                              name: step.externalSubmitterEmail,
+                            })}
                     </p>
                   ) : isEmbeddedSubmission &&
                     step.status !== "Interrupted" &&
                     step.status !== "Waiting" &&
                     step.status !== "Correction Required" ? (
                     <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                      Submitted via embedded form (no email recorded)
+                      {t("Submitted via embedded form (no email recorded)")}
                     </p>
                   ) : !showExternalSubmissionInfo && step.providerUser ? (
                     <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
                       {step.status === "Completed"
-                        ? "Completed by"
+                        ? t("Completed by {{name}}", { name: participant })
                         : step.status === "Failed"
-                          ? "Failed at"
+                          ? t("Failed at {{name}}", { name: participant })
                           : step.status === "Correction Required"
-                            ? "Correction assigned to"
-                            : "Assigned to"}{" "}
-                      {step.providerUser.firstName} {step.providerUser.lastName}
+                            ? t("Correction assigned to {{name}}", {
+                                name: participant,
+                              })
+                            : t("Assigned to {{name}}", { name: participant })}
                     </p>
                   ) : step.status === "Correction Required" && step.role ? (
                     <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                      Correction assigned to {step.role.name}
+                      {t("Correction assigned to {{name}}", {
+                        name: step.role.name,
+                      })}
                     </p>
                   ) : null}
                   {step.deadlineActivity && (
                     <p className="mt-1 whitespace-pre-line text-sm text-amber-700 dark:text-amber-400">
-                      {step.deadlineActivity}
+                      {deadlineActivity(step.deadlineActivity, t)}
                     </p>
                   )}
                   {step.status === "Failed" && step.failureReason && (
@@ -829,12 +918,14 @@ function LiveExecutionDetail({ execution }: { execution: ExecutionData }) {
                   )}
                   {step.status === "Not started" && (
                     <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
-                      Not started: {step.notStartedReason}
+                      {t("Not started: {{reason}}", {
+                        reason: step.notStartedReason ?? "",
+                      })}
                     </p>
                   )}
                   {step.status === "Interrupted" && (
                     <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                      Interrupted
+                      {t("Interrupted")}
                     </p>
                   )}
                   {step.status === "Correction Required" &&
@@ -846,7 +937,7 @@ function LiveExecutionDetail({ execution }: { execution: ExecutionData }) {
                   <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
                     {step.startedAt && step.status !== "Not started" && (
                       <span>
-                        Started{" "}
+                        {t("Started")}{" "}
                         <DateTimeDisplay
                           kind="timestamp"
                           value={step.startedAt}
@@ -856,10 +947,10 @@ function LiveExecutionDetail({ execution }: { execution: ExecutionData }) {
                     {step.completedAt && (
                       <span>
                         {step.status === "Not started"
-                          ? "Not started"
+                          ? t("Not started")
                           : step.status === "Failed"
-                            ? "Failed"
-                            : "Completed"}{" "}
+                            ? t("Failed")
+                            : t("Completed")}{" "}
                         <DateTimeDisplay
                           kind="timestamp"
                           value={step.completedAt}
@@ -879,7 +970,7 @@ function LiveExecutionDetail({ execution }: { execution: ExecutionData }) {
         {/* Participants */}
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-900/60">
           <h4 className="text-sm font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-            Participants
+            {t("Participants")}
           </h4>
           <div className="mt-3 space-y-2">
             {providerUsers.map((step) => (
@@ -901,16 +992,18 @@ function LiveExecutionDetail({ execution }: { execution: ExecutionData }) {
                 className="flex items-center justify-between rounded-xl border border-dashed border-slate-300 bg-white px-3 py-2 text-sm text-slate-500 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-400"
               >
                 <span className="italic">
-                  Waiting for{" "}
-                  {step.externalSubmitterEmail ??
-                    step.assignedProviderUserEmail ??
-                    step.role.name}
+                  {t("Waiting for {{name}}", {
+                    name:
+                      step.externalSubmitterEmail ??
+                      step.assignedProviderUserEmail ??
+                      step.role.name,
+                  })}
                 </span>
               </div>
             ))}
             {providerUsers.length === 0 && waitingRoles.length === 0 && (
               <p className="text-sm text-slate-500 dark:text-slate-400">
-                No participants yet
+                {t("No participants yet")}
               </p>
             )}
           </div>
@@ -919,18 +1012,18 @@ function LiveExecutionDetail({ execution }: { execution: ExecutionData }) {
         {/* State Snapshot */}
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-900/60">
           <h4 className="text-sm font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-            State snapshot
+            {t("State snapshot")}
           </h4>
           <dl className="mt-3 grid grid-cols-2 gap-3 text-sm text-slate-600 dark:text-slate-300">
             <div>
               <dt className="text-xs tracking-wide text-slate-400 uppercase dark:text-slate-500">
                 {execution.status === "Abandoned"
-                  ? "Abandoned"
+                  ? t("Abandoned")
                   : execution.status === "Not started"
-                    ? "Not started"
+                    ? t("Not started")
                     : execution.finishedAt
-                      ? "Completed"
-                      : "Estimated completion"}
+                      ? t("Completed")
+                      : t("Estimated completion")}
               </dt>
               <dd>
                 {execution.finishedAt ? (
@@ -945,13 +1038,13 @@ function LiveExecutionDetail({ execution }: { execution: ExecutionData }) {
                     initialMode="browser-local"
                   />
                 ) : (
-                  "N/A"
+                  t("N/A")
                 )}
               </dd>
             </div>
             <div>
               <dt className="text-xs tracking-wide text-slate-400 uppercase dark:text-slate-500">
-                SLA target
+                {t("SLA target")}
               </dt>
               <dd>
                 {execution.slaTargetAt ? (
@@ -961,7 +1054,7 @@ function LiveExecutionDetail({ execution }: { execution: ExecutionData }) {
                     initialMode="browser-local"
                   />
                 ) : (
-                  "Not set"
+                  t("Not set")
                 )}
               </dd>
             </div>
@@ -980,6 +1073,7 @@ function MobileExecutionDetail({
   onBack: () => void
 }) {
   "use memo"
+  const t = usePlatformTranslator()
 
   const touchStartX = useRef<number | null>(null)
   const touchStartY = useRef<number | null>(null)
@@ -1044,11 +1138,11 @@ function MobileExecutionDetail({
           className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-50"
         >
           <ChevronLeft className="h-4 w-4" />
-          Back
+          {t("Back")}
         </button>
         <div className="min-w-0">
           <p className="text-[11px] font-semibold tracking-[0.18em] text-slate-400 uppercase dark:text-slate-500">
-            Execution detail
+            {t("Execution detail")}
           </p>
           <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
             {execution.processName}
@@ -1113,6 +1207,7 @@ function isExternalParticipantStep(step: ExecutionStep) {
 
 function ExternalParticipantChip({ email }: { email: string | undefined }) {
   "use memo"
+  const t = usePlatformTranslator()
 
   return (
     <div className="flex items-center gap-2 rounded-full border border-cyan-400/50 bg-cyan-400/10 py-1 pl-2 pr-3 text-xs text-cyan-700 dark:border-cyan-400/30 dark:bg-cyan-400/10 dark:text-cyan-200">
@@ -1120,9 +1215,9 @@ function ExternalParticipantChip({ email }: { email: string | undefined }) {
         EXT
       </span>
       <div>
-        <p className="font-semibold">External Participant</p>
+        <p className="font-semibold">{t("External Participant")}</p>
         <p className="text-[11px] text-cyan-800/80 dark:text-cyan-200/80">
-          {email ?? "Embedded form"}
+          {email ?? t("Embedded form")}
         </p>
       </div>
     </div>
@@ -1225,6 +1320,7 @@ function EmptyState({
   description: string
 }) {
   "use memo"
+  const t = usePlatformTranslator()
 
   return (
     <div className="col-span-full flex flex-col items-center justify-center rounded-3xl border border-dashed border-slate-300 bg-white/60 p-12 text-center dark:border-slate-700 dark:bg-slate-900/40">
@@ -1238,7 +1334,7 @@ function EmptyState({
         href="/processes"
         className="mt-5 rounded-full bg-blue-600 px-5 py-2 text-sm font-semibold text-white shadow hover:bg-blue-500"
       >
-        Browse processes
+        {t("Browse processes")}
       </Link>
     </div>
   )

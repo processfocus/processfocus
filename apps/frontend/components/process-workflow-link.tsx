@@ -3,6 +3,7 @@
 import { Info } from "lucide-react"
 import Link from "next/link"
 import { useState } from "react"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { toUrlPath } from "@/lib/utils"
 
 export function ProcessWorkflowLink({
@@ -12,12 +13,16 @@ export function ProcessWorkflowLink({
   processName: string
   processPath: string | undefined
 }) {
+  const t = usePlatformTranslator()
+
   const [prefetchOnIntent, setPrefetchOnIntent] = useState(false)
   const urlPath = processPath ? toUrlPath(processPath) : ""
 
   if (!urlPath) return null
 
-  const accessibleName = `View workflow information for ${processName}`
+  const accessibleName = t("View workflow information for {{name}}", {
+    name: processName,
+  })
 
   return (
     <Link

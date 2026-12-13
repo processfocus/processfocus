@@ -107,6 +107,7 @@ export class InputValidationError extends Data.TaggedError(
   "InputValidationError",
 )<{
   readonly errors: ValidationError[]
+  readonly platformErrorIndexes?: readonly number[]
 }> {
   override get message(): string {
     if (this.errors.length === 1) {

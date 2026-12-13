@@ -3,7 +3,6 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec"
 import type { Collection } from "@tanstack/db"
 import { Schema } from "effect"
-import { ClientError } from "graphql-request"
 import { Suspense, use, useCallback, useRef } from "react"
 import type { FieldError, FormActionsContext } from "@pf/form"
 import { EffectSchemaForm } from "@pf/form/effect-schema-form"
@@ -13,21 +12,15 @@ import { Button } from "@pf/shadcn-components"
 import { getNoSchemaStartActionLabels } from "../lib/start-process-actions"
 import { ProcessSubmitButton } from "./process-submit-button"
 import { BrowserFormDefinition } from "@/components/browser-form-definition"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { findProcessDraft, useProcessDraft } from "@/hooks/use-process-draft"
 import type { DraftProcessExecutionDocType } from "@/lib/collections/draft-process-execution"
 import {
   DraftProcessCollectionProvider,
   useDraftProcessCollection,
 } from "@/lib/collections/draft-process-execution-collection-provider"
+import { submissionErrors } from "@/lib/errors/get-display-error-message"
 import { useGraphqlClient } from "@/lib/graphql/client-provider"
-
-/**
- * Validation error from GraphQL error extensions
- */
-interface ValidationError {
-  field: string
-  message: string
-}
 
 /**
  * Response from start process mutation
@@ -86,6 +79,8 @@ function StartProcessFormInner({
   draftCollection,
   storageKey,
 }: StartProcessFormInnerProps) {
+  const t = usePlatformTranslator()
+
   const graphqlClient = useGraphqlClient()
   const submissionWithoutWaiting = useRef(false)
   const {
@@ -137,7 +132,6 @@ function StartProcessFormInner({
         ? { input: values, withoutWaiting }
         : { withoutWaiting }
 
-      let submissionError: unknown
       try {
         await graphqlClient.request<Record<string, StartProcessResponse>>(
           mutation,
@@ -147,37 +141,14 @@ function StartProcessFormInner({
         onClose("submitted")
         return
       } catch (error) {
-        submissionError = error
+        return submissionErrors(
+          error,
+          t("An error occurred while starting the process. Please try again."),
+          t,
+        )
       }
-
-      // Handle GraphQL errors with validation details
-      if (submissionError instanceof ClientError) {
-        const gqlError = submissionError.response.errors?.[0]
-        if (gqlError?.extensions?.["code"] === "InputValidationError") {
-          const validationErrors = gqlError.extensions["errors"] as
-            | ValidationError[]
-            | undefined
-          if (validationErrors && validationErrors.length > 0) {
-            // Return field errors to EffectSchemaForm for setting on fields
-            return validationErrors
-          }
-        }
-        // Other GraphQL error - return as form-level error
-        const errorMessage =
-          gqlError?.message ??
-          "An error occurred while starting the process. Please try again."
-        console.error("GraphQL submission error:", errorMessage)
-        return [{ field: "", message: errorMessage }]
-      }
-      // Non-GraphQL error - return as form-level error
-      const errorMessage =
-        submissionError instanceof Error
-          ? submissionError.message
-          : "An unexpected error occurred. Please try again."
-      console.error("Form submission error:", errorMessage)
-      return [{ field: "", message: errorMessage }]
     },
-    [graphqlClient, mutationName, inputTypeName, onClose, clear],
+    [t, graphqlClient, mutationName, inputTypeName, onClose, clear],
   )
 
   const renderActions = useCallback(
@@ -197,8 +168,8 @@ function StartProcessFormInner({
             }}
           >
             {draftCollection
-              ? "Discard"
-              : getNoSchemaStartActionLabels(totalFields).cancelLabel}
+              ? t("Discard")
+              : getNoSchemaStartActionLabels(totalFields, t).cancelLabel}
           </Button>
           <ProcessSubmitButton
             canSkipScheduleWaits={canSkipScheduleWaits}
@@ -213,6 +184,7 @@ function StartProcessFormInner({
       </div>
     ),
     [
+      t,
       canSkipScheduleWaits,
       clear,
       draftCollection,
@@ -275,6 +247,8 @@ export function StartProcessForm(props: StartProcessFormProps) {
 }
 
 function StartProcessWithDraft(props: StartProcessFormProps) {
+  const t = usePlatformTranslator()
+
   const { collectionPromise, db, initialSync, retryInitialSync } =
     useDraftProcessCollection()
   const draftCollection = use(collectionPromise)
@@ -282,9 +256,9 @@ function StartProcessWithDraft(props: StartProcessFormProps) {
   if (initialSync.status === "error") {
     return (
       <div role="alert">
-        <p>Couldn't load your last saved values.</p>
+        <p>{t("Couldn't load your last saved values.")}</p>
         <Button type="button" onClick={retryInitialSync}>
-          Retry
+          {t("Retry")}
         </Button>
       </div>
     )

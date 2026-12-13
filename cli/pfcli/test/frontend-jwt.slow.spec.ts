@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { existsSync, mkdtempSync, rmSync, unlinkSync } from "node:fs"
+import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -35,6 +35,7 @@ import {
   SqliteAuthenticationDatabaseLive,
   SqliteOpenAuthStorageServiceLive,
 } from "@pf/sqlite-operations"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { makePfcliSqlClientLayer } from "../src/utils/local-database-layer"
 import {
   captureStdout,
@@ -100,11 +101,7 @@ const decodeIssuedAt = (token: string): number => {
 }
 
 afterAll(() => {
-  for (const suffix of ["", "-wal", "-shm"]) {
-    const file = `${dbPath}${suffix}`
-    if (existsSync(file)) unlinkSync(file)
-  }
-  rmSync(orgRoot, { recursive: true, force: true })
+  cleanupTempPathSync(orgRoot)
 })
 
 describe("pfcli frontend JWT integration", () => {
@@ -160,7 +157,7 @@ describe("pfcli frontend JWT integration", () => {
 
       expect(output).toContain("Frontend JWT already exists")
     } finally {
-      rmSync(secondImportOrgRoot, { recursive: true, force: true })
+      cleanupTempPathSync(secondImportOrgRoot)
     }
 
     const tokenAfter = await withEnv(baseEnv, () =>
@@ -203,6 +200,7 @@ describe("pfcli frontend JWT integration", () => {
   it("imports and retrieves separate Cloud app credentials without replacing the legacy JWT", async () => {
     const root = mkdtempSync(join(tmpdir(), "pfcli-cloud-app-jwts-"))
     const databasePath = join(root, "db", "pf.db")
+    const cloudIssuer = "https://dev.backend.processfocus.com"
     try {
       await copySharedBuiltDemoArtifact(root)
       await copySharedImportedDemoDatabase(databasePath)
@@ -210,6 +208,7 @@ describe("pfcli frontend JWT integration", () => {
         {
           ...baseEnv,
           SQLITE_DATABASE_PATH: databasePath,
+          OAUTH_ISSUER_URL: cloudIssuer,
           OAUTH_CLIENT_ID: "wrong-environment-client",
           OAUTH_AUDIENCE: "wrong-environment-audience",
           PF_IMPORT_CLOUD_APP_JWTS: "true",
@@ -218,7 +217,7 @@ describe("pfcli frontend JWT integration", () => {
           const imported = await runPfcliInProcess(["import", root])
           expect(imported.status).toBe(0)
           const stored = new Map<string, string>()
-          for (const id of ["frontend", "dashboard", "console"]) {
+          for (const id of ["dashboard", "console"]) {
             const result = await runPfcliInProcess([
               "get-frontend-jwt",
               "--client-id",
@@ -230,18 +229,25 @@ describe("pfcli frontend JWT integration", () => {
             expect(
               JSON.parse(Buffer.from(payload!, "base64url").toString()),
             ).toMatchObject({
-              iss: "http://localhost:4020",
+              iss: cloudIssuer,
               aud: "graphql-api",
               properties: { clientId: id },
             })
             stored.set(id, result.output)
           }
-          expect(stored.get("frontend") === initialToken).toBe(true)
-          expect(new Set(stored.values()).size).toBe(3)
+          const legacy = await runPfcliInProcess([
+            "get-frontend-jwt",
+            "--client-id",
+            "frontend",
+            root,
+          ])
+          expect(legacy.status).toBe(0)
+          expect(legacy.output === initialToken).toBe(true)
+          expect(new Set(stored.values()).size).toBe(2)
         },
       )
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      cleanupTempPathSync(root)
     }
   }, 60_000)
 
@@ -468,7 +474,7 @@ describe("pfcli frontend JWT integration", () => {
           },
         )
       } finally {
-        rmSync(root, { recursive: true, force: true })
+        cleanupTempPathSync(root)
       }
     }, 120_000)
   }
@@ -510,11 +516,7 @@ describe("pfcli frontend JWT integration", () => {
         expect(String(error)).toContain("No frontend JWT found")
       })
     } finally {
-      for (const suffix of ["", "-wal", "-shm"]) {
-        const file = `${emptyDbPath}${suffix}`
-        if (existsSync(file)) unlinkSync(file)
-      }
-      rmSync(emptyOrgRoot, { recursive: true, force: true })
+      cleanupTempPathSync(emptyOrgRoot)
     }
   }, 60_000)
 })

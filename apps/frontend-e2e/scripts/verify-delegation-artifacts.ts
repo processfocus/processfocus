@@ -1,9 +1,10 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs"
+import { mkdtempSync, readFileSync, readdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 
 const root = resolve(import.meta.dirname, "../../..")
 const directory = mkdtempSync(join(tmpdir(), "pf-delegation-artifact-safety-"))
@@ -105,5 +106,5 @@ try {
     "Artifact safety passed: forced failure, clipboard cleanup, unchanged name, no canary disclosure, no page snapshot/trace/screenshot/video; unsafe CLI trace override rejected before disclosure.",
   )
 } finally {
-  rmSync(directory, { recursive: true, force: true })
+  cleanupTempPathSync(directory)
 }

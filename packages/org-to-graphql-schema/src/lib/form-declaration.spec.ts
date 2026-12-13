@@ -56,18 +56,13 @@ const fixture = (deferred: boolean) => {
   const form = deferred
     ? new Form(process, "submit", {
         ...props,
-        form: ({ value }) => ({
-          ...fields,
-          display: TextField({
-            readOnly: true,
-            default: value((_state, ctx) => {
-              calls++
-              if (ctx.process.executionId !== "actual")
-                throw new Error("synthetic context")
-              return "display"
-            }),
-          }),
-        }),
+        form: Schema.Struct(fields),
+        bindings: (_state, ctx) => {
+          calls++
+          if (ctx.process.executionId !== "actual")
+            throw new Error("synthetic context")
+          return { display: { default: "display" } }
+        },
       })
     : new Form(process, "submit", {
         ...props,

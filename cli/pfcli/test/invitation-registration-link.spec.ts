@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DateTime, Effect, Layer, Option } from "effect"
@@ -14,6 +14,7 @@ import {
   SqliteOpenAuthStorageServiceLive,
   SqliteSettingsQueriesLive,
 } from "@pf/sqlite-operations"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { resolveLocalRegistrationLinkFrontendOrigin } from "../src/commands/invitation-registration-link"
 import { makePfcliSqlClientLayer } from "../src/utils/local-database-layer"
 import { resolveLocalRegistrationLinkOrganisationScope } from "../src/utils/local-registration-link"
@@ -133,7 +134,7 @@ afterEach(() => {
 })
 
 afterAll(() => {
-  rmSync(orgRoot, { recursive: true, force: true })
+  cleanupTempPathSync(orgRoot)
 })
 
 describe("pfcli invitation registration-link", () => {

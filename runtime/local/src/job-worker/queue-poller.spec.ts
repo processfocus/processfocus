@@ -1,4 +1,3 @@
-import { existsSync, unlinkSync } from "node:fs"
 import { AcknowledgeError, QueueService } from "@processfocus/runtime"
 import { eq } from "drizzle-orm"
 import {
@@ -29,6 +28,7 @@ import {
   generateTempDbPath,
 } from "@pf/service-drizzle-sqlite/test-file"
 import { SqliteQueueServiceLive } from "@pf/sqlite-queue-service"
+import { cleanupTempPathSync } from "../../../../scripts/test-temp.mjs"
 import {
   claimNextLocalJob,
   createSingleQueuePoller,
@@ -62,12 +62,6 @@ const TestLayer = Layer.mergeAll(
   UserDetailsLive,
   DatabaseTest,
 )
-
-const deleteIfExists = (path: string) => {
-  if (existsSync(path)) {
-    unlinkSync(path)
-  }
-}
 
 describe("claimNextLocalJob", () => {
   it("does not take a writer lock when watched queues are idle", async () => {
@@ -104,9 +98,8 @@ describe("claimNextLocalJob", () => {
         program.pipe(Effect.provide(DatabaseTestFile(dbPath))),
       )
     } finally {
-      deleteIfExists(dbPath)
-      deleteIfExists(`${dbPath}-wal`)
-      deleteIfExists(`${dbPath}-shm`)
+      for (const suffix of ["", "-wal", "-shm"])
+        cleanupTempPathSync(`${dbPath}${suffix}`, { force: true })
     }
   }, 30_000)
 

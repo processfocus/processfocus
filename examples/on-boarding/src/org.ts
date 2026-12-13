@@ -5,7 +5,7 @@ import {
 import { Config, Effect } from "effect"
 import { AuthenticationConfig } from "@pf/auth-config"
 import { Invitation, Organisation, Role } from "@pf/process"
-import { OnBoarding } from "./on-boarding"
+import { OnBoarding } from "./processes/on-boarding"
 
 export const org = new Organisation({
   name: "Org",

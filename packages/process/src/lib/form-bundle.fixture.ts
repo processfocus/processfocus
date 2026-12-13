@@ -22,12 +22,11 @@ const process = new Process(unit, "process", {
 export const form = new Form(process, "submit", {
   role,
   forEach: { items: () => Effect.succeed([{ name: "actual item" }]) },
-  form: ({ value }) => ({
-    name: TextField({
-      default: value(
-        (_state, ctx, item) => `${ctx.process.executionId}:${item.name}`,
-      ),
-    }),
+  bindings: (_state, ctx, item) => ({
+    name: { default: `${ctx.process.executionId}:${item.name}` },
+  }),
+  form: Schema.Struct({
+    name: TextField(),
     accepted: Schema.Boolean,
     amount: NumberFieldFrom(NumberFromString),
     approved: BooleanField({ required: true }),

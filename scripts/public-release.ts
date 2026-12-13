@@ -7,7 +7,6 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
-  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs"
@@ -22,6 +21,7 @@ import {
   record,
   releaseConfiguration,
 } from "../tools/public-release/policy"
+import { cleanupTempPathSync } from "./test-temp.mjs"
 
 const run = (args: string[], cwd = process.cwd()): string => {
   const [command, ...rest] = args
@@ -191,7 +191,7 @@ export const packRelease = (
       run([join(consumer, "node_modules/.bin/pfcli"), "--help"], consumer),
     )
   } finally {
-    rmSync(consumer, { recursive: true, force: true })
+    cleanupTempPathSync(consumer)
   }
   return packages
 }

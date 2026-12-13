@@ -8,6 +8,7 @@ import {
   useEffect,
   useState,
 } from "react"
+import { useTranslation } from "./translation"
 import { cn } from "./utils/utils"
 
 export type DateTimeDisplayMode =
@@ -139,7 +140,7 @@ function absolute(
 
 function relative(date: Date, now: number, locale: string) {
   const seconds = (date.getTime() - now) / 1000
-  if (Math.abs(seconds) < 10) return "just now"
+
   const units: readonly [Intl.RelativeTimeFormatUnit, number][] = [
     ["year", 31_536_000],
     ["month", 2_592_000],
@@ -158,14 +159,14 @@ function relative(date: Date, now: number, locale: string) {
   )
 }
 
-const modeNames: Record<DateTimeDisplayMode, string> = {
-  relative: "Relative time",
-  "browser-local": "Browser-local time",
-  "event-local": "Event-local time",
-  utc: "UTC",
-}
-
 export function DateTimeDisplay(props: DateTimeDisplayProps) {
+  const t = useTranslation()
+  const modeNames: Record<DateTimeDisplayMode, string> = {
+    relative: t("Relative time"),
+    "browser-local": t("Browser-local time"),
+    "event-local": t("Event-local time"),
+    utc: "UTC",
+  }
   const environment = useContext(Environment)
   const [mode, setMode] = useState<DateTimeDisplayMode>(
     props.kind === "timestamp" ? (props.initialMode ?? "relative") : "relative",
@@ -191,8 +192,9 @@ export function DateTimeDisplay(props: DateTimeDisplayProps) {
       "DateTimeDisplay requires DateTimeDisplayProvider with a serialized initialNow",
     )
   if (invalid || !date)
-    return <span className={props.className}>Invalid date</span>
-  const { locale, timeZone, now, hydrated } = environment
+    return <span className={props.className}>{t("Invalid date")}</span>
+  const { timeZone, now, hydrated } = environment
+  const locale = t.locale ?? environment.locale
   if (props.kind === "calendar-date") {
     return (
       <time className={props.className} dateTime={props.value}>
@@ -225,12 +227,14 @@ export function DateTimeDisplay(props: DateTimeDisplayProps) {
   const seconds = props.seconds ?? false
   const text =
     current === "relative"
-      ? relative(date, now, locale)
+      ? Math.abs(date.getTime() - now) < 10000
+        ? t("just now")
+        : relative(date, now, locale)
       : absolute(date, locale, zones[current], seconds)
   const exact = absolute(date, locale, timeZone, seconds)
   const currentName =
     current === "browser-local" && !hydrated
-      ? "UTC (browser-local time pending)"
+      ? t("UTC (browser-local time pending)")
       : modeNames[current]
   return (
     <Tooltip.Root>
@@ -241,7 +245,11 @@ export function DateTimeDisplay(props: DateTimeDisplayProps) {
             "cursor-pointer rounded-sm text-left hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
             props.className,
           )}
-          aria-label={`${text}. ${currentName}. Show ${modeNames[next]}.`}
+          aria-label={t("{{text}}. {{current}}. Show {{next}}.", {
+            text,
+            current: currentName,
+            next: modeNames[next],
+          })}
           onClick={(event) => {
             event.stopPropagation()
             setMode(next)
@@ -264,8 +272,10 @@ export function DateTimeDisplay(props: DateTimeDisplayProps) {
           collisionPadding={8}
           className="z-50 max-w-[min(20rem,var(--radix-tooltip-content-available-width))] rounded-md bg-popover px-3 py-1.5 text-sm text-popover-foreground shadow-md"
         >
-          {hydrated ? "Browser-local" : "UTC (browser-local time pending)"}:{" "}
-          {exact}
+          {hydrated
+            ? t("Browser-local")
+            : t("UTC (browser-local time pending)")}
+          : {exact}
         </Tooltip.Content>
       </Tooltip.Portal>
     </Tooltip.Root>

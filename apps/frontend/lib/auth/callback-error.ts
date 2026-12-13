@@ -1,3 +1,5 @@
+import { getPlatformTranslator } from "@/lib/platform-translations"
+
 const dummyExistingUserRequiredPrefix =
   "Dummy login requires an existing user, but the given bypass user "
 const dummyExistingUserRequiredSuffix =
@@ -22,5 +24,11 @@ export const getDummyBypassUserForAuthCallback = (
       )
     : null
 
-export const getDummyBypassUserMissingMessage = (email: string): string =>
-  `${dummyExistingUserRequiredPrefix}${email}${dummyExistingUserRequiredSuffix}`
+export const getDummyBypassUserMissingMessage = (
+  email: string,
+  t = getPlatformTranslator({}),
+): string =>
+  t(
+    "Dummy login requires an existing user, but the given bypass user {{email}} does not exist in the database. Please set PF_BYPASS_AUTH to a valid user.",
+    { email },
+  )

@@ -1,7 +1,7 @@
-import {
-  RESTART_EXECUTION_PENDING_LABEL,
-  type RestartExecutionOutcome,
-} from "@/lib/restart-execution-action"
+"use client"
+
+import { usePlatformTranslator } from "@/components/platform-locale-context"
+import type { RestartExecutionOutcome } from "@/lib/restart-execution-action"
 import { cn } from "@/lib/utils"
 
 /**
@@ -15,6 +15,8 @@ export function RestartExecutionFeedback({
   readonly isRestarting: boolean
   readonly outcome: RestartExecutionOutcome | null
 }) {
+  const t = usePlatformTranslator()
+
   if (!isRestarting && outcome === null) {
     return null
   }
@@ -32,9 +34,7 @@ export function RestartExecutionFeedback({
         outcome?.type === "error" && "text-rose-600 dark:text-rose-400",
       )}
     >
-      {isRestarting
-        ? RESTART_EXECUTION_PENDING_LABEL
-        : (outcome?.message ?? null)}
+      {isRestarting ? t("Restarting...") : (outcome?.message ?? null)}
     </div>
   )
 }

@@ -112,11 +112,13 @@ export const toGraphQLError = (error: unknown): GraphQLError => {
     const validationError = error as unknown as {
       message: string
       errors: Array<{ field: string; message: string }>
+      platformErrorIndexes?: readonly number[]
     }
     return new GraphQLError(validationError.message, {
       extensions: toSerializableGraphQLExtensions({
         code: "InputValidationError",
         errors: validationError.errors,
+        platformErrorIndexes: validationError.platformErrorIndexes,
       }),
     })
   }

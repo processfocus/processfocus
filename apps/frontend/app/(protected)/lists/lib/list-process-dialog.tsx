@@ -5,6 +5,7 @@ import { useMemo, useState } from "react"
 import { parseListReturnDestination } from "./list-refresh"
 import { useReturnToList } from "./list-refresh-provider"
 import StartProcessModalClient from "@/app/(protected)/processes/@modal/(.)start/[...startStepPath]/client"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 
 const startPrefix = "/processes/start/"
 
@@ -48,6 +49,7 @@ function RetainedListProcessDialog({
   readonly startStepPath: string
   readonly sourceRecordId: string | null
 }) {
+  const t = usePlatformTranslator()
   const returnToList = useReturnToList(true)
   const [initiator] = useState(() =>
     typeof document === "undefined" ? null : document.activeElement,
@@ -57,8 +59,10 @@ function RetainedListProcessDialog({
       startStepPath={startStepPath}
       description={
         sourceRecordId
-          ? `Start a process for List record ${sourceRecordId}`
-          : "Start a process"
+          ? t("Start a process for List record {{sourceRecordId}}", {
+              sourceRecordId,
+            })
+          : t("Start a process")
       }
       onClose={returnToList}
       onCloseAutoFocus={(event) => {

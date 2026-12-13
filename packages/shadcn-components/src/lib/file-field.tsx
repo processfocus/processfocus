@@ -4,6 +4,7 @@ import type { StandardSchemaV1Issue } from "@tanstack/react-form"
 import { useCallback, useRef, useState } from "react"
 import { useFileUpload } from "./file-upload-context"
 import { useFieldContext, useFormContext } from "./form-context"
+import { type Translate, useTranslation } from "./translation"
 import { Button } from "./ui/button"
 import { Field, FieldDescription, FieldError, FieldLabel } from "./ui/field"
 import { cn } from "./utils/utils"
@@ -18,6 +19,7 @@ const contentTypeFor = (file: File): string => {
 }
 
 const uploadFile = (
+  t: Translate,
   file: File,
   uploadUrl: string,
   contentType: string,
@@ -35,20 +37,17 @@ const uploadFile = (
         resolve()
         return
       }
-      reject(new Error(`Upload failed with status ${xhr.status}`))
+      reject(
+        new Error(
+          t("Upload failed with status {{status}}", { status: xhr.status }),
+        ),
+      )
     })
-    xhr.addEventListener("error", () => reject(new Error("Upload failed")))
+    xhr.addEventListener("error", () => reject(new Error(t("Upload failed"))))
     xhr.open("PUT", uploadUrl)
     xhr.setRequestHeader("Content-Type", contentType)
     xhr.send(file)
   })
-
-const uploadErrorMessage = (error: unknown): string => {
-  if (error instanceof Error) {
-    return error.message
-  }
-  return "Upload failed"
-}
 
 export function FileField({
   label,
@@ -67,6 +66,7 @@ export function FileField({
   documentStore: string
   stepPath: string
 }) {
+  const t = useTranslation()
   const field = useFieldContext<string>()
   const form = useFormContext()
   const fileUpload = useFileUpload()
@@ -103,7 +103,9 @@ export function FileField({
       // Client-side size validation
       if (maxSize != null && file.size > maxSize) {
         const maxMB = (maxSize / 1_000_000).toFixed(0)
-        setUploadError(`File exceeds maximum size of ${maxMB} MB`)
+        setUploadError(
+          t("File exceeds maximum size of {{maxMB}} MB", { maxMB }),
+        )
         setStatus("error")
         return
       }
@@ -123,7 +125,7 @@ export function FileField({
         .then(({ fileId, uploadUrl }) => {
           // Step 2: Upload file
           setStatus("uploading")
-          return uploadFile(file, uploadUrl, contentType, setProgress).then(
+          return uploadFile(t, file, uploadUrl, contentType, setProgress).then(
             () => {
               // Step 3: Set the fileId on the form field
               setStatus("done")
@@ -133,11 +135,13 @@ export function FileField({
           )
         })
         .catch((error) => {
-          setUploadError(uploadErrorMessage(error))
+          setUploadError(
+            error instanceof Error ? error.message : t("Upload failed"),
+          )
           setStatus("error")
         })
     },
-    [fileUpload, field, maxSize, documentStore, stepPath],
+    [t, fileUpload, field, maxSize, documentStore, stepPath],
   )
 
   const handleInputChange = useCallback(
@@ -213,7 +217,7 @@ export function FileField({
               d="M12 16V4m0 0l-4 4m4-4l4 4M4 20h16"
             />
           </svg>
-          Choose file...
+          {t("Choose file...")}
         </Button>
       )}
 
@@ -243,8 +247,8 @@ export function FileField({
             </svg>
             <span className="truncate text-muted-foreground">
               {status === "requesting"
-                ? "Preparing upload..."
-                : `Uploading ${fileName}`}
+                ? t("Preparing upload...")
+                : t("Uploading {{fileName}}", { fileName: fileName ?? "" })}
             </span>
           </div>
           {status === "uploading" && (
@@ -306,7 +310,7 @@ export function FileField({
               onClick={handleRemove}
               className="h-auto shrink-0 px-2 py-1 text-xs"
             >
-              Remove
+              {t("Remove")}
             </Button>
           )}
         </div>

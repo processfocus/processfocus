@@ -1,6 +1,7 @@
 import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { expect, mock, test } from "bun:test"
 
 mock.module("next/server", () => ({ connection: async () => {} }))
@@ -70,6 +71,6 @@ test("streams committed GraphQL revisions to a Dashboard opened before its first
       if (previous[key] === undefined) delete process.env[key]
       else process.env[key] = previous[key]
     }
-    rmSync(org, { recursive: true, force: true })
+    cleanupTempPathSync(org)
   }
 })

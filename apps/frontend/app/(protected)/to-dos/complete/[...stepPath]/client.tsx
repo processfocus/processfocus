@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation"
 import { useCallback } from "react"
 import { CompleteTodoForm } from "../../components/complete-todo-form"
 import { FormSkeleton } from "@/app/(protected)/processes/components/start-process-form"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { useFormMetadata } from "@/hooks/use-form-metadata"
+import { getDisplayErrorMessage } from "@/lib/errors/get-display-error-message"
 
 interface CompleteTodoClientProps {
   todoId: string | undefined
@@ -18,6 +20,7 @@ export default function CompleteTodoClient({
   stepPath,
   stepName,
 }: CompleteTodoClientProps) {
+  const t = usePlatformTranslator()
   const router = useRouter()
 
   // Fetch form metadata via GraphQL, passing todoId for state-based defaults
@@ -30,7 +33,7 @@ export default function CompleteTodoClient({
     router.push("/to-dos")
   }, [router])
 
-  const processName = formMetadata?.processName ?? "Loading..."
+  const processName = formMetadata?.processName ?? t("Loading...")
   const displayStepName = formMetadata?.stepName ?? stepName
 
   if (isLoading) {
@@ -45,10 +48,10 @@ export default function CompleteTodoClient({
                   prefetch={false}
                   className="hover:text-slate-700 dark:hover:text-slate-200"
                 >
-                  To-dos
+                  {t("To-dos")}
                 </Link>
                 <span>/</span>
-                <span>Loading...</span>
+                <span>{t("Loading...")}</span>
               </div>
               <h1 className="mt-2 text-3xl font-semibold text-slate-900 dark:text-slate-50">
                 {stepName}
@@ -68,11 +71,14 @@ export default function CompleteTodoClient({
           <div className="rounded-2xl border border-rose-200 bg-rose-50 p-8 shadow-sm dark:border-rose-800 dark:bg-rose-900/20">
             <div className="mb-6">
               <h1 className="text-3xl font-semibold text-rose-900 dark:text-rose-100">
-                Unable to Load Form
+                {t("Unable to Load Form")}
               </h1>
               <p className="mt-2 text-sm text-rose-600 dark:text-rose-400">
-                {error?.message ??
-                  "You may not have permission to access this step."}
+                {getDisplayErrorMessage(
+                  error,
+                  t("You may not have permission to access this step."),
+                  t,
+                )}
               </p>
             </div>
             <button
@@ -80,7 +86,7 @@ export default function CompleteTodoClient({
               onClick={handleClose}
               className="rounded-full bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-rose-500"
             >
-              Go Back
+              {t("Go Back")}
             </button>
           </div>
         </div>
@@ -99,7 +105,7 @@ export default function CompleteTodoClient({
                 prefetch={false}
                 className="hover:text-slate-700 dark:hover:text-slate-200"
               >
-                To-dos
+                {t("To-dos")}
               </Link>
               <span>/</span>
               <span>{processName}</span>
@@ -108,7 +114,7 @@ export default function CompleteTodoClient({
               {displayStepName}
             </h1>
             <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-              Complete this step to continue the process.
+              {t("Complete this step to continue the process.")}
             </p>
           </div>
 

@@ -271,22 +271,19 @@ describe("Form", () => {
       let formFnState: unknown = null
 
       // Define annotation symbols (same as form-schema uses)
-      const FormDefault = Symbol.for("pf/form/annotation/Default")
       const FormReadOnly = Symbol.for("pf/form/annotation/ReadOnly")
 
       const flow = process.start(submitForm)
       const approveForm = new Form(flow, "approve", {
         role: mockRole,
-        form: ({ value }) => ({
-          requestedDates: ES.String.annotate({
-            [FormReadOnly]: true,
-            [FormDefault]: value((state) => {
-              formFnState = state
-              return state.dates
-            }),
-          }),
+        form: ES.Struct({
+          requestedDates: ES.String.annotate({ [FormReadOnly]: true }),
           approved: ES.Boolean,
         }),
+        bindings: (state) => {
+          formFnState = state
+          return { requestedDates: { default: state.dates } }
+        },
       })
 
       // Construction must not resolve defaults against fictitious state.
@@ -328,21 +325,14 @@ describe("Form", () => {
 
       const flow = process.start(step1).next(step2)
 
-      // Define annotation symbol (same as form-schema uses)
-      const FormDefault = Symbol.for("pf/form/annotation/Default")
-
       // new Form with flow scope infers accumulated state { firstName, lastName, email }
       const approveForm = new Form(flow, "approve", {
         role: mockRole,
-        form: ({ value }) => ({
-          summary: ES.String.annotate({
-            // Type-safe access to all accumulated state
-            [FormDefault]: value(
-              (state) =>
-                `${state.firstName} ${state.lastName} <${state.email}>`,
-            ),
-          }),
-          approved: ES.Boolean,
+        form: ES.Struct({ summary: ES.String, approved: ES.Boolean }),
+        bindings: (state) => ({
+          summary: {
+            default: `${state.firstName} ${state.lastName} <${state.email}>`,
+          },
         }),
       })
 
@@ -752,20 +742,17 @@ describe("Form", () => {
       // Downstream form gets state with flat keys (no wrapper nesting)
       const nextForm = new Form(flow, "next", {
         role: mockRole,
-        form: ({ value }) => ({
-          done: BooleanField({
-            default: value((state) => {
-              // Type-level check: state should have flat keys
-              state.firstName satisfies string
-              state.lastName satisfies string
-              state.email satisfies string
-              // @ts-expect-error - wrapper key should NOT exist in state
-              state.section
+        form: ES.Struct({ done: BooleanField() }),
+        bindings: (state) => {
+          // Type-level check: state should have flat keys
+          state.firstName satisfies string
+          state.lastName satisfies string
+          state.email satisfies string
+          // @ts-expect-error - wrapper key should NOT exist in state
+          state.section
 
-              return false
-            }),
-          }),
-        }),
+          return { done: { default: false } }
+        },
       })
 
       expect(nextForm.output).toBeDefined()
@@ -793,21 +780,18 @@ describe("Form", () => {
       // typeof state.X is resolved at the type level — no runtime access.
       const nextForm = new Form(flow, "next", {
         role: mockRole,
-        form: ({ value }) => ({
-          done: BooleanField({
-            default: value((state) => {
-              // Positive: address preserves nested struct shape
-              null as unknown as typeof state.address satisfies {
-                readonly street: string
-                readonly city: string
-              }
-              // @ts-expect-error - street should NOT be a top-level key
-              state.street
+        form: ES.Struct({ done: BooleanField() }),
+        bindings: (state) => {
+          // Positive: address preserves nested struct shape
+          null as unknown as typeof state.address satisfies {
+            readonly street: string
+            readonly city: string
+          }
+          // @ts-expect-error - street should NOT be a top-level key
+          state.street
 
-              return false
-            }),
-          }),
-        }),
+          return { done: { default: false } }
+        },
       })
 
       expect(nextForm.output).toBeDefined()

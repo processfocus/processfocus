@@ -138,6 +138,7 @@
         "@modelcontextprotocol/sdk",
         "rxjs",
         "graphql-request",
+        "undici",
         "i18next",
         "next",
         "ulidx",

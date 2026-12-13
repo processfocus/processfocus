@@ -7,6 +7,9 @@ import { getEffectiveGraphqlEndpoint } from "@pf/frontend-endpoints/port-files"
 import { Given, Then, When, appDialog, test } from "./fixtures"
 
 const { After } = createBdd(test)
+const demoForms = "src/forms/org-forms.ts"
+const demoOrdersList = "src/lists/purchase-orders.ts"
+
 const liveOrg = (state: Map<string, unknown>): string => {
   const org = state.get("liveOrg")
   if (typeof org !== "string") throw new Error("Missing disposable watched org")
@@ -37,7 +40,7 @@ Given("I can edit the disposable watched organisation", ({ scenarioState }) => {
     throw new Error("Expected the suite's disposable demo copy")
   }
   const sources = new Map(
-    ["src/org.ts", "src/org-forms.ts", "cedar/ci.cedar"].map((file) => {
+    ["src/org.ts", demoForms, demoOrdersList, "cedar/ci.cedar"].map((file) => {
       const path = join(org, file)
       return [path, readFileSync(path, "utf8")]
     }),
@@ -72,7 +75,7 @@ const editSource = (
 }
 
 const catalogProbe = `
-import { NodeStep } from "@pf/process"
+import { Form, NodeStep, Process } from "@pf/process"
 const catalogProbe = new Process(org, "live-catalog-probe", {
   name: "Live Catalog Probe",
   purpose: "Exercise local catalogue updates",
@@ -248,7 +251,7 @@ When(
     const org = liveOrg(scenarioState)
     editSource(
       org,
-      "src/org-forms.ts",
+      demoForms,
       (source) => `${source}
 export const liveRequest = ES.Struct({
   subject: ES.String.annotate({ title: "Live subject" }),
@@ -271,22 +274,31 @@ permit (
 );
 `,
     )
+    editSource(org, demoOrdersList, (source) =>
+      source
+        .replace(
+          'import { purchaseOrdersForm } from "../forms/org-forms"',
+          'import { liveOrderCreate, purchaseOrdersForm } from "../forms/org-forms"',
+        )
+        .replace(
+          "    form: () => purchaseOrdersForm.fields,",
+          `    create: {
+      form: () => liveOrderCreate.fields,
+      browser: { entrypoint: "${demoForms}", exportName: "liveOrderCreate" },
+      submit: (input) => Effect.gen(function* () {
+        const ops = yield* DemoOperations
+        return yield* ops.createPurchaseOrder(input)
+      }).pipe(Effect.orDie),
+    },
+    form: () => purchaseOrdersForm.fields,`,
+        ),
+    )
     editSource(
       org,
       "src/org.ts",
-      (source) => `${source.replace(
-        "  form: () => purchaseOrdersForm.fields,",
-        `  create: {
-    form: () => liveOrderCreate.fields,
-    browser: { entrypoint: "src/org-forms.ts", exportName: "liveOrderCreate" },
-    submit: (input) => Effect.gen(function* () {
-      const ops = yield* DemoOperations
-      return yield* ops.createPurchaseOrder(input)
-    }).pipe(Effect.orDie),
-  },
-  form: () => purchaseOrdersForm.fields,`,
-      )}
-import { liveRequest, liveOrderCreate } from "./org-forms"
+      (source) => `${source}
+import { Form, Process } from "@pf/process"
+import { liveRequest } from "./forms/org-forms"
 
 const liveProcess = new Process(org, "live-form-request", {
   name: "Live Form Request",
@@ -295,7 +307,7 @@ const liveProcess = new Process(org, "live-form-request", {
 const liveRequestForm = {
   purpose: "Capture details of a live request",
   form: liveRequest,
-  browser: { entrypoint: "src/org-forms.ts", exportName: "liveRequest" },
+  browser: { entrypoint: "${demoForms}", exportName: "liveRequest" },
   role: employee,
 }
 liveProcess
@@ -312,7 +324,7 @@ When(
   async ({ scenarioState }) => {
     const org = liveOrg(scenarioState)
     await saveAndWaitForGraphql(org, () => {
-      editSource(org, "src/org-forms.ts", (source) =>
+      editSource(org, demoForms, (source) =>
         source
           .replace('title: "Order item"', 'title: "New order item"')
           .replace('title: "Item"', 'title: "Edit order item"')

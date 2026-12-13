@@ -1,7 +1,7 @@
-import { rmSync } from "node:fs"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 
 export const cleanupTestDatabase = (dbPath: string): void => {
   for (const suffix of ["", "-wal", "-shm", "-tshm", "-twal"]) {
-    rmSync(`${dbPath}${suffix}`, { force: true })
+    cleanupTempPathSync(`${dbPath}${suffix}`, { force: true })
   }
 }

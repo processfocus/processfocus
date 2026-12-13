@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { ORGANISATION_FRONTEND_MANIFEST_VERSION } from "@pf/frontend-manifest"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 
 const emptyProcesses = { documentation: [] }
 const postHogModule = "@processfocus/plugin-posthog/register-client"
@@ -45,7 +46,7 @@ describe("frontend manifest store", () => {
     }
 
     if (tempDir) {
-      rmSync(tempDir, { force: true, recursive: true })
+      cleanupTempPathSync(tempDir)
       tempDir = undefined
     }
 

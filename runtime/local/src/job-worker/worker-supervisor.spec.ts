@@ -1,9 +1,10 @@
-import { mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, unlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DateTime, Effect, Fiber, Result, Schema } from "effect"
 import * as schema from "@pf/drizzle-sqlite"
 import { TypedSqliteDrizzle } from "@pf/service-drizzle-sqlite"
+import { cleanupTempPath } from "../../../../scripts/test-temp.mjs"
 import {
   createSupervisedQueueTable,
   supervisedQueueLayer,
@@ -108,7 +109,7 @@ it("preserves Bun source-watch reload and reaps the live worker on shutdown", as
     expect((await state()).health).toBe("stopped")
   } finally {
     if (fiber) await Effect.runPromise(Fiber.interrupt(fiber))
-    await rm(directory, { force: true, recursive: true })
+    await cleanupTempPath(directory)
   }
 }, 30_000)
 
@@ -132,7 +133,7 @@ it("reports failed readiness instead of a healthy idle worker", async () => {
     expect(state.detail).toContain("before readiness")
     expect(state.restarts).toBe(0)
   } finally {
-    await rm(directory, { force: true, recursive: true })
+    await cleanupTempPath(directory)
   }
 })
 
@@ -334,7 +335,7 @@ for (const scenario of ["non-cooperative", "blocking", "cleanup", "ack"]) {
       )
     } finally {
       if (fiber) await Effect.runPromise(Fiber.interrupt(fiber))
-      await rm(directory, { force: true, recursive: true })
+      await cleanupTempPath(directory)
     }
   }, 30_000)
 }

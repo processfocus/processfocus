@@ -9,35 +9,43 @@ export { getIssuerUrl, validateFrontendJwtIssuer }
 
 const VERIFICATION_CACHE_MAX_AGE_MS = 60 * 10 * 1000
 
-interface CachedAuthClient {
+interface CachedAuthClient
+  extends ReturnType<typeof getFrontendAuthClientConfig> {
   client: Client
-  jwt: string
-  issuer: string
 }
 
-let cachedAuthClient: CachedAuthClient | undefined
+declare global {
+  var pfDashboardAuthClient: CachedAuthClient | undefined
+}
 
 export const getAuthClient = (): Client => {
-  const { jwt, issuer } = getFrontendAuthClientConfig()
+  const config = getFrontendAuthClientConfig()
+  const cachedAuthClient = globalThis.pfDashboardAuthClient
 
   if (
     cachedAuthClient &&
-    cachedAuthClient.jwt === jwt &&
-    cachedAuthClient.issuer === issuer
+    cachedAuthClient.jwt === config.jwt &&
+    cachedAuthClient.issuer === config.issuer &&
+    cachedAuthClient.jwksUri === config.jwksUri
   ) {
     return cachedAuthClient.client
   }
 
   const client = createClient({
-    jwt,
-    issuer,
+    ...config,
+    fetch: async (url, init) => {
+      if (url !== config.jwksUri) return fetch(url, init)
+      const { requestBackend } = await import("@/lib/backend-http")
+      return requestBackend(url, init)
+    },
     verificationCacheMaxAgeMs: VERIFICATION_CACHE_MAX_AGE_MS,
   })
 
-  cachedAuthClient = {
+  // OpenNext loads separate proxy/render bundles in the same Node process.
+  // Share the client and its keys, never a verification or authority result.
+  globalThis.pfDashboardAuthClient = {
+    ...config,
     client,
-    jwt,
-    issuer,
   }
   return client
 }

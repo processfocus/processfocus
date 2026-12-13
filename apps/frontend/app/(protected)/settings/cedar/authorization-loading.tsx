@@ -1,9 +1,12 @@
+"use client"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 export function AuthorizationLoading() {
+  const t = usePlatformTranslator()
   return (
     <div
       className="flex min-h-0 flex-1 gap-8 overflow-hidden"
       role="status"
-      aria-label="Loading authorisation content"
+      aria-label={t("Loading authorisation content")}
     >
       <div
         className="w-56 shrink-0 space-y-3 border-r border-slate-200 pr-4 dark:border-slate-800"

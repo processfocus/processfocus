@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto"
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import type { ExecutionArgs } from "@envelop/types"
@@ -82,6 +82,7 @@ import { SqliteDelegationDatabaseLive } from "../../../packages/sqlite-operation
 import { TestLayer } from "../../../packages/sqlite-operations/test/auth-server.fixture"
 import { SqliteQueueServiceLive } from "../../../packages/sqlite-queue-service/src/index"
 import { TodoSummaryComputationLive } from "../../../packages/todo-summary/src/index"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { DraftProcessEventsLive } from "../src/services/draft-process-events"
 import { ExecutionEventsLive } from "../src/services/execution-events"
 import {
@@ -825,4 +826,4 @@ graphqlServer.stop(true)
 controlServer.stop(true)
 authServer.stop(true)
 await runtime.dispose()
-rmSync(runtimeRoot, { recursive: true, force: true })
+cleanupTempPathSync(runtimeRoot)

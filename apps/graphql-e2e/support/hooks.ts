@@ -1,11 +1,9 @@
 import { type ChildProcess, spawn } from "node:child_process"
-import { existsSync, rmSync, unlinkSync } from "node:fs"
 import {
   cp,
   mkdir,
   mkdtemp,
   readFile,
-  rm,
   rmdir,
   writeFile,
 } from "node:fs/promises"
@@ -21,6 +19,10 @@ import {
   BeforeStep,
   setDefaultTimeout,
 } from "@cucumber/cucumber"
+import {
+  cleanupTempPath,
+  cleanupTempPathSync,
+} from "../../../scripts/test-temp.mjs"
 import { renewWorkloadToken } from "./auth-helpers"
 import { prepareLifecycleOrganisation } from "./lifecycle-fixture"
 import { withPausedLocalWorker } from "./local-worker-pause"
@@ -127,11 +129,11 @@ const cleanupLifecycleFiles = async () => {
     portReservations.delete(dir)
   }
   for (const dir of lifecycleActionDirectories) {
-    await rm(dir, { recursive: true, force: true })
+    await cleanupTempPath(dir)
     lifecycleActionDirectories.delete(dir)
   }
   if (lifecycleOrgPath !== null) {
-    await rm(lifecycleOrgPath, { recursive: true, force: true })
+    await cleanupTempPath(lifecycleOrgPath)
     lifecycleOrgPath = null
   }
 }
@@ -521,21 +523,19 @@ const cleanupDatabase = (path: string | null) => {
   if (!path) return
   try {
     for (const suffix of ["", "-wal", "-shm", "-tshm", "-twal"]) {
-      rmSync(`${path}${suffix}`, { force: true })
+      cleanupTempPathSync(`${path}${suffix}`, { force: true })
     }
-    console.log(`[e2e] Cleaned up temp database files: ${path}`)
   } catch (err) {
     console.warn(`[e2e] Failed to delete temp database: ${err}`)
   }
 }
 
 const cleanupFile = (path: string | null) => {
-  if (path && existsSync(path)) {
-    try {
-      unlinkSync(path)
-    } catch (err) {
-      console.warn(`[e2e] Failed to delete temp file ${path}: ${err}`)
-    }
+  if (!path) return
+  try {
+    cleanupTempPathSync(path, { force: true })
+  } catch (err) {
+    console.warn(`[e2e] Failed to delete temp file ${path}: ${err}`)
   }
 }
 

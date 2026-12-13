@@ -5,7 +5,10 @@ import {
   FormPermission,
   isFieldPermissionMetadata,
 } from "@pf/form-schema"
-import { submissionSchemaSync } from "@pf/form-submission-schema"
+import {
+  submissionSchemaSync,
+  submissionValidationFailure,
+} from "@pf/form-submission-schema"
 import { ProcessQueries, type ProcessState } from "@pf/graphql-db-operations"
 import {
   InputValidationError,
@@ -42,7 +45,6 @@ import {
 } from "./list-field-authorization"
 import {
   deepMerge,
-  extractValidationErrors,
   getSchemaAnnotationDeep,
   getSubmissionFields,
 } from "./resolver-utils"
@@ -302,9 +304,9 @@ const createListCreateMutationResolver =
         onExcessProperty: "error",
       })(args.input)
       if (Result.isFailure(result))
-        return yield* new InputValidationError({
-          errors: extractValidationErrors(result.failure),
-        })
+        return yield* new InputValidationError(
+          submissionValidationFailure(result.failure),
+        )
       const input = result.success
       const fields = getSubmissionFields(list.createFormFields ?? {})
       yield* checkListFieldPermissions(list, input, fields, context)
@@ -357,8 +359,9 @@ const createListUpdateMutationResolver = (
       })(validationInput)
 
       if (Result.isFailure(validationResult)) {
-        const errors = extractValidationErrors(validationResult.failure)
-        return yield* new InputValidationError({ errors })
+        return yield* new InputValidationError(
+          submissionValidationFailure(validationResult.failure),
+        )
       }
 
       const validatedInput = validationResult.success as Record<string, unknown>

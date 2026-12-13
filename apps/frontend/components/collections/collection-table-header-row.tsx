@@ -1,5 +1,8 @@
+"use client"
+
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react"
 import type { ReactNode } from "react"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { TableHead, TableRow } from "@/components/ui/table"
 import { cn } from "@/lib/utils"
 
@@ -19,12 +22,15 @@ function getAriaSort(direction: "asc" | "desc" | null | undefined) {
   return "none"
 }
 
-function getSortStatus(direction: "asc" | "desc" | null | undefined) {
+function getSortStatus(
+  direction: "asc" | "desc" | null | undefined,
+  t: ReturnType<typeof usePlatformTranslator>,
+) {
   if (direction === "asc")
-    return "Sorted ascending. Activate to sort descending."
+    return t("Sorted ascending. Activate to sort descending.")
   if (direction === "desc")
-    return "Sorted descending. Activate to use default list order."
-  return "Not sorted. Activate to sort ascending."
+    return t("Sorted descending. Activate to use default list order.")
+  return t("Not sorted. Activate to sort ascending.")
 }
 
 function SortIcon({
@@ -57,6 +63,7 @@ export function CollectionTableHeaderRow<TItem>({
   columns,
   onSortChange,
 }: CollectionTableHeaderRowProps<TItem>) {
+  const t = usePlatformTranslator()
   return (
     <TableRow>
       {columns.map((column) => {
@@ -84,7 +91,9 @@ export function CollectionTableHeaderRow<TItem>({
                 <span className="flex h-4 w-4 shrink-0 items-center justify-center">
                   <SortIcon direction={sortDirection} />
                 </span>
-                <span className="sr-only">{getSortStatus(sortDirection)}</span>
+                <span className="sr-only">
+                  {getSortStatus(sortDirection, t)}
+                </span>
               </button>
             ) : (
               column.label

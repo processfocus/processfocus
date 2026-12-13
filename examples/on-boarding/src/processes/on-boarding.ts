@@ -1,13 +1,13 @@
 import { DateTime } from "effect"
-import { Form, type OrgUnit, Phase, Process, Role, Schedule } from "@pf/process"
+import { Form, type OrgUnit, Process, Role } from "@pf/process"
 import {
   assignDeskForm,
   assignIDBadgeForm,
   backgroundCheckForm,
   complianceTrainingForm,
   createAccountForm,
-  day30CheckInForm,
   formalPerformanceReviewForm,
+  meetWithEmployeeForm,
   onboardingChecklistForm,
   orientationSessionForm,
   passedForm,
@@ -16,143 +16,97 @@ import {
   provisionLaptopForm,
   review306090DayPlanForm,
   sendWelcomePackForm,
-} from "./on-boarding-forms"
+} from "../forms/on-boarding-forms"
 
 export class OnBoarding extends Process {
-  constructor(scope: OrgUnit, id: string, it: Role, facilities: Role) {
-    const hr = new Role(scope, "HR", { name: "HR" })
-    const hiring_manager = new Role(scope, "Hiring manager", {
-      name: "Hiring Manager",
-    })
-    // TODO: how to model the person we are going to create?
-    const new_employee = new Role(scope, "New employee", {
-      name: "New Employee",
-    })
-
+  constructor(scope: OrgUnit, id: string) {
     super(scope, id, {
       name: "Onboard a new employee",
       purpose:
         "Efficiently and effectively integrate a new employee into the organization, ensuring they have the necessary tools, knowledge, and access to become productive quickly, while ensuring all legal and administrative requirements are met.",
-      responsibilities: [
-        {
-          role: hr,
-          responsibility: "Human Resources tasks",
-        },
-        {
-          role: it,
-          responsibility: "Technical provisioning",
-        },
-        {
-          role: new_employee,
-          responsibility: "Employee actions",
-        },
-        {
-          role: facilities,
-          responsibility: "Workspace logistics",
-        },
-        {
-          role: hiring_manager,
-          responsibility: "Team oversight",
-        },
-      ],
     })
 
-    const preBoarding = new Phase(scope, "preboarding", {
-      name: "Pre-boarding",
+    const hr = new Role(scope, "HR", { name: "HR" })
+    const it = new Role(scope, "IT", { name: "IT" })
+    const hiring_manager = new Role(scope, "Hiring manager", {
+      name: "Hiring Manager",
     })
-    const day1 = new Phase(scope, "day1", {
-      name: "Day 1",
-    })
-    const week1 = new Phase(scope, "week1", {
-      name: "Week 1",
-    })
-    const day30 = new Phase(scope, "day30", {
-      name: "Day 30",
-    })
-    const day90 = new Phase(scope, "day90", {
-      name: "Day 90",
+    const facilities = new Role(scope, "Facilities", { name: "Facilities" })
+    // TODO: how to model the person we are going to create?
+    const new_employee = new Role(scope, "New employee", {
+      name: "New Employee",
     })
 
     // Tasks
 
     // Pre-boarding
     const send_welcome_pack = new Form(this, "Send welcome pack", {
-      name: "Send welcome packet",
-      purpose: "Timeline, policies, onboarding portal access",
+      name: "Send a welcome packet and necessary forms",
       form: sendWelcomePackForm,
       browser: {
-        entrypoint: "src/on-boarding-forms.ts",
+        entrypoint: "src/forms/on-boarding-forms.ts",
         exportName: "sendWelcomePackForm",
       },
       role: hr,
-      phase: preBoarding,
     })
 
     // TODO: The background check has cleared before the start date.
     const background_check = new Form(this, "Background check", {
       name: "Initiate a background check",
-      purpose: "Identity + employment verification",
       form: backgroundCheckForm,
       browser: {
-        entrypoint: "src/on-boarding-forms.ts",
+        entrypoint: "src/forms/on-boarding-forms.ts",
         exportName: "backgroundCheckForm",
       },
       role: hr,
-      phase: preBoarding,
     })
 
     const create_account = new Form(this, "Create account", {
       name: "create accounts (email, system access)",
       form: createAccountForm,
       browser: {
-        entrypoint: "src/on-boarding-forms.ts",
+        entrypoint: "src/forms/on-boarding-forms.ts",
         exportName: "createAccountForm",
       },
       role: it,
-      phase: preBoarding,
     })
 
     const provision_laptop = new Form(this, "Provision laptop", {
-      purpose: "Image device and install apps",
       form: provisionLaptopForm,
       browser: {
-        entrypoint: "src/on-boarding-forms.ts",
+        entrypoint: "src/forms/on-boarding-forms.ts",
         exportName: "provisionLaptopForm",
       },
       role: it,
-      phase: preBoarding,
     })
 
     const assign_desk = new Form(this, "Assign desk", {
       name: "Assign a desk/office",
       form: assignDeskForm,
       browser: {
-        entrypoint: "src/on-boarding-forms.ts",
+        entrypoint: "src/forms/on-boarding-forms.ts",
         exportName: "assignDeskForm",
       },
       role: facilities,
-      phase: day1,
     })
 
     const provision_badge = new Form(this, "Assign ID badge", {
       form: assignIDBadgeForm,
       browser: {
-        entrypoint: "src/on-boarding-forms.ts",
+        entrypoint: "src/forms/on-boarding-forms.ts",
         exportName: "assignIDBadgeForm",
       },
       role: facilities,
-      phase: day1,
     })
 
     const prepare_onboarding = new Form(this, "Onboarding checklist", {
       name: "Receives a notification with an on-boarding checklist (e.g., prepare a 30-60-90 day plan, assign a buddy)",
       form: onboardingChecklistForm,
       browser: {
-        entrypoint: "src/on-boarding-forms.ts",
+        entrypoint: "src/forms/on-boarding-forms.ts",
         exportName: "onboardingChecklistForm",
       },
       role: hiring_manager,
-      phase: preBoarding,
     })
 
     // Day 1
@@ -162,23 +116,20 @@ export class OnBoarding extends Process {
         "HR conducts an orientation session covering company culture, policies, and benefits",
       form: orientationSessionForm,
       browser: {
-        entrypoint: "src/on-boarding-forms.ts",
+        entrypoint: "src/forms/on-boarding-forms.ts",
         exportName: "orientationSessionForm",
       },
       role: hiring_manager,
-      phase: day1,
     })
 
     const provide_laptop = new Form(this, "Provide laptop and badge", {
-      name: "Provide laptop",
-      purpose: "Provide employee with hardware and login credentials",
+      name: "Provide employee with hardware and login credentials",
       form: provideLaptopAndBadgeForm,
       browser: {
-        entrypoint: "src/on-boarding-forms.ts",
+        entrypoint: "src/forms/on-boarding-forms.ts",
         exportName: "provideLaptopAndBadgeForm",
       },
       role: it,
-      phase: day1,
     })
 
     const plan_review = new Form(this, "Review 30-60-90 day plan", {
@@ -186,11 +137,10 @@ export class OnBoarding extends Process {
         "Hiring Manager welcomes the employee, introduces them to the team, and reviews the 30-60-90 day plan",
       form: review306090DayPlanForm,
       browser: {
-        entrypoint: "src/on-boarding-forms.ts",
+        entrypoint: "src/forms/on-boarding-forms.ts",
         exportName: "review306090DayPlanForm",
       },
       role: hiring_manager,
-      phase: day1,
     })
 
     // Week 1
@@ -200,11 +150,10 @@ export class OnBoarding extends Process {
         "The employee completes mandatory compliance training (e.g., security awareness, code of conduct)",
       form: complianceTrainingForm,
       browser: {
-        entrypoint: "src/on-boarding-forms.ts",
+        entrypoint: "src/forms/on-boarding-forms.ts",
         exportName: "complianceTrainingForm",
       },
       role: new_employee,
-      phase: week1,
     })
 
     // The Hiring Manager schedules regular check-in meetings
@@ -213,16 +162,15 @@ export class OnBoarding extends Process {
 
     // Day 30 Check-in
 
-    const day_30_check_in = new Form(this, "Day 30 check-in", {
+    const day_30_check_in = new Form(this, "Meet with employee", {
       purpose:
         "Meet with the employee to discuss their experience, answer questions, and provide feedback",
-      form: day30CheckInForm,
+      form: meetWithEmployeeForm,
       browser: {
-        entrypoint: "src/on-boarding-forms.ts",
-        exportName: "day30CheckInForm",
+        entrypoint: "src/forms/on-boarding-forms.ts",
+        exportName: "meetWithEmployeeForm",
       },
       role: hiring_manager,
-      phase: day30,
     })
 
     // **Day 90 Check-in (End of Probation)**: A formal performance review is conducted by the Hiring Manager
@@ -234,10 +182,9 @@ export class OnBoarding extends Process {
         purpose:
           "A formal performance review is conducted by the Hiring Manager",
         role: hiring_manager,
-        phase: day90,
         form: formalPerformanceReviewForm,
         browser: {
-          entrypoint: "src/on-boarding-forms.ts",
+          entrypoint: "src/forms/on-boarding-forms.ts",
           exportName: "formalPerformanceReviewForm",
         },
       },
@@ -247,20 +194,18 @@ export class OnBoarding extends Process {
       purpose: "The employee's status is changed to permanent.",
       form: passedForm,
       browser: {
-        entrypoint: "src/on-boarding-forms.ts",
+        entrypoint: "src/forms/on-boarding-forms.ts",
         exportName: "passedForm",
       },
       role: hiring_manager,
-      phase: day90,
     })
 
     const improvement_or_off_boarding = new Form(this, "Probation failed", {
       purpose: "A formal performance review is conducted by the Hiring Manager",
       role: hiring_manager,
-      phase: day90,
       form: probationFailedForm,
       browser: {
-        entrypoint: "src/on-boarding-forms.ts",
+        entrypoint: "src/forms/on-boarding-forms.ts",
         exportName: "probationFailedForm",
       },
     })
@@ -277,77 +222,126 @@ export class OnBoarding extends Process {
 
     // State builds automatically as steps are chained
     const flow1 = this.start(send_welcome_pack)
+    // Unconditional flow - background check always happens
     flow1.end(background_check)
 
-    // Schedule-based transitions: when a transition should trigger
-    // based on state-derived DateTime values
+    // TODO: need to setup logic to use start date in expressions
+    // TODO: need logic for date expressions
+    // TODO: need ability to preview/see upcoming todos (and even schedule them)
     flow1
       .next(create_account, {
-        schedule: {
-          fn: (state) => state.start_date,
-          text: "On the employee start date",
+        condition: {
+          fn: (state) => {
+            // Now state is properly typed as: { first_name: string, last_name: string, start_date: DateTime.Utc }
+            return DateTime.toEpochMillis(state.start_date) > 0
+          },
         },
       })
-      .next(provision_laptop)
-      .end(provide_laptop)
+      .end(provision_laptop)
 
     flow1.end(assign_desk, {
-      schedule: {
-        fn: (state) =>
+      condition: {
+        fn: (state) => {
           // 1 week before start date
-          Schedule.fromPoint(state.start_date, { days: -7 }),
-        text: "One week before start",
+          const oneWeekBeforeStart = DateTime.subtract(state.start_date, {
+            days: 7,
+          })
+          return DateTime.isGreaterThanOrEqualTo(
+            DateTime.nowUnsafe(),
+            oneWeekBeforeStart,
+          )
+        },
       },
     })
 
     flow1.end(provision_badge, {
-      schedule: {
-        fn: (state) =>
+      condition: {
+        fn: (state) => {
           // 1 week before start date
-          Schedule.fromPoint(state.start_date, { days: -7 }),
-        text: "One week before start",
+          const oneWeekBeforeStart = DateTime.subtract(state.start_date, {
+            days: 7,
+          })
+          return DateTime.isGreaterThanOrEqualTo(
+            DateTime.nowUnsafe(),
+            oneWeekBeforeStart,
+          )
+        },
       },
     })
 
     flow1.end(prepare_onboarding, {
-      schedule: {
-        fn: (state) =>
+      condition: {
+        fn: (state) => {
           // 1 week before start date
-          Schedule.fromPoint(state.start_date, { days: -7 }),
-        text: "One week before start",
+          const oneWeekBeforeStart = DateTime.subtract(state.start_date, {
+            days: 7,
+          })
+          return DateTime.isGreaterThanOrEqualTo(
+            DateTime.nowUnsafe(),
+            oneWeekBeforeStart,
+          )
+        },
       },
     })
 
     flow1.next(orientation_session, {
-      schedule: {
-        fn: (state) => state.start_date,
-        text: "On employee start date",
+      condition: {
+        fn: (state) => {
+          // On start date
+          return DateTime.isGreaterThanOrEqualTo(
+            DateTime.nowUnsafe(),
+            state.start_date,
+          )
+        },
+      },
+    })
+
+    flow1.end(provide_laptop, {
+      condition: {
+        fn: (state) => {
+          // On start date
+          return DateTime.isGreaterThanOrEqualTo(
+            DateTime.nowUnsafe(),
+            state.start_date,
+          )
+        },
       },
     })
 
     const flow2 = flow1.next(plan_review, {
-      schedule: {
-        fn: (state) => state.start_date,
-        text: "On employee start date",
+      condition: {
+        fn: (state) => {
+          // On start date
+          return DateTime.isGreaterThanOrEqualTo(
+            DateTime.nowUnsafe(),
+            state.start_date,
+          )
+        },
       },
     })
 
-    // Note: schedule transitions don't need else branches - they determine WHEN
-    // to trigger, not IF to trigger. All scheduled flows will eventually execute.
+    // Else branch: if none of the date conditions are met yet, wait (no action)
+    flow1.elseEnd()
 
     // TODO: complete within 1 week
     orientation_session.end(compliance_training)
 
-    flow2
-      .next(day_30_check_in, {
-        schedule: {
-          fn: (state) =>
-            // 30 days after start date
-            DateTime.add(state.start_date, { days: 30 }),
-          text: "30 days after start date",
+    flow2.next(day_30_check_in, {
+      condition: {
+        fn: (state) => {
+          // 30 days after start date
+          const thirtyDaysAfterStart = DateTime.add(state.start_date, {
+            days: 30,
+          })
+          return DateTime.isGreaterThanOrEqualTo(
+            DateTime.nowUnsafe(),
+            thirtyDaysAfterStart,
+          )
         },
-      })
-      .end()
+      },
+    })
+    // Else branch for plan_review: wait if 30 days haven't passed yet
+    flow2.elseEnd()
 
     // TODO add support for boolean logic in condition
     const flow_performance_review = day_30_check_in.next(
@@ -355,10 +349,9 @@ export class OnBoarding extends Process {
     )
 
     flow_performance_review.end(permanent, {
-      condition: { fn: (state) => state.passed, text: "passed" },
+      condition: { fn: (state) => state.passed },
     })
 
-    // Else branch for formal_performance_review: if not passed, start improvement or off-boarding
     flow_performance_review.else().end(improvement_or_off_boarding)
 
     // Controls & Compliance

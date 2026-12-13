@@ -3,7 +3,8 @@
 This organisation supplies executable workflow and integration fixtures,
 including purchase requests and shared forms.
 
-`src/org.ts` composes processes, roles and authentication.
+`src/org.ts` composes the organisation. Process, form and List definitions live
+in `src/processes/`, `src/forms/` and `src/lists/`, respectively.
 `src/index.ts` is the build entry point, including bundled database-import logic.
 
 From the repository root:

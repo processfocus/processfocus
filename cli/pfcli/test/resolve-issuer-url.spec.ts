@@ -1,6 +1,7 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { resolveIssuerUrl } from "../src/utils/resolve-issuer-url"
 import { captureStdout, useSerializedTestState, withEnv } from "./test-helpers"
 import { describe, expect, it } from "bun:test"
@@ -36,7 +37,7 @@ describe("resolveIssuerUrl", () => {
       )
     } finally {
       process.chdir(originalCwd)
-      rmSync(tempDir, { recursive: true, force: true })
+      cleanupTempPathSync(tempDir)
     }
   })
 
@@ -58,7 +59,7 @@ describe("resolveIssuerUrl", () => {
       )
     } finally {
       process.chdir(originalCwd)
-      rmSync(emptyDir, { recursive: true, force: true })
+      cleanupTempPathSync(emptyDir)
     }
   })
 })

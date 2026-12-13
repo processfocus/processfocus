@@ -5,12 +5,13 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
-  rmSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { Schema } from "effect"
+import { parseBrowserPluginArtifactManifest } from "@pf/process"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import Database from "bun:sqlite"
 import { afterEach, describe, expect, it } from "bun:test"
 
@@ -36,7 +37,7 @@ const findPackedTarball = (packagePrefix: string) => {
 const tempDirs: string[] = []
 
 const cleanupDir = (dir: string) => {
-  rmSync(dir, { force: true, recursive: true })
+  cleanupTempPathSync(dir)
 }
 
 const adminEmail = "first-admin@example.com"
@@ -105,7 +106,7 @@ describe("pfcli init slow smoke", () => {
     tempDirs.length = 0
   })
 
-  it("imports the org during init so the db and frontend JWT exist", () => {
+  it("imports the org during init and builds both starter forms", async () => {
     const { orgPath, status, output } = scaffoldOrg(
       ["google", "github"],
       {
@@ -207,6 +208,20 @@ describe("pfcli init slow smoke", () => {
       timeout: 30_000,
     })
     expect(build.status, build.stdout + build.stderr).toBe(0)
+    const dist = join(orgPath, "dist")
+    const manifest = parseBrowserPluginArtifactManifest(
+      JSON.parse(readFileSync(join(dist, "browser-plugins.json"), "utf8")),
+    )
+    for (const [stepPath, exportName] of Object.entries({
+      "/operations/todo/Create todo": "createTodoForm",
+      "/operations/todo/Complete todo": "completeTodoForm",
+    })) {
+      const form = manifest.forms?.find((form) => form.stepPath === stepPath)
+      if (!form) throw new Error(`Missing browser artifact for ${stepPath}`)
+      expect(form.exportName).toBe(exportName)
+      const bundle = await import(join(dist, form.path))
+      expect(Schema.isSchema(bundle[form.exportName])).toBe(true)
+    }
 
     expect(build.stdout).toContain("[1/6] Preparing output directory...")
     expect(output).toContain("Google and Github sign-in configured")

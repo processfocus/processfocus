@@ -9,12 +9,12 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
-  rmSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { Schema } from "effect"
+import { cleanupTempPathSync } from "./test-temp.mjs"
 
 // Run after pack-check. This fixture is intentionally outside the workspace.
 const workspace = resolve(import.meta.dir, "..")
@@ -333,5 +333,5 @@ export const reviewForm = Schema.Struct({ approved: Schema.Boolean })
   throw error
 } finally {
   if (keepFixture) console.log(`Browser fixture retained: ${root}`)
-  else rmSync(root, { recursive: true, force: true })
+  else cleanupTempPathSync(root)
 }

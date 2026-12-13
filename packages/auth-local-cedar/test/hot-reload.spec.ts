@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import * as path from "node:path"
 import { DateTime, Deferred, Effect, Layer } from "effect"
@@ -11,6 +11,7 @@ import {
   ProviderUserPrincipal,
 } from "@pf/auth-policy"
 import { RequestTime } from "@pf/request-time"
+import { cleanupTempPath } from "../../../scripts/test-temp.mjs"
 import {
   LocalCedarAuthorizationLive,
   LocalCedarConfigHotReload,
@@ -168,7 +169,7 @@ describe("LocalCedarAuthorization hot reload", () => {
     try {
       await Effect.runPromise(Effect.scoped(Effect.provide(program, TestLayer)))
     } finally {
-      await rm(tempDir, { recursive: true, force: true })
+      await cleanupTempPath(tempDir)
     }
   })
 })

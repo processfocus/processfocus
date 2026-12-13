@@ -7,12 +7,12 @@ import {
   Schedule,
   Sla,
 } from "@pf/process"
-import { demoConfiguration } from "./configuration"
+import { demoConfiguration } from "../configuration"
 import {
   approveTimeOffForm,
   notifyEmployeeForm,
   submitTimeOffRequestForm,
-} from "./time-off-request-forms"
+} from "../forms/time-off-request-forms"
 
 export class TimeOffRequest extends Process {
   constructor(
@@ -31,7 +31,7 @@ export class TimeOffRequest extends Process {
       name: "Submit time off request",
       form: submitTimeOffRequestForm,
       browser: {
-        entrypoint: "src/time-off-request-forms.ts",
+        entrypoint: "src/forms/time-off-request-forms.ts",
         exportName: "submitTimeOffRequestForm",
       },
       role: employeeRole,
@@ -46,7 +46,7 @@ export class TimeOffRequest extends Process {
       name: "Approve time off request",
       form: approveTimeOffForm,
       browser: {
-        entrypoint: "src/time-off-request-forms.ts",
+        entrypoint: "src/forms/time-off-request-forms.ts",
         exportName: "approveTimeOffForm",
       },
       summary: (state, ctx) => ({
@@ -85,7 +85,7 @@ export class TimeOffRequest extends Process {
       name: "Notify employee of decision",
       form: notifyEmployeeForm,
       browser: {
-        entrypoint: "src/time-off-request-forms.ts",
+        entrypoint: "src/forms/time-off-request-forms.ts",
         exportName: "notifyEmployeeForm",
       },
       summary: (state, ctx) => ({

@@ -1,11 +1,13 @@
 "use client"
 
 import { ClientError, gql } from "graphql-request"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useCallback, useEffect, useState } from "react"
 import { EffectSchemaForm } from "@pf/form/effect-schema-form"
 import { publicCompletionCorrectionForm } from "@pf/form-schema"
 import { Button } from "@pf/shadcn-components"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { useGraphqlClient } from "@/lib/graphql/client-provider"
 
 interface PublicCompletionCorrection {
@@ -54,7 +56,10 @@ const correctionMutation = gql`
   }
 `
 
-const validationErrorsFromClientError = (error: ClientError): string | null => {
+const validationErrorsFromClientError = (
+  error: ClientError,
+  t: ReturnType<typeof usePlatformTranslator>,
+): string | null => {
   const gqlError = error.response.errors?.[0]
   if (gqlError?.extensions?.["code"] !== "InputValidationError") {
     return gqlError?.message ?? null
@@ -73,7 +78,36 @@ const validationErrorsFromClientError = (error: ClientError): string | null => {
       typeof item.message === "string",
   )
 
-  return correctedEmailError?.message ?? gqlError.message
+  const message = correctedEmailError?.message ?? gqlError.message
+  switch (message) {
+    case "Enter a valid email address.":
+      return t("Enter a valid email address.")
+    case "Correction did not produce a process-state patch.":
+      return t("Correction did not produce a process-state patch.")
+    case "The corrected process state does not resolve to this email address.":
+      return t(
+        "The corrected process state does not resolve to this email address.",
+      )
+    default:
+      return message
+  }
+}
+
+export function CorrectionBreadcrumb() {
+  const t = usePlatformTranslator()
+  return (
+    <div className="mb-6 flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
+      <Link
+        href="/to-dos"
+        prefetch={false}
+        className="hover:text-slate-700 dark:hover:text-slate-200"
+      >
+        {t("To-dos")}
+      </Link>
+      <span>/</span>
+      <span>{t("Correction")}</span>
+    </div>
+  )
 }
 
 export function PublicCompletionCorrectionForm({
@@ -84,6 +118,7 @@ export function PublicCompletionCorrectionForm({
   fallbackStepName: string
 }) {
   const graphqlClient = useGraphqlClient()
+  const t = usePlatformTranslator()
   const router = useRouter()
   const [correction, setCorrection] =
     useState<PublicCompletionCorrection | null>(null)
@@ -95,7 +130,7 @@ export function PublicCompletionCorrectionForm({
 
     async function loadCorrection() {
       if (!todoId) {
-        setError("No todo id was provided.")
+        setError(t("No todo id was provided."))
         setIsLoading(false)
         return
       }
@@ -107,7 +142,7 @@ export function PublicCompletionCorrectionForm({
         )
         if (!cancelled) {
           if (!result.publicCompletionCorrection) {
-            setError("This todo is no longer available for correction.")
+            setError(t("This todo is no longer available for correction."))
           } else {
             setCorrection(result.publicCompletionCorrection)
           }
@@ -117,7 +152,7 @@ export function PublicCompletionCorrectionForm({
           setError(
             loadError instanceof Error
               ? loadError.message
-              : "Unable to load correction details.",
+              : t("Unable to load correction details."),
           )
         }
       }
@@ -129,7 +164,7 @@ export function PublicCompletionCorrectionForm({
     return () => {
       cancelled = true
     }
-  }, [graphqlClient, todoId])
+  }, [graphqlClient, todoId, t])
 
   const handleSubmit = useCallback(
     async (values: Record<string, unknown>) => {
@@ -146,19 +181,21 @@ export function PublicCompletionCorrectionForm({
       } catch (submitError) {
         const message =
           submitError instanceof ClientError
-            ? (validationErrorsFromClientError(submitError) ??
-              "Unable to submit correction.")
+            ? (validationErrorsFromClientError(submitError, t) ??
+              t("Unable to submit correction."))
             : submitError instanceof Error
               ? submitError.message
-              : "Unable to submit correction."
+              : t("Unable to submit correction.")
         return [{ field: "correctedEmail", message }]
       }
     },
-    [graphqlClient, router, todoId],
+    [graphqlClient, router, todoId, t],
   )
 
   if (isLoading) {
-    return <p className="text-sm text-slate-500">Loading correction...</p>
+    return (
+      <p className="text-sm text-slate-500">{t("Loading correction...")}</p>
+    )
   }
 
   if (error && !correction) {
@@ -171,14 +208,15 @@ export function PublicCompletionCorrectionForm({
     <div className="space-y-6">
       <div>
         <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
-          {correction?.processName ?? "Public completion"}
+          {correction?.processName ?? t("Public completion")}
         </p>
         <h1 className="mt-2 text-3xl font-semibold text-slate-900 dark:text-slate-50">
           {title}
         </h1>
         <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-          Correct the recipient email. The external participant will receive a
-          new invitation after submission.
+          {t(
+            "Correct the recipient email. The external participant will receive a new invitation after submission.",
+          )}
         </p>
       </div>
 
@@ -192,6 +230,11 @@ export function PublicCompletionCorrectionForm({
 
       <EffectSchemaForm
         schema={publicCompletionCorrectionForm}
+        requestData={{
+          presentation: { correctedEmail: { label: t("Corrected email") } },
+          originalValues: {},
+          inaccessible: [],
+        }}
         draftId={`todo-correction-${todoId}`}
         defaultValues={{ correctedEmail: correction?.correctedEmail ?? "" }}
         onSubmit={handleSubmit}
@@ -203,10 +246,12 @@ export function PublicCompletionCorrectionForm({
               variant="outline"
               onClick={() => router.push("/to-dos")}
             >
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button type="submit" disabled={formState.isSubmitting || !todoId}>
-              {formState.isSubmitting ? "Sending..." : "Send new invitation"}
+              {formState.isSubmitting
+                ? t("Sending...")
+                : t("Send new invitation")}
             </Button>
           </div>
         )}

@@ -4,7 +4,7 @@ import {
   deadlineCompleteForm,
   deadlineManagerForm,
   deadlineStartForm,
-} from "./deadline-demo-forms"
+} from "../forms/deadline-demo-forms"
 
 /** Illustrative staged approval, without sending external notifications. */
 export class DeadlineDemo extends Process {
@@ -25,7 +25,7 @@ export class DeadlineDemo extends Process {
       role,
       form: deadlineStartForm,
       browser: {
-        entrypoint: "src/deadline-demo-forms.ts",
+        entrypoint: "src/forms/deadline-demo-forms.ts",
         exportName: "deadlineStartForm",
       },
     })
@@ -35,7 +35,7 @@ export class DeadlineDemo extends Process {
       role,
       form: deadlineCompleteForm,
       browser: {
-        entrypoint: "src/deadline-demo-forms.ts",
+        entrypoint: "src/forms/deadline-demo-forms.ts",
         exportName: "deadlineCompleteForm",
       },
     })
@@ -61,7 +61,7 @@ export class DeadlineDemo extends Process {
       role: managerRole,
       form: deadlineManagerForm,
       browser: {
-        entrypoint: "src/deadline-demo-forms.ts",
+        entrypoint: "src/forms/deadline-demo-forms.ts",
         exportName: "deadlineManagerForm",
       },
     })

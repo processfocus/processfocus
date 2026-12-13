@@ -1,7 +1,9 @@
 import { Effect } from "effect"
+import { mockBackendHttp } from "./support/mock-backend-http"
 import { expect, mock, test } from "bun:test"
 
 mock.module("server-only", () => ({}))
+mockBackendHttp()
 mock.module("@/lib/auth/issuer", () => ({
   getFrontendAuthClientConfig: () => ({
     issuer: "https://auth.example.test",

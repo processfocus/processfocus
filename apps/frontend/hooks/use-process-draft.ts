@@ -3,6 +3,7 @@
 import type { Collection } from "@tanstack/db"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ulid } from "ulidx"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import type { DraftProcessExecutionDocType } from "@/lib/collections/draft-process-execution"
 
 type DraftCollection = Collection<DraftProcessExecutionDocType, string>
@@ -71,6 +72,8 @@ export function useProcessDraft({
   startStepPath: string
   totalFields: number
 }) {
+  const t = usePlatformTranslator()
+
   const [error, setError] = useState<string | null>(null)
   const [isDiscarding, setIsDiscarding] = useState(false)
   const edit = useRef<PendingEdit | null>(null)
@@ -115,11 +118,11 @@ export function useProcessDraft({
       setError(null)
     }).catch((cause: unknown) => {
       setError(
-        "Changes couldn't be saved. Your edits are still in this browser.",
+        t("Changes couldn't be saved. Your edits are still in this browser."),
       )
       console.error("Draft save failed:", cause)
     })
-  }, [collection, processId, name, startStepPath, takeEdit, totalFields])
+  }, [t, collection, processId, name, startStepPath, takeEdit, totalFields])
 
   // The renderer stores edits in this browser immediately. Persist the last
   // one on normal navigation rather than waiting for the debounce to expire.
@@ -163,11 +166,11 @@ export function useProcessDraft({
       clearing.current = false
       setIsDiscarding(false)
       if (pendingEdit) save(pendingEdit.values, pendingEdit.clearLocalStorage)
-      setError("Couldn't clear the saved form. Please try again.")
+      setError(t("Couldn't clear the saved form. Please try again."))
       console.error("Draft cleanup failed:", cause)
       return false
     }
-  }, [collection, processId, save, takeEdit])
+  }, [t, collection, processId, save, takeEdit])
 
   return { save, clear, error, isDiscarding }
 }

@@ -1,4 +1,5 @@
 import { isPast } from "date-fns"
+import type { TFunction } from "i18next"
 import type { TodoDocType } from "@/lib/collections/todo"
 import { type TaskStatus, todoStatusSortOrder } from "@/lib/todo-types"
 import { toUrlPath } from "@/lib/utils"
@@ -11,7 +12,7 @@ export interface MobileTodoListItem {
   cue: string
   assignedAt: string
   dueAt: string | null
-  actionLabel: "View" | "Correct email" | "Continue" | "Preview" | "Done"
+  actionLabel: string
   href: string | null
   status: TaskStatus
 }
@@ -56,26 +57,35 @@ const getEffectiveStatus = (
   return status
 }
 
-const getActionLabel = (
-  status: TaskStatus,
-): MobileTodoListItem["actionLabel"] => {
+export function statusLabel(t: TFunction, status: TaskStatus) {
+  return {
+    Active: t("Active"),
+    Overdue: t("Overdue"),
+    Upcoming: t("Upcoming"),
+    Draft: t("Draft"),
+    Completed: t("Completed", { context: "todo" }),
+    "Correction Required": t("Correction Required"),
+  }[status]
+}
+
+const getActionLabel = (t: TFunction, status: TaskStatus): string => {
   if (status === "Draft") {
-    return "Continue"
+    return t("Continue")
   }
 
   if (status === "Correction Required") {
-    return "Correct email"
+    return t("Correct email")
   }
 
   if (status === "Upcoming") {
-    return "Preview"
+    return t("Preview")
   }
 
   if (status === "Completed") {
-    return "Done"
+    return t("Done", { context: "completed" })
   }
 
-  return "View"
+  return t("View")
 }
 
 const getDueTime = (dueAt: string | null | undefined): number => {
@@ -88,6 +98,7 @@ const getDueTime = (dueAt: string | null | undefined): number => {
 }
 
 export const createMobileTodoList = (
+  t: TFunction,
   todos: ReadonlyArray<MobileTodoSource>,
 ): MobileTodoListItem[] => {
   return [...todos]
@@ -115,13 +126,16 @@ export const createMobileTodoList = (
       title: collapseWhitespace(todo.stepName),
       processName: collapseWhitespace(todo.processName),
       summary: todo.summary ?? [],
-      cue: status === "Correction Required" ? "Correction required" : status,
+      cue:
+        status === "Correction Required"
+          ? t("Correction required")
+          : statusLabel(t, status),
       assignedAt: todo.assignedAt,
       dueAt:
         status === "Correction Required" || status === "Completed"
           ? null
           : (todo.dueAt ?? null),
-      actionLabel: getActionLabel(status),
+      actionLabel: getActionLabel(t, status),
       href:
         status === "Completed"
           ? null

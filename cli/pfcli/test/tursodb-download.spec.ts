@@ -2,13 +2,13 @@ import {
   chmodSync,
   mkdtempSync,
   readdirSync,
-  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Cause, Effect, Exit, Option } from "effect"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import {
   materializeTursoDbDownload,
   streamDumpToPrivateFile,
@@ -101,7 +101,7 @@ describe("TursoDB logical download materializer", () => {
 
   afterEach(() => {
     for (const directory of tempDirectories) {
-      rmSync(directory, { recursive: true, force: true })
+      cleanupTempPathSync(directory)
     }
     tempDirectories.length = 0
   })

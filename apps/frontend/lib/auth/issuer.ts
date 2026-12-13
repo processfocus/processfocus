@@ -98,13 +98,16 @@ const requireFrontendJwt = (): string => {
 interface FrontendAuthClientConfig {
   readonly jwt: string
   readonly issuer: string
+  readonly jwksUri?: string
 }
 
 export const getFrontendAuthClientConfig = (): FrontendAuthClientConfig => {
   const jwt = requireFrontendJwt()
+  const jwksUri = process.env["JWKS_URI"]?.trim()
   return {
     jwt,
     issuer: getIssuerUrl(),
+    ...(jwksUri && { jwksUri }),
   }
 }
 

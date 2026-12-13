@@ -1,5 +1,4 @@
 "use client"
-
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Schema } from "effect"
 import Link from "next/link"
@@ -7,6 +6,8 @@ import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 import { EffectSchemaForm } from "@pf/form/effect-schema-form"
 import { Button } from "@pf/shadcn-components"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
+import { accountError, accountMessage } from "@/lib/account-messages"
 import { providerUserForm } from "@/lib/forms/provider-user"
 import { useGraphqlClient } from "@/lib/graphql/client-provider"
 import {
@@ -16,6 +17,7 @@ import {
 } from "@/lib/graphql/user-queries"
 
 export function UserEditClient({ userId }: { userId: string }) {
+  const t = usePlatformTranslator()
   const router = useRouter()
   const client = useGraphqlClient()
   const queryClient = useQueryClient()
@@ -62,11 +64,9 @@ export function UserEditClient({ userId }: { userId: string }) {
   }
   const queryErrorBanner = queryError ? (
     <div className="rounded-md border border-red-200 bg-red-50 p-4 text-red-700">
-      <p className="font-medium">Error</p>
+      <p className="font-medium">{t("Error")}</p>
       <p className="text-sm">
-        {queryError instanceof Error
-          ? queryError.message
-          : "Failed to load user data"}
+        {accountError(t, queryError, t("Failed to load user data"))}
       </p>
     </div>
   ) : null
@@ -76,16 +76,18 @@ export function UserEditClient({ userId }: { userId: string }) {
   if (!userDetail) {
     return (
       <div className="rounded-md border border-red-200 bg-red-50 p-4 text-red-700">
-        <p className="font-medium">User not found</p>
+        <p className="font-medium">{t("User not found")}</p>
       </div>
     )
   }
   if (!userDetail.providerUser) {
     return (
       <div className="rounded-md border border-amber-200 bg-amber-50 p-4 text-amber-700">
-        <p className="font-medium">Not a provider user</p>
+        <p className="font-medium">{t("Not a provider user")}</p>
         <p className="text-sm">
-          This user does not have a provider user record and cannot be edited.
+          {t(
+            "This user does not have a provider user record and cannot be edited.",
+          )}
         </p>
       </div>
     )
@@ -100,15 +102,16 @@ export function UserEditClient({ userId }: { userId: string }) {
     })),
     userDetail.provider,
     userDetail.taskAssignmentEmailAvailable,
+    t,
   )
   return (
     <div className="mx-auto max-w-2xl space-y-6">
-      <h1 className="text-2xl font-bold">Edit User</h1>
+      <h1 className="text-2xl font-bold">{t("Edit User")}</h1>
       <Link
         className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
         href={`/settings/users/${encodeURIComponent(userId)}/tokens`}
       >
-        Manage tokens for {user.name || user.email}
+        {t("Manage tokens for {{name}}", { name: user.name || user.email })}
       </Link>
       {queryErrorBanner}
       <EffectSchemaForm
@@ -170,7 +173,7 @@ export function UserEditClient({ userId }: { userId: string }) {
             ) {
               errors.push({
                 field: "roleIds",
-                message: result.providerUser.error,
+                message: accountMessage(t, result.providerUser.error),
               })
             }
             if (
@@ -179,7 +182,10 @@ export function UserEditClient({ userId }: { userId: string }) {
             ) {
               errors.push({
                 field: "",
-                message: result.notificationPreferences.error,
+                message: accountMessage(
+                  t,
+                  result.notificationPreferences.error,
+                ),
               })
             }
             if (errors.length > 0) return errors
@@ -192,10 +198,7 @@ export function UserEditClient({ userId }: { userId: string }) {
             return [
               {
                 field: "",
-                message:
-                  error instanceof Error
-                    ? error.message
-                    : "Failed to update user",
+                message: accountError(t, error, t("Failed to update user")),
               },
             ]
           }
@@ -204,7 +207,7 @@ export function UserEditClient({ userId }: { userId: string }) {
         {({ formState }) => (
           <div className="flex justify-end">
             <Button type="submit" disabled={formState.isSubmitting}>
-              {formState.isSubmitting ? "Saving..." : "Save"}
+              {formState.isSubmitting ? t("Saving...") : t("Save")}
             </Button>
           </div>
         )}

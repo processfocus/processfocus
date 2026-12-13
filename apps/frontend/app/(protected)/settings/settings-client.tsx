@@ -1,12 +1,13 @@
 "use client"
-
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { InvitationsTable } from "./invitations-table"
 import { ProvidersTable } from "./providers-table"
 import { RolesTable } from "./roles-table"
 import { UsersTable } from "./users-table"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { TabPill } from "@/components/ui/tab-pill"
+import { accountError } from "@/lib/account-messages"
 import type { InvitationLifecycleStatus } from "@/lib/generated/gql/graphql"
 import { useGraphqlClient } from "@/lib/graphql/client-provider"
 import {
@@ -27,18 +28,19 @@ interface SettingsClientProps {
   canAdministerOAuthProviders: boolean
 }
 
-const sections = [
-  { tab: "users", label: "Users" },
-  { tab: "invitations", label: "Invited Users" },
-  { tab: "roles", label: "Roles" },
-  { tab: "providers", label: "Authentication Providers" },
-] satisfies { tab: SettingsSection; label: string }[]
-
 export function SettingsClient({
   activeTab,
   canAdministerUsers,
   canAdministerOAuthProviders,
 }: SettingsClientProps) {
+  const t = usePlatformTranslator()
+  const sections = [
+    { tab: "users", label: t("Users") },
+    { tab: "invitations", label: t("Invited Users") },
+    { tab: "roles", label: t("Roles") },
+    { tab: "providers", label: t("Authentication Providers") },
+  ] satisfies { tab: SettingsSection; label: string }[]
+
   const client = useGraphqlClient()
   const [page, setPage] = useState(1)
   const [invitationStatus, setInvitationStatus] =
@@ -109,13 +111,15 @@ export function SettingsClient({
 
   const section = rows.data
   const rowsLoading = rows.isPending || rows.fetchStatus !== "idle"
-  const errorMessage =
-    rows.error?.message ??
-    (counts.error ? "Could not load settings section counts." : null)
+  const errorMessage = rows.error
+    ? accountError(t, rows.error, t("Error loading data"))
+    : counts.error
+      ? t("Could not load settings section counts.")
+      : null
 
   return (
     <div className="space-y-6">
-      <nav aria-label="Settings sections" className="flex flex-wrap gap-2">
+      <nav aria-label={t("Settings sections")} className="flex flex-wrap gap-2">
         {sections
           .filter(({ tab }) => canOpen(tab))
           .map(({ tab, label }) => {
@@ -138,7 +142,7 @@ export function SettingsClient({
 
       {canOpen(activeTab) && errorMessage !== null ? (
         <div className="rounded-md border border-red-200 bg-red-50 p-4 text-red-700">
-          <p className="font-medium">Error loading data</p>
+          <p className="font-medium">{t("Error loading data")}</p>
           <p className="text-sm">{errorMessage}</p>
         </div>
       ) : null}

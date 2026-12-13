@@ -38,6 +38,7 @@ import {
 import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 
 type ProbeMode = "broken" | "healthy" | "healthy-form"
 
@@ -289,7 +290,7 @@ const main = async () => {
 
     process.exitCode = result.status ?? 1
   } finally {
-    rmSync(tempOrgPath, { recursive: true, force: true })
+    cleanupTempPathSync(tempOrgPath)
   }
 }
 

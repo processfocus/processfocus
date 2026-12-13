@@ -1,8 +1,9 @@
 "use client"
-
 import { useEffect, useRef, useState, useTransition } from "react"
 import { Button, DateTimeDisplay } from "@pf/shadcn-components"
 import { createDelegation, listDelegations, updateDelegation } from "./actions"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
+import { accountMessage } from "@/lib/account-messages"
 import type { DelegationList, DelegationMetadata } from "@/lib/auth/delegations"
 import { environmentUnavailableMessage } from "@/lib/auth/session-admission-message"
 import { authenticateWithPasskey } from "@/lib/auth/verify-passkey"
@@ -18,6 +19,7 @@ function SecretLifetime({
   issuanceDeadline: string | null
   now: number
 }) {
+  const t = usePlatformTranslator()
   const [days, setDays] = useState(1)
   const selectedDeadline = now + days * 86_400_000
   const ancestorDeadline =
@@ -28,7 +30,7 @@ function SecretLifetime({
   return (
     <fieldset disabled={disabled} className="space-y-2">
       <legend className="text-sm font-medium">
-        {replacement ? "New secret lifetime" : "Secret lifetime"}
+        {replacement ? t("New secret lifetime") : t("Secret lifetime")}
       </legend>
       <div className="flex flex-wrap gap-3">
         {[1, 7, 14].map((duration) => (
@@ -43,30 +45,40 @@ function SecretLifetime({
               checked={days === duration}
               onChange={() => setDays(duration)}
             />
-            {duration} {duration === 1 ? "day" : "days"}
+            {t("{{count}} day", {
+              count: duration,
+              defaultValue_one: "{{count}} day",
+              defaultValue_other: "{{count}} days",
+            })}
           </label>
         ))}
       </div>
       <p className="text-sm text-muted-foreground" aria-live="polite">
-        Estimated expiry:{" "}
+        {t("Estimated expiry:")}{" "}
         <DateTimeDisplay
           kind="timestamp"
           value={expiresAt}
           initialMode="browser-local"
         />
-        . Confirmed when created.
+        {t(". Confirmed when created.")}
         {issuanceDeadline !== null && (
           <>
             {" "}
-            Limited by your current access, ending{" "}
+            {t("Limited by your current access, ending")}{" "}
             <DateTimeDisplay
               kind="timestamp"
               value={issuanceDeadline}
               initialMode="browser-local"
             />
             .
-            {ancestorDeadline <= now &&
-              " Your access deadline has passed. Reload to check your access."}
+            {ancestorDeadline <= now && (
+              <>
+                {" "}
+                {t(
+                  "Your access deadline has passed. Reload to check your access.",
+                )}
+              </>
+            )}
           </>
         )}
       </p>
@@ -89,6 +101,7 @@ export function DelegationsClient({
   initialIssuanceDeadline: typeof DelegationList.Type.issuanceDeadline
   initialNow: number
 }) {
+  const t = usePlatformTranslator()
   const [delegations, setDelegations] = useState(initialDelegations)
   const [canIssue, setCanIssue] = useState(initialCanIssue)
   const [issuanceDeadline, setIssuanceDeadline] = useState(
@@ -138,7 +151,9 @@ export function DelegationsClient({
       generation === lifecycleGeneration.current
     ) {
       setMessage(
-        `Verify with your passkey to ${operation === "create" ? "create this token" : "regenerate this secret"}.`,
+        operation === "create"
+          ? t("Verify with your passkey to create this token.")
+          : t("Verify with your passkey to regenerate this secret."),
       )
       const controller = new AbortController()
       verification.current = controller
@@ -157,11 +172,17 @@ export function DelegationsClient({
           message:
             controller.signal.aborted ||
             (error instanceof Error && error.name === "NotAllowedError")
-              ? "Verification was cancelled. Your input is saved here; no token was changed."
+              ? t(
+                  "Verification was cancelled. Your input is saved here; no token was changed.",
+                )
               : error instanceof Error &&
                   error.message === environmentUnavailableMessage
-                ? environmentUnavailableMessage
-                : "Verification failed. Use the same account's passkey and try again. Your input is saved here; no token was changed.",
+                ? t(
+                    "This environment is unavailable until an operator adds credit.",
+                  )
+                : t(
+                    "Verification failed. Use the same account's passkey and try again. Your input is saved here; no token was changed.",
+                  ),
         }
       } finally {
         verification.current = null
@@ -174,7 +195,7 @@ export function DelegationsClient({
         return {
           kind: "error",
           reloadRequired: false,
-          message: "The pending action was cancelled.",
+          message: t("The pending action was cancelled."),
         }
       result = await action()
     }
@@ -182,8 +203,9 @@ export function DelegationsClient({
       return {
         kind: "error",
         reloadRequired: false,
-        message:
+        message: t(
           "Verification is no longer fresh enough. Your token was not changed. Submit again to retry.",
+        ),
       }
     return result
   }
@@ -283,7 +305,9 @@ export function DelegationsClient({
   return (
     <div className="space-y-6">
       {!denied && ownerUserId !== undefined && (
-        <p className="break-all text-sm">Tokens for {owner.email}</p>
+        <p className="break-all text-sm">
+          {t("Tokens for {{email}}", { email: owner.email })}
+        </p>
       )}
       {!denied && (ownerUserId === undefined || canIssue) && (
         <details
@@ -291,11 +315,11 @@ export function DelegationsClient({
           className="rounded-lg border bg-card p-4 sm:p-6"
         >
           <summary className="min-h-11 cursor-pointer content-center font-medium focus-visible:outline-2 focus-visible:outline-offset-4">
-            Create token
+            {t("Create token")}
           </summary>
           {canIssue ? (
             <form
-              aria-label="Create token"
+              aria-label={t("Create token")}
               className="mt-4 space-y-4"
               onSubmit={(event) => {
                 event.preventDefault()
@@ -335,7 +359,9 @@ export function DelegationsClient({
                     if (issuanceGeneration !== lifecycleGeneration.current)
                       return
                     setMessage(
-                      "Unable to reach the server. Reload your token list before retrying.",
+                      t(
+                        "Unable to reach the server. Reload your token list before retrying.",
+                      ),
                     )
                     return
                   } finally {
@@ -351,7 +377,7 @@ export function DelegationsClient({
                     setMessage(result.message)
                     return
                   }
-                  setMessage("Token created.")
+                  setMessage(t("Token created."))
                   createRequestId.current = null
                   const { secret: issuedSecret, ...metadata } = result.data
                   setDelegations((previous) => [
@@ -373,14 +399,14 @@ export function DelegationsClient({
                   htmlFor="delegation-name"
                   className="text-sm font-medium"
                 >
-                  Name
+                  {t("Name")}
                 </label>
                 <input
                   id="delegation-name"
                   name="name"
                   required
                   disabled={pending}
-                  placeholder="invoice-agent"
+                  placeholder={t("invoice-agent")}
                   className="min-h-11 w-full rounded-md border bg-background px-3 py-2 text-sm"
                 />
               </div>
@@ -391,21 +417,23 @@ export function DelegationsClient({
               />
               <label className="block">
                 <input type="checkbox" name="viewOnly" disabled={pending} />{" "}
-                View work only
+                {t("View work only")}
               </label>
               <p className="text-sm text-muted-foreground">
-                Anyone with this token can act on your behalf. Keep it private.
+                {t(
+                  "Anyone with this token can act on your behalf. Keep it private.",
+                )}
               </p>
               <Button
                 type="submit"
                 disabled={pending || secret !== null || reloadRequired}
               >
-                {pending ? "Creating..." : "Create secret"}
+                {pending ? t("Creating...") : t("Create secret")}
               </Button>
             </form>
           ) : (
             <p className="mt-3 text-sm text-muted-foreground">
-              Token creation is not currently permitted for this session.
+              {t("Token creation is not currently permitted for this session.")}
             </p>
           )}
         </details>
@@ -423,11 +451,12 @@ export function DelegationsClient({
             tabIndex={-1}
             className="font-semibold"
           >
-            Copy your secret now
+            {t("Copy your secret now")}
           </h2>
           <p className="text-sm text-muted-foreground">
-            This is the only time it will be shown. Keep it somewhere safe.
-            Leaving this page or dismissing it removes it from view.
+            {t(
+              "This is the only time it will be shown. Keep it somewhere safe. Leaving this page or dismissing it removes it from view.",
+            )}
           </p>
           <code
             className="block break-all rounded-md bg-muted p-3 text-sm"
@@ -436,7 +465,7 @@ export function DelegationsClient({
             {secret.value}
           </code>
           <p className="text-sm">
-            Expires{" "}
+            {t("Expires")}{" "}
             <DateTimeDisplay
               kind="timestamp"
               value={secret.expiresAt}
@@ -452,16 +481,18 @@ export function DelegationsClient({
                 try {
                   await navigator.clipboard.writeText(secret.value)
                   if (generation !== lifecycleGeneration.current) return
-                  setMessage("Secret copied.")
+                  setMessage(t("Secret copied."))
                 } catch {
                   if (generation !== lifecycleGeneration.current) return
                   setMessage(
-                    "Unable to copy. Select the secret and copy it manually.",
+                    t(
+                      "Unable to copy. Select the secret and copy it manually.",
+                    ),
                   )
                 }
               }}
             >
-              Copy secret
+              {t("Copy secret")}
             </Button>
             <Button
               type="button"
@@ -473,13 +504,13 @@ export function DelegationsClient({
                 setMessage("")
               }}
             >
-              I have saved it
+              {t("I have saved it")}
             </Button>
           </div>
         </section>
       )}
       <p role="status" className="text-sm">
-        {message}
+        {accountMessage(t, message)}
       </p>
       {verifying && (
         <Button
@@ -487,12 +518,12 @@ export function DelegationsClient({
           variant="outline"
           onClick={() => verification.current?.abort()}
         >
-          Cancel verification
+          {t("Cancel verification")}
         </Button>
       )}
       <section className="space-y-3" aria-labelledby="tokens-heading">
         <h2 id="tokens-heading" className="text-lg font-semibold">
-          {ownerUserId === undefined ? "Your tokens" : "Tokens"}
+          {ownerUserId === undefined ? t("Your tokens") : t("Tokens")}
         </h2>
         <Button
           type="button"
@@ -500,13 +531,13 @@ export function DelegationsClient({
           disabled={pending || secret !== null}
           onClick={() => window.location.reload()}
         >
-          Reload token list
+          {t("Reload token list")}
         </Button>
         {!denied && delegations.length === 0 && (
           <p className="text-sm text-muted-foreground">
             {ownerUserId === undefined
-              ? "You have no tokens yet. Create one to get started."
-              : "This user has no tokens."}
+              ? t("You have no tokens yet. Create one to get started.")
+              : t("This user has no tokens.")}
           </p>
         )}
         {delegations.map((token) => (
@@ -518,13 +549,13 @@ export function DelegationsClient({
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="break-all font-medium">{token.name}</h3>
-              <p>{token.viewOnly ? "View work" : "View and act"}</p>
+              <p>{token.viewOnly ? t("View work") : t("View and act")}</p>
               <span className="rounded-full bg-muted px-3 py-1 text-xs">
                 {
                   {
-                    active: "Active",
-                    expired: "Expired",
-                    revoked: "Revoked",
+                    active: t("Active"),
+                    expired: t("Expired"),
+                    revoked: t("Revoked"),
                   }[token.status]
                 }
               </span>
@@ -533,11 +564,15 @@ export function DelegationsClient({
               {ownerUserId !== undefined && (
                 <>
                   <div>
-                    <dt className="text-muted-foreground">Delegation ID</dt>
+                    <dt className="text-muted-foreground">
+                      {t("Delegation ID")}
+                    </dt>
                     <dd className="break-all font-mono text-xs">{token.id}</dd>
                   </div>
                   <div>
-                    <dt className="text-muted-foreground">Secret Generation</dt>
+                    <dt className="text-muted-foreground">
+                      {t("Secret Generation")}
+                    </dt>
                     <dd className="break-all font-mono text-xs">
                       {token.generationId}
                     </dd>
@@ -545,13 +580,13 @@ export function DelegationsClient({
                 </>
               )}
               <div>
-                <dt className="text-muted-foreground">Created</dt>
+                <dt className="text-muted-foreground">{t("Created")}</dt>
                 <dd>
                   <DateTimeDisplay kind="timestamp" value={token.createdAt} />
                 </dd>
               </div>
               <div>
-                <dt className="text-muted-foreground">Secret expires</dt>
+                <dt className="text-muted-foreground">{t("Secret expires")}</dt>
                 <dd>
                   <DateTimeDisplay
                     kind="timestamp"
@@ -561,7 +596,7 @@ export function DelegationsClient({
                 </dd>
               </div>
               <div>
-                <dt className="text-muted-foreground">Last used</dt>
+                <dt className="text-muted-foreground">{t("Last used")}</dt>
                 <dd>
                   {token.lastUsedAt ? (
                     <DateTimeDisplay
@@ -569,7 +604,7 @@ export function DelegationsClient({
                       value={token.lastUsedAt}
                     />
                   ) : (
-                    "Never used"
+                    t("Never used")
                   )}
                 </dd>
               </div>
@@ -595,9 +630,9 @@ export function DelegationsClient({
                   >
                     {
                       {
-                        rename: "Rename",
-                        replace: "Regenerate",
-                        revoke: "Revoke",
+                        rename: t("Rename"),
+                        replace: t("Regenerate"),
+                        revoke: t("Revoke"),
                       }[operation]
                     }
                   </Button>
@@ -608,7 +643,15 @@ export function DelegationsClient({
               <form
                 key={`${editing.operation}-${editing.token.generationId}-${editing.token.name}`}
                 id={`manage-${token.id}`}
-                aria-label={`${editing.operation === "rename" ? "Rename" : editing.operation === "replace" ? "Regenerate secret for" : "Revoke"} ${editing.token.name}`}
+                aria-label={
+                  editing.operation === "rename"
+                    ? t("Rename {{name}}", { name: editing.token.name })
+                    : editing.operation === "replace"
+                      ? t("Regenerate secret for {{name}}", {
+                          name: editing.token.name,
+                        })
+                      : t("Revoke {{name}}", { name: editing.token.name })
+                }
                 className="space-y-4 border-t pt-4"
                 onSubmit={(event) => {
                   event.preventDefault()
@@ -682,16 +725,24 @@ export function DelegationsClient({
                       }
                       setMessage(
                         operation === "rename"
-                          ? "Token renamed. Its secret and deadline are unchanged."
+                          ? t(
+                              "Token renamed. Its secret and deadline are unchanged.",
+                            )
                           : operation === "revoke"
-                            ? "Token revoked. Existing access stops within one minute."
-                            : "New secret generated. The previous secret can no longer be used to log in.",
+                            ? t(
+                                "Token revoked. Existing access stops within one minute.",
+                              )
+                            : t(
+                                "New secret generated. The previous secret can no longer be used to log in.",
+                              ),
                       )
                     } catch {
                       if (generation !== lifecycleGeneration.current) return
                       setReloadRequired(true)
                       setMessage(
-                        "Unable to reach the server. Reload the token list before retrying.",
+                        t(
+                          "Unable to reach the server. Reload the token list before retrying.",
+                        ),
                       )
                     } finally {
                       mutating.current = false
@@ -702,10 +753,16 @@ export function DelegationsClient({
               >
                 <p className="text-sm text-muted-foreground">
                   {editing.operation === "rename"
-                    ? "Change the name without changing this token's identity, secret, or deadline."
+                    ? t(
+                        "Change the name without changing this token's identity, secret, or deadline.",
+                      )
                     : editing.operation === "replace"
-                      ? "Generate a distinct secret for this same token. The previous secret stops working for new logins immediately; existing access stops within one minute. If this name has been reused, choose another name."
-                      : "Revoke this token permanently? It cannot receive another secret. Existing access stops within one minute. Completed actions and already-accepted work are not cancelled."}
+                      ? t(
+                          "Generate a distinct secret for this same token. The previous secret stops working for new logins immediately; existing access stops within one minute. If this name has been reused, choose another name.",
+                        )
+                      : t(
+                          "Revoke this token permanently? It cannot receive another secret. Existing access stops within one minute. Completed actions and already-accepted work are not cancelled.",
+                        )}
                 </p>
                 {editing.operation !== "revoke" && (
                   <div className="space-y-2">
@@ -713,7 +770,7 @@ export function DelegationsClient({
                       htmlFor={`name-${token.id}`}
                       className="text-sm font-medium"
                     >
-                      Token name
+                      {t("Token name")}
                     </label>
                     <input
                       id={`name-${token.id}`}
@@ -742,12 +799,12 @@ export function DelegationsClient({
                     disabled={pending || reloadRequired}
                   >
                     {pending
-                      ? "Saving..."
+                      ? t("Saving...")
                       : editing.operation === "rename"
-                        ? "Save name"
+                        ? t("Save name")
                         : editing.operation === "replace"
-                          ? "Regenerate secret"
-                          : "Confirm revocation"}
+                          ? t("Regenerate secret")
+                          : t("Confirm revocation")}
                   </Button>
                   <Button
                     type="button"
@@ -758,7 +815,7 @@ export function DelegationsClient({
                       if (!reloadRequired) setMessage("")
                     }}
                   >
-                    Cancel
+                    {t("Cancel")}
                   </Button>
                 </div>
               </form>

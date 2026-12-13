@@ -17,7 +17,7 @@ import {
   makeAuthorizationLayer,
   makeQueueLayer,
 } from "../../../runtime/local/src/test-support/queue-auth-stubs"
-import { PurchaseRequest } from "../src/purchase-request"
+import { PurchaseRequest } from "../src/processes/purchase-request"
 import { purchaseOrder } from "../src/schema/schema"
 import {
   TypedDemoDrizzle,

@@ -1,6 +1,7 @@
 import { useStore } from "@tanstack/react-form"
 import { useEffect, useRef } from "react"
 import { useFieldContext, useFormContext } from "./form-context"
+import { useTranslation } from "./translation"
 import { Field, FieldDescription, FieldError, FieldLabel } from "./ui/field"
 
 /** Fixed string choices, projected from the authoritative submission schema. */
@@ -19,6 +20,7 @@ export function SelectField({
   readonly autoFocus?: boolean
   readonly readOnly?: boolean
 }) {
+  const t = useTranslation()
   const ref = useRef<HTMLSelectElement>(null)
   useEffect(() => {
     if (autoFocus && !readOnly) ref.current?.focus()
@@ -89,11 +91,11 @@ export function SelectField({
         className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:opacity-50"
       >
         <option value="" disabled={emptyValue === undefined}>
-          {emptyValue === undefined ? "Select an option" : "No selection"}
+          {emptyValue === undefined ? t("Select an option") : t("No selection")}
         </option>
         {options.map((option, index) => (
           <option key={option} value={String(index)}>
-            {option || "No value"}
+            {option || t("No value")}
           </option>
         ))}
       </select>

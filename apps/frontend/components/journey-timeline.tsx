@@ -1,8 +1,10 @@
 "use client"
 
+import type { TFunction } from "i18next"
 import { useMemo } from "react"
 import { Popover, PopoverContent, PopoverTrigger } from "@pf/shadcn-components"
 import { DateTimeDisplay } from "@pf/shadcn-components/date-time-display"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { cn } from "@/lib/utils"
 
 interface TimelineSegmentData {
@@ -61,13 +63,13 @@ function getStatusLabelColor(status: string): string {
   return statusLabelColors[status] ?? "text-slate-500 dark:text-slate-400"
 }
 
-function formatDuration(ms: number): string {
+function formatDuration(t: TFunction, ms: number): string {
   const days = Math.floor(ms / (1000 * 60 * 60 * 24))
-  if (days >= 1) return `${days}d`
+  if (days >= 1) return t("{{days}}d", { days: days })
   const hours = Math.floor(ms / (1000 * 60 * 60))
-  if (hours >= 1) return `${hours}h`
+  if (hours >= 1) return t("{{hours}}h", { hours })
   const mins = Math.floor(ms / (1000 * 60))
-  return `${mins}m`
+  return t("{{mins}}m", { mins })
 }
 
 const SegmentDetails = ({
@@ -79,6 +81,7 @@ const SegmentDetails = ({
   segment: TimelineSegmentData
   now: number
 }) => {
+  const t = usePlatformTranslator()
   const start = new Date(segment.startDate).getTime()
   const end = segment.endDate ? new Date(segment.endDate).getTime() : now
   return (
@@ -107,16 +110,17 @@ const SegmentDetails = ({
             value={segment.endDate}
           />
         ) : (
-          "now"
+          t("now")
         )}
         {" · "}
-        {formatDuration(end - start)}
+        {formatDuration(t, end - start)}
       </div>
     </div>
   )
 }
 
 export function JourneyTimeline({ items, now }: JourneyTimelineProps) {
+  const t = usePlatformTranslator()
   const { globalStart, globalEnd, sortedItems } = useMemo(() => {
     if (items.length === 0) {
       return {
@@ -283,7 +287,10 @@ export function JourneyTimeline({ items, now }: JourneyTimelineProps) {
                               left: `${segLeft}%`,
                               width: `${Math.max(segWidth, 0.5)}%`,
                             }}
-                            aria-label={`${item.label}: ${seg.status} — show dates`}
+                            aria-label={t(
+                              "{{label}}: {{status}} — show dates",
+                              { label: item.label, status: seg.status },
+                            )}
                           />
                         </PopoverTrigger>
                         <PopoverContent className="w-80 max-w-[calc(100vw-2rem)] p-3">
@@ -339,21 +346,25 @@ export function JourneyTimeline({ items, now }: JourneyTimelineProps) {
 
           return (
             <>
-              <Stat label="Total" value={String(items.length)} />
+              <Stat label={t("Total")} value={String(items.length)} />
               <Stat
-                label="Enrolled"
+                label={t("Enrolled")}
                 value={String(enrolled)}
                 tone="text-emerald-600 dark:text-emerald-400"
               />
               <Stat
-                label="Declined"
+                label={t("Declined")}
                 value={String(declined)}
                 tone="text-rose-600 dark:text-rose-400"
               />
-              <Stat label="Pending" value={String(pending)} />
+              <Stat label={t("Pending")} value={String(pending)} />
               <Stat
-                label="Avg time to outcome"
-                value={avgDays > 0 ? `${Math.round(avgDays * 10) / 10}d` : "—"}
+                label={t("Avg time to outcome")}
+                value={
+                  avgDays > 0
+                    ? t("{{days}}d", { days: Math.round(avgDays * 10) / 10 })
+                    : "—"
+                }
               />
             </>
           )

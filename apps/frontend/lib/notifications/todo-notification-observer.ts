@@ -1,3 +1,5 @@
+import { getPlatformTranslator } from "../platform-translations"
+
 /**
  * Todo notification observer - watches for new todos and dispatches desktop notifications.
  *
@@ -31,6 +33,7 @@ interface TodoNotificationItem {
  * Configuration for the todo notification observer
  */
 interface TodoNotificationObserverConfig {
+  t?: (key: string) => string
   /** Callback to get current notification preference state */
   isEnabled: () => boolean
   /** Callback to focus the app window and navigate to a todo */
@@ -87,6 +90,7 @@ interface ProcessUpdateResult {
 export function createTodoNotificationObserver(
   config: TodoNotificationObserverConfig,
 ) {
+  const t = config.t ?? getPlatformTranslator({})
   const state: ObserverState = {
     seenTodoIds: new Set(),
     baselineEstablished: false,
@@ -102,8 +106,8 @@ export function createTodoNotificationObserver(
     }
 
     // Minimal notification content - no sensitive workflow details
-    const title = "New to-do arrived"
-    const body = todo.stepName || "A new task requires your attention"
+    const title = t("New to-do arrived")
+    const body = todo.stepName || t("A new task requires your attention")
 
     try {
       const notification = new Notification(title, {

@@ -1,5 +1,8 @@
 import { Form, type OrgUnit, Process, type Role } from "@pf/process"
-import { approveVendorForm, submitVendorForm } from "./vendor-onboarding-forms"
+import {
+  approveVendorForm,
+  submitVendorForm,
+} from "../forms/vendor-onboarding-forms"
 
 export class VendorOnboarding extends Process {
   constructor(
@@ -17,7 +20,7 @@ export class VendorOnboarding extends Process {
       name: "Submit vendor information",
       form: submitVendorForm,
       browser: {
-        entrypoint: "src/vendor-onboarding-forms.ts",
+        entrypoint: "src/forms/vendor-onboarding-forms.ts",
         exportName: "submitVendorForm",
       },
       role: employeeRole,
@@ -27,7 +30,7 @@ export class VendorOnboarding extends Process {
       name: "Approve vendor onboarding",
       form: approveVendorForm,
       browser: {
-        entrypoint: "src/vendor-onboarding-forms.ts",
+        entrypoint: "src/forms/vendor-onboarding-forms.ts",
         exportName: "approveVendorForm",
       },
       role: managerRole,

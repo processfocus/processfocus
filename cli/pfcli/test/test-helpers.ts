@@ -13,6 +13,7 @@ import { NodeServices } from "@effect/platform-node"
 import { Cause, Effect, Exit, Option } from "effect"
 import { FRONTEND_CLIENT_ID, readFrontendJwt } from "@pf/auth-api"
 import { resolveDatabasePath } from "@pf/db-info"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { makeFrontendJwtStorageLayer } from "../src/utils/frontend-jwt-storage-layer"
 import { Database } from "bun:sqlite"
 import { afterAll, afterEach, beforeEach } from "bun:test"
@@ -494,7 +495,7 @@ export const useSerializedTestState = () => {
 
   if (!runnerFixtureRoot) {
     afterAll(() => {
-      rmSync(fixtureRoot, { recursive: true, force: true })
+      cleanupTempPathSync(fixtureRoot)
       sharedDemoBuildPromise = undefined
       sharedImportedDemoPromise = undefined
     })

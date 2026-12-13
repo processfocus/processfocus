@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { NodeFileSystem } from "@effect/platform-node"
@@ -58,6 +58,7 @@ import {
   TodoSummaryComputationLive,
 } from "@pf/todo-summary"
 import { rxdbSchema } from "../../../../packages/graphql-api/src/lib/rxdb-resolvers"
+import { cleanupTempPath } from "../../../../scripts/test-temp.mjs"
 import { DraftProcessEventsLive } from "../services/draft-process-events"
 import { ExecutionEventsLive } from "../services/execution-events"
 import {
@@ -383,6 +384,6 @@ it("pulls 50 Todo summaries with a constant SQL budget and skips forms without s
     ).toEqual([])
   } finally {
     await runtime.dispose()
-    await rm(directory, { recursive: true, force: true })
+    await cleanupTempPath(directory)
   }
 }, 60_000)

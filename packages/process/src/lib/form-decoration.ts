@@ -1,4 +1,4 @@
-import { Data, Effect, Schema, type SchemaAST } from "effect"
+import { Data, Effect, Option, Schema, type SchemaAST } from "effect"
 import {
   CurrentProviderUser,
   FormAutoComplete,
@@ -8,9 +8,16 @@ import {
   FormLabel,
   FormLookupInput,
   FormProviderUserInput,
+  FormStaticText,
+  LINK_TEXT_SYMBOL,
+  LINK_URL_SYMBOL,
   STRUCTURAL_ONLY_SYMBOL,
+  TEXTBLOCK_CONTENT_SYMBOL,
   fieldAnnotation,
 } from "@pf/form-schema"
+
+// Distinguish request overrides from intrinsic child defaults inside a container.
+export const BoundDefault = Symbol.for("pf/form/annotation/BoundDefault")
 
 export class FormDecorationError extends Data.TaggedError(
   "FormDecorationError",
@@ -23,7 +30,10 @@ const fail = (path: string, message: string): never => {
   throw new FormDecorationError({ path, message: `${path}: ${message}` })
 }
 
-const record = (value: unknown, path: string): Record<string, unknown> => {
+export const record = (
+  value: unknown,
+  path: string,
+): Record<string, unknown> => {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return fail(path, "expected a decoration object")
   }
@@ -33,7 +43,11 @@ const record = (value: unknown, path: string): Record<string, unknown> => {
 }
 
 const lookupResult = Schema.Array(
-  Schema.Struct({ value: Schema.String, label: Schema.String }),
+  Schema.Struct({
+    value: Schema.String,
+    label: Schema.String,
+    searchText: Schema.optionalKey(Schema.String),
+  }),
 )
 const calendarResult = Schema.Array(
   Schema.Struct({
@@ -48,19 +62,22 @@ export const decorateAst = (
   original: SchemaAST.AST,
   value: unknown,
   path: string,
-  inputAst: SchemaAST.AST = original,
 ): SchemaAST.AST => {
   const operations = record(value, path)
   const annotations: Record<symbol, unknown> = {}
   for (const [key, operation] of Object.entries(operations)) {
-    if (
-      !["label", "description", "autoComplete", "default", "query"].includes(
-        key,
-      )
-    )
-      fail(path, `unsupported operation ${key}`)
     if (operation === undefined) continue
     switch (key) {
+      case "text":
+        if (typeof operation !== "string") fail(path, "text must be text")
+        annotations[FormStaticText] = operation
+        annotations[TEXTBLOCK_CONTENT_SYMBOL] = operation
+        annotations[LINK_TEXT_SYMBOL] = operation
+        break
+      case "href":
+        if (typeof operation !== "string") fail(path, "href must be text")
+        annotations[LINK_URL_SYMBOL] = operation
+        break
       case "label":
       case "description":
       case "autoComplete": {
@@ -79,21 +96,23 @@ export const decorateAst = (
           fail(path, "structural fields cannot have defaults")
         // Validate encoded defaults, without executing transformations, services, or refinements here.
         // Full business validation still runs through the submission Effect schema.
-        const input = Schema.toEncoded(Schema.make(inputAst))
-        const checked = (candidate: unknown): unknown => {
-          if (
-            !(
-              candidate === CurrentProviderUser &&
-              fieldAnnotation(original, FormProviderUserInput) === true
-            ) &&
-            !Schema.is(input)(candidate)
-          )
-            fail(path, "default does not match the declared input type")
-          return candidate
-        }
-        annotations[FormDefault] = checked(
-          typeof operation === "function" ? operation() : operation,
+        const input = Schema.toEncoded(
+          Schema.make<Schema.Codec<unknown>>(original),
         )
+        if (
+          !(
+            operation === CurrentProviderUser &&
+            fieldAnnotation(original, FormProviderUserInput) === true
+          ) &&
+          Option.isNone(
+            Schema.decodeUnknownOption(input, { disableChecks: true })(
+              operation,
+            ),
+          )
+        )
+          fail(path, "default does not match the declared input type")
+        annotations[BoundDefault] = true
+        annotations[FormDefault] = operation
         break
       }
       case "query": {
@@ -135,44 +154,27 @@ export const decorateAst = (
         fail(path, `unsupported operation ${key}`)
     }
   }
-  return Schema.make<Schema.Top>(
+  const decorated = Schema.make<Schema.Top>(
     Object.assign(Object.create(Object.getPrototypeOf(original)), original, {
       annotations: { ...original.annotations, ...annotations },
     }),
-  ).annotate(annotations).ast
+  ).annotate(annotations)
+  // Property annotations take precedence over field annotations.
+  return original.context?.annotations
+    ? decorated.annotateKey(annotations).ast
+    : decorated.ast
 }
 
 /** Preserve property transformations and exact field types during safe resolution. */
 export const mapFormFields = <Fields extends Schema.Struct.Fields>(
   fields: Fields,
   map: (ast: SchemaAST.AST, name: string) => SchemaAST.AST,
-  mapAnnotations: (
-    annotations: Record<PropertyKey, unknown>,
-    ast: SchemaAST.AST,
-    name: string,
-    side: "input" | "output",
-  ) => Record<PropertyKey, unknown> = (annotations) => annotations,
-  // Resolve descriptors retained by Effect on a property's decoded side too.
-  mapOutput: (ast: SchemaAST.AST, name: string) => SchemaAST.AST = (ast) => ast,
 ): Fields => {
   const resolved = Object.fromEntries(
-    Object.entries(fields).map(([name, original]) => {
-      const mapped = map(original.ast, name)
-      const annotations = mapAnnotations(
-        { ...mapped.annotations },
-        mapped,
-        name,
-        "input",
-      )
-      const output = mapped.encoding ? mapOutput(mapped, name) : mapped
-      return [
-        name,
-        schemaFromAst(
-          Schema.make<Schema.Top>(output).annotate(annotations).ast,
-          original,
-        ),
-      ]
-    }),
+    Object.entries(fields).map(([name, original]) => [
+      name,
+      schemaFromAst(map(original.ast, name), original),
+    ]),
   )
   // The whitelist preserves every value schema and property contract in Fields.
   return resolved as unknown as Fields

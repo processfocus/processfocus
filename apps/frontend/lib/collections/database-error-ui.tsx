@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { useTranslation } from "@pf/shadcn-components"
 
 interface DatabaseErrorUIProps {
   error: Error
@@ -8,6 +9,7 @@ interface DatabaseErrorUIProps {
 }
 
 export function DatabaseErrorUI({ error, onRetry }: DatabaseErrorUIProps) {
+  const t = useTranslation()
   const [isRetrying, setIsRetrying] = useState(false)
 
   const handleRetry = async () => {
@@ -28,10 +30,10 @@ export function DatabaseErrorUI({ error, onRetry }: DatabaseErrorUIProps) {
       <div className="w-full max-w-md space-y-4 rounded-lg border-2 border-red-500 bg-white p-6 shadow-lg">
         <div className="space-y-2">
           <h2 className="text-xl font-semibold text-red-600">
-            Database Initialization Failed
+            {t("Database Initialization Failed")}
           </h2>
           <p className="text-sm text-gray-600">
-            Retry clears the local database and reloads.
+            {t("Retry clears the local database and reloads.")}
           </p>
         </div>
 
@@ -52,7 +54,7 @@ export function DatabaseErrorUI({ error, onRetry }: DatabaseErrorUIProps) {
             disabled={isRetrying}
             className="w-full rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {isRetrying ? "Retrying..." : "Retry"}
+            {isRetrying ? t("Retrying...") : t("Retry")}
           </button>
         </div>
       </div>

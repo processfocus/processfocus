@@ -1,11 +1,5 @@
 import { generateKeyPairSync, sign } from "node:crypto"
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DateTime, Effect, Layer, Schema } from "effect"
@@ -24,6 +18,7 @@ import {
   SqliteAuthenticationDatabaseLive,
   SqliteOpenAuthStorageServiceLive,
 } from "@pf/sqlite-operations"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { runDeploy } from "../src/commands/deploy"
 import {
   acquireAccessToken,
@@ -469,7 +464,7 @@ it.each([false, true])(
         }).pipe(Effect.provide(layer)),
       )
     } finally {
-      rmSync(root, { recursive: true, force: true })
+      cleanupTempPathSync(root)
     }
   },
   45_000,

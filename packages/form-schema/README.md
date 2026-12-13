@@ -13,8 +13,9 @@ state. Ordinary nested structs retain their nesting.
 [`@pf/form-submission-schema`](../form-submission-schema/README.md) derives the
 data-only schema; [`@pf/form`](../form/README.md) renders the form.
 
-Process Forms can defer defaults and presentation until execution data is
-available while keeping their value schema stable. See
+Keep intrinsic defaults in the shared schema. Use the Process Form's
+server-side `bindings(state, ctx, item)` for execution-dependent defaults
+and presentation. See
 [constructor Form authoring](../../docs/business-process-modelling/constructor-form-authoring.md).
 
 ## Date and time fields

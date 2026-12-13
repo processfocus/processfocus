@@ -19,7 +19,7 @@ test.each([true, false])(
         requests.push(performance.now())
         if (recovers && requests.length > 1) {
           return Response.json({
-            data: { org: { name: "School", acronym: null } },
+            data: { org: { name: "School", acronym: null, locale: "nl-NL" } },
           })
         }
         return new Response("Internal Server Error", { status: 502 })
@@ -32,7 +32,11 @@ test.each([true, false])(
     try {
       const result = getPublicOrgIdentity()
       if (recovers) {
-        await expect(result).resolves.toEqual({ name: "School", acronym: null })
+        await expect(result).resolves.toEqual({
+          name: "School",
+          acronym: null,
+          locale: "nl-NL",
+        })
       } else {
         await expect(result).rejects.toThrow("GraphQL Error (Code: 502)")
       }

@@ -2,6 +2,7 @@
 
 import { Bell, BellOff, BellRing, LoaderCircle } from "lucide-react"
 import { useEffect, useState } from "react"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import {
   Tooltip,
   TooltipContent,
@@ -43,6 +44,7 @@ export function NotificationBell({
   orgId,
   className,
 }: NotificationBellProps) {
+  const t = usePlatformTranslator()
   const [mounted, setMounted] = useState(false)
   const {
     state,
@@ -76,10 +78,10 @@ export function NotificationBell({
   const tooltipContent = browserPromptHint
     ? browserPromptHint
     : isEnabled
-      ? "Desktop notifications enabled (click to disable)"
+      ? t("Desktop notifications enabled (click to disable)")
       : isDenied
-        ? "Desktop notifications blocked in browser settings"
-        : "Enable desktop notifications"
+        ? t("Desktop notifications blocked in browser settings")
+        : t("Enable desktop notifications")
 
   return (
     <div className="relative">

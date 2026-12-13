@@ -1,7 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { Schema } from "effect"
 import { Form, Organisation, Process, Role } from "@pf/process"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { buildBrowserForms } from "../src/commands/build-browser-forms"
 import { expect, test } from "bun:test"
 
@@ -80,7 +81,7 @@ test("browser forms bundle source-only workspace package exports", async () => {
       "source-only-field",
     )
   } finally {
-    rmSync(root, { recursive: true, force: true })
+    cleanupTempPathSync(root)
   }
 })
 
@@ -104,7 +105,7 @@ test("browser form artifact survives packaging and validates its delivery contra
       role,
       form: Schema.Struct({ value: Schema.String }),
       browser: {
-        entrypoint: "src/purchase-request-form.ts",
+        entrypoint: "src/forms/purchase-request-form.ts",
         exportName: "purchaseRequestForm",
       },
     })
@@ -156,6 +157,6 @@ test("browser form artifact survives packaging and validates its delivery contra
       "unsupported form host interface",
     )
   } finally {
-    rmSync(root, { recursive: true, force: true })
+    cleanupTempPathSync(root)
   }
 })

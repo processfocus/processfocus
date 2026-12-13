@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { sql as drizzleSql } from "drizzle-orm"
@@ -25,6 +25,7 @@ import {
   SqliteSettingsQueriesLive,
   removeExpiredOAuthStorage,
 } from "@pf/sqlite-operations"
+import { cleanupTempPath } from "../../../../scripts/test-temp.mjs"
 import { expect, it } from "bun:test"
 
 it("persists login and explicit logout intent through native local authentication and derives last login despite delivery and revocation failures", async () => {
@@ -336,6 +337,6 @@ it("persists login and explicit logout intent through native local authenticatio
       ),
     )
   } finally {
-    await rm(dir, { recursive: true, force: true })
+    await cleanupTempPath(dir)
   }
 }, 15000)

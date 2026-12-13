@@ -1,5 +1,5 @@
-export const RESTART_EXECUTION_GENERIC_ERROR = "Failed to restart execution"
-export const RESTART_EXECUTION_PENDING_LABEL = "Restarting..."
+import type { TFunction } from "i18next"
+import { getPlatformTranslator } from "./platform-translations"
 
 export type RestartExecutionMutationResult = {
   readonly success: boolean
@@ -17,11 +17,16 @@ export type RestartExecutionOutcome =
  */
 export function formatRestartSuccessMessage(
   restartedCount: number | null | undefined,
+  t = getPlatformTranslator({}),
 ): string {
   if (typeof restartedCount === "number") {
-    return `Restarted ${restartedCount} failed step(s)`
+    return t("Restarted {{count}} failed step", {
+      count: restartedCount,
+      defaultValue_one: "Restarted {{count}} failed step",
+      defaultValue_other: "Restarted {{count}} failed steps",
+    })
   }
-  return "Execution restarted successfully"
+  return t("Execution restarted successfully")
 }
 
 /**
@@ -29,11 +34,12 @@ export function formatRestartSuccessMessage(
  */
 export function formatRestartFailureMessage(
   error: string | null | undefined,
+  t = getPlatformTranslator({}),
 ): string {
   if (error !== undefined && error !== null && error.length > 0) {
-    return error
+    return executionActionError(error, t)
   }
-  return RESTART_EXECUTION_GENERIC_ERROR
+  return t("Failed to restart execution")
 }
 
 /**
@@ -42,6 +48,7 @@ export function formatRestartFailureMessage(
  * in `finally`, independent of subscription refresh.
  */
 export async function runRestartExecution(options: {
+  readonly t?: TFunction
   readonly isPending: boolean
   readonly restart: () => Promise<RestartExecutionMutationResult>
   readonly onPendingChange: (isPending: boolean) => void
@@ -51,26 +58,48 @@ export async function runRestartExecution(options: {
     return
   }
 
+  const t = options.t ?? getPlatformTranslator({})
   options.onPendingChange(true)
   try {
     const result = await options.restart()
     if (result.success) {
       options.onOutcome({
         type: "success",
-        message: formatRestartSuccessMessage(result.restartedCount),
+        message: formatRestartSuccessMessage(result.restartedCount, t),
       })
       return
     }
     options.onOutcome({
       type: "error",
-      message: formatRestartFailureMessage(result.error),
+      message: formatRestartFailureMessage(result.error, t),
     })
   } catch {
     options.onOutcome({
       type: "error",
-      message: RESTART_EXECUTION_GENERIC_ERROR,
+      message: t("Failed to restart execution"),
     })
   } finally {
     options.onPendingChange(false)
+  }
+}
+
+// Translate known lifecycle responses only. Other errors may be authored.
+export function executionActionError(error: string, t: TFunction) {
+  const prefix = "Execution not found: "
+  if (error.startsWith(prefix))
+    return t("Execution not found: {{id}}", { id: error.slice(prefix.length) })
+  switch (error) {
+    case "Not authorized to restart this execution":
+      return t("Not authorized to restart this execution")
+    case "No failed todos found for this execution":
+      return t("No failed todos found for this execution")
+    case "Only running or failed executions can be abandoned":
+      return t("Only running or failed executions can be abandoned")
+    case "No active steps found for this execution":
+      return t("No active steps found for this execution")
+    case "Not authorized to abandon this execution":
+      return t("Not authorized to abandon this execution")
+    default:
+      return error
   }
 }

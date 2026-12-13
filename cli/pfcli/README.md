@@ -17,6 +17,10 @@ administrator. Use `bun run dev --no-open` to skip automatic setup. As a
 fallback, run `pfcli invitation registration-link . --email admin@example.com`
 while the runtime is running. Passkeys require no OAuth credentials.
 
+The starter composes the organisation in `src/org.ts`. Find its Todo process
+in `src/processes/` and its form definitions in `src/forms/`. Add List
+definitions to the empty `src/lists/` directory as needed.
+
 Passkey registration opens in your system default browser. To choose another,
 run `bun run dev --browser firefox`. The browser identifiers are `chrome`,
 `firefox`, `edge`, `brave`, `safari` (macOS), `browser`, and `browserPrivate`

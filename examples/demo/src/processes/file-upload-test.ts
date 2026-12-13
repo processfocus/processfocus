@@ -1,5 +1,5 @@
 import { Form, type OrgUnit, Process, type Role } from "@pf/process"
-import { uploadDocumentForm } from "./file-upload-test-forms"
+import { uploadDocumentForm } from "../forms/file-upload-test-forms"
 
 export class FileUploadTest extends Process {
   constructor(scope: OrgUnit, id: string, props: { role: Role }) {
@@ -12,7 +12,7 @@ export class FileUploadTest extends Process {
       name: "Upload a test document",
       form: uploadDocumentForm,
       browser: {
-        entrypoint: "src/file-upload-test-forms.ts",
+        entrypoint: "src/forms/file-upload-test-forms.ts",
         exportName: "uploadDocumentForm",
       },
       role: props.role,

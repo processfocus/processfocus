@@ -11,7 +11,9 @@ import { Button, DateTimeDisplay } from "@pf/shadcn-components"
 import {
   type MobileTodoListItem,
   createMobileTodoList,
+  statusLabel,
 } from "./lib/mobile-todo-list"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import {
   TodoCollectionProvider,
   type TodoDocType,
@@ -81,7 +83,12 @@ const priorityTheme: Record<TaskPriority, string> = {
   Low: "bg-slate-400",
 }
 
-const correctionHelp = "Correct the recipient email and send a new invitation."
+function priorityLabel(
+  t: ReturnType<typeof usePlatformTranslator>,
+  priority: TaskPriority,
+) {
+  return { High: t("High"), Medium: t("Medium"), Low: t("Low") }[priority]
+}
 
 export default function ToDosPage() {
   return (
@@ -131,6 +138,7 @@ function FilterGroup({
   children: ReactNode
   onClear?: (() => void) | undefined
 }) {
+  const t = usePlatformTranslator()
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-500 shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400">
       <span className="text-xs tracking-wide text-slate-400 uppercase dark:text-slate-500">
@@ -143,7 +151,7 @@ function FilterGroup({
           onClick={onClear}
           className="text-xs font-semibold text-blue-500 hover:text-blue-600"
         >
-          Clear
+          {t("Clear")}
         </button>
       )}
     </div>
@@ -213,13 +221,14 @@ function EmptyState({
 // ============================================================================
 
 function RealTodosLoadingState() {
+  const t = usePlatformTranslator()
   return (
-    <section aria-label="Loading to-dos" className="space-y-6">
+    <section aria-label={t("Loading to-dos")} className="space-y-6">
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900/60">
         <div className="flex items-center gap-3">
           <div className="h-5 w-5 animate-spin rounded-full border-2 border-blue-500 border-t-transparent" />
           <span className="text-sm text-slate-500 dark:text-slate-400">
-            Loading todos...
+            {t("Loading todos...")}
           </span>
         </div>
       </div>
@@ -233,6 +242,13 @@ function RealTodosSectionInner({
   collectionPromise: Promise<Collection<TodoDocType, string>>
 }) {
   "use memo"
+  const t = usePlatformTranslator()
+  const sortLabels = {
+    "Due date": t("Due date"),
+    Priority: t("Priority"),
+    "Date created": t("Date created"),
+    Alphabetical: t("Alphabetical"),
+  }
 
   const todosCollection = use(collectionPromise)
 
@@ -309,7 +325,7 @@ function RealTodosSectionInner({
   }
 
   // The mobile queue has its own ordering and does not use desktop filters.
-  const mobileTodoList = createMobileTodoList(todos)
+  const mobileTodoList = createMobileTodoList(t, todos)
 
   function applyUrgentFilter() {
     setStatusFilter(["Active", "Overdue"])
@@ -348,9 +364,13 @@ function RealTodosSectionInner({
   const syncError =
     initialSync.status === "error" ? (
       <div role="alert" className="rounded-2xl border border-amber-300 p-4">
-        <p>To-dos could not finish loading. Check your connection and retry.</p>
+        <p>
+          {t(
+            "To-dos could not finish loading. Check your connection and retry.",
+          )}
+        </p>
         <Button onClick={retryInitialSync} className="mt-2">
-          Retry loading to-dos
+          {t("Retry loading to-dos")}
         </Button>
       </div>
     ) : null
@@ -360,9 +380,9 @@ function RealTodosSectionInner({
 
   const noWork = (
     <EmptyState
-      title="No to-dos yet"
-      description="Check back here when new work reaches your queue."
-      action={{ label: "Browse processes", href: "/processes" }}
+      title={t("No to-dos yet")}
+      description={t("Check back here when new work reaches your queue.")}
+      action={{ label: t("Browse processes"), href: "/processes" }}
     />
   )
 
@@ -377,27 +397,29 @@ function RealTodosSectionInner({
       {syncError}
       {!syncError && !canShowEmpty && (
         <p role="status" className="text-sm text-slate-500">
-          Loading todos...
+          {t("Loading todos...")}
         </p>
       )}
       {/* Overview cards */}
       <div className="hidden gap-4 md:grid md:grid-cols-3">
         <OverviewCard
-          title="Active tasks"
+          title={t("Active tasks")}
           value={activeCount.toString()}
-          subtext={`Due within 24 hours: ${dueWithin24HoursCount}`}
+          subtext={t("Due within 24 hours: {{total}}", {
+            total: dueWithin24HoursCount,
+          })}
           accent="bg-sky-500"
         />
         <OverviewCard
-          title="Overdue"
+          title={t("Overdue")}
           value={overdueCount.toString()}
-          subtext="Requires attention"
+          subtext={t("Requires attention")}
           accent="bg-rose-500"
         />
         <OverviewCard
-          title="Upcoming"
+          title={t("Upcoming")}
           value={upcomingCount.toString()}
-          subtext="Scheduled tasks"
+          subtext={t("Scheduled tasks")}
           accent="bg-amber-500"
         />
       </div>
@@ -416,27 +438,27 @@ function RealTodosSectionInner({
       <div className="hidden flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900/60 md:flex">
         <div className="flex flex-wrap gap-3">
           <FilterGroup
-            label="Status"
+            label={t("Status")}
             onClear={statusFilter.length > 0 ? clearStatusOnly : undefined}
           >
             {statusOptions.map((status) => (
               <Chip
                 key={status}
-                label={status}
+                label={statusLabel(t, status)}
                 active={statusFilter.includes(status)}
                 onClick={() => toggleStatusFilter(status)}
               />
             ))}
-            <Chip label="Urgent" onClick={applyUrgentFilter} />
+            <Chip label={t("Urgent")} onClick={applyUrgentFilter} />
           </FilterGroup>
           <FilterGroup
-            label="Priority"
+            label={t("Priority")}
             onClear={priorityFilter.length > 0 ? clearPriorityOnly : undefined}
           >
             {priorityOptions.map((priority) => (
               <Chip
                 key={priority}
-                label={priority}
+                label={priorityLabel(t, priority)}
                 active={priorityFilter.includes(priority)}
                 icon={
                   <span
@@ -457,7 +479,7 @@ function RealTodosSectionInner({
                   htmlFor="real-sort-select"
                   className="text-xs tracking-wide text-slate-400 uppercase"
                 >
-                  Sort
+                  {t("Sort")}
                 </label>
                 <select
                   id="real-sort-select"
@@ -469,7 +491,7 @@ function RealTodosSectionInner({
                 >
                   {sortOptions.map((option) => (
                     <option key={option} value={option}>
-                      {option}
+                      {sortLabels[option]}
                     </option>
                   ))}
                 </select>
@@ -485,7 +507,9 @@ function RealTodosSectionInner({
                   )
                 }
               >
-                Density: {density === "comfortable" ? "Comfortable" : "Compact"}
+                {density === "comfortable"
+                  ? t("Density: Comfortable")
+                  : t("Density: Compact")}
               </Button>
             </div>
             {(statusFilter.length > 0 || priorityFilter.length > 0) && (
@@ -494,7 +518,7 @@ function RealTodosSectionInner({
                 onClick={clearAllFilters}
                 className="rounded-full border border-slate-200 px-3 py-1.5 text-sm text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-slate-700 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200"
               >
-                Clear filters
+                {t("Clear filters")}
               </button>
             )}
           </div>
@@ -515,8 +539,10 @@ function RealTodosSectionInner({
                 noWork
               ) : (
                 <EmptyState
-                  title="No todos match these filters"
-                  description="Try expanding your filters or check the Processes catalog to kick off new work."
+                  title={t("No todos match these filters")}
+                  description={t(
+                    "Try expanding your filters or check the Processes catalog to kick off new work.",
+                  )}
                 />
               )
             ) : null
@@ -542,6 +568,8 @@ function RealTodosSection() {
 }
 
 function MobileTodoRow({ todo }: { todo: MobileTodoListItem }) {
+  const t = usePlatformTranslator()
+  const action = todo.actionLabel
   const isOverdue = todo.status === "Overdue"
   const dueMode = isOverdue ? "relative" : "browser-local"
 
@@ -570,7 +598,7 @@ function MobileTodoRow({ todo }: { todo: MobileTodoListItem }) {
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-slate-500 dark:text-slate-300">
-              Assigned{" "}
+              {t("Assigned")}{" "}
               <DateTimeDisplay kind="timestamp" value={todo.assignedAt} />
             </span>
             {todo.dueAt && (
@@ -582,7 +610,7 @@ function MobileTodoRow({ todo }: { todo: MobileTodoListItem }) {
                     : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
                 )}
               >
-                <span>{isOverdue ? "Overdue" : "Due"}</span>
+                <span>{isOverdue ? t("Overdue") : t("Due")}</span>
                 <DateTimeDisplay
                   key={dueMode}
                   kind="timestamp"
@@ -625,10 +653,14 @@ function MobileTodoRow({ todo }: { todo: MobileTodoListItem }) {
             <Link
               href={todo.href}
               prefetch={false}
-              aria-label={`${todo.actionLabel} ${todo.title}`}
+              aria-label={t("{{action}} {{title}}", {
+                action,
+                title: todo.title,
+                interpolation: { escapeValue: false },
+              })}
               className="rounded-full bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-blue-500"
             >
-              {todo.actionLabel}
+              {action}
             </Link>
           ) : (
             <div className="flex flex-col items-end gap-1">
@@ -637,11 +669,11 @@ function MobileTodoRow({ todo }: { todo: MobileTodoListItem }) {
                 disabled
                 className="rounded-full bg-slate-200 px-4 py-2 text-sm font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400"
               >
-                {todo.actionLabel}
+                {action}
               </button>
               {todo.status === "Correction Required" && (
                 <p className="max-w-48 text-right text-xs text-amber-700 dark:text-amber-300">
-                  {correctionHelp}
+                  {t("Correct the recipient email and send a new invitation.")}
                 </p>
               )}
             </div>
@@ -659,6 +691,7 @@ function TodoCard({
   todo: TodoDocType
   density?: "comfortable" | "compact"
 }) {
+  const t = usePlatformTranslator()
   const effectiveStatus = computeTodoStatus(todo.dueAt, todo.status)
   const isOverdue = effectiveStatus === "Overdue"
   const dueMode = isOverdue ? "relative" : "browser-local"
@@ -689,10 +722,10 @@ function TodoCard({
                   priorityTheme[priority] ?? "bg-slate-400",
                 )}
               />
-              {todo.priority}
+              {priorityLabel(t, priority)}
             </span>
             <span className="text-xs text-slate-500 dark:text-slate-300">
-              Assigned{" "}
+              {t("Assigned")}{" "}
               <DateTimeDisplay kind="timestamp" value={todo.assignedAt} />
             </span>
             {todo.dueAt && (
@@ -704,7 +737,7 @@ function TodoCard({
                     : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
                 )}
               >
-                <span>{isOverdue ? "Overdue" : "Due"}</span>
+                <span>{isOverdue ? t("Overdue") : t("Due")}</span>
                 <DateTimeDisplay
                   key={dueMode}
                   kind="timestamp"
@@ -721,7 +754,7 @@ function TodoCard({
                     "bg-slate-100 text-slate-600",
                 )}
               >
-                {effectiveStatus}
+                {statusLabel(t, effectiveStatus)}
               </span>
             )}
           </div>
@@ -763,7 +796,7 @@ function TodoCard({
         <div className="flex items-center gap-2">
           {effectiveStatus === "Completed" ? (
             <Button className="min-w-20 rounded-full" disabled>
-              Done
+              {t("Done", { context: "completed" })}
             </Button>
           ) : effectiveStatus === "Correction Required" ? (
             <Button
@@ -775,7 +808,7 @@ function TodoCard({
                 href={`/to-dos/correct/${toUrlPath(todo.stepPath)}?todoId=${encodeURIComponent(todo.id)}`}
                 prefetch={false}
               >
-                Correct email
+                {t("Correct email")}
               </Link>
             </Button>
           ) : (
@@ -785,15 +818,15 @@ function TodoCard({
                 prefetch={false}
               >
                 {effectiveStatus === "Draft"
-                  ? "Continue"
+                  ? t("Continue")
                   : effectiveStatus === "Upcoming"
-                    ? "Preview"
-                    : "View"}
+                    ? t("Preview")
+                    : t("View")}
               </Link>
             </Button>
           )}
           <Button variant="outline" className="rounded-full" disabled>
-            Delegate
+            {t("Delegate")}
           </Button>
         </div>
         {effectiveStatus === "Correction Required" && (
@@ -801,7 +834,7 @@ function TodoCard({
             id={correctionHelpId}
             className="basis-full text-xs text-amber-700 dark:text-amber-300"
           >
-            {correctionHelp}
+            {t("Correct the recipient email and send a new invitation.")}
           </p>
         )}
       </footer>

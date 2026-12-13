@@ -1,6 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { afterEach, describe, expect, test } from "bun:test"
 
 const PFORG = resolve(import.meta.dir, "../src/main.ts")
@@ -65,7 +66,7 @@ describe("pforg executions list", () => {
   afterEach(() => {
     for (const server of servers) server.stop(true)
     servers.length = 0
-    for (const path of tempPaths) rmSync(path, { recursive: true, force: true })
+    for (const path of tempPaths) cleanupTempPathSync(path)
     tempPaths.length = 0
   })
 

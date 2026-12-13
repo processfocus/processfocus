@@ -1,16 +1,15 @@
 "use client"
 
 import { ChevronDown } from "lucide-react"
-import { useContext, useRef } from "react"
+import { useRef } from "react"
 import { Button } from "@pf/shadcn-components"
-import { PlatformLocaleContext } from "@/components/platform-locale-context"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { getPlatformTranslator } from "@/lib/platform-translations"
 
 export function ProcessSubmitButton({
   canSkipScheduleWaits,
@@ -19,7 +18,7 @@ export function ProcessSubmitButton({
   canSkipScheduleWaits: boolean
   isSubmitting: boolean
 }) {
-  const t = getPlatformTranslator(useContext(PlatformLocaleContext))
+  const t = usePlatformTranslator()
   const normal = useRef<HTMLButtonElement>(null)
   const withoutWaiting = useRef<HTMLButtonElement>(null)
   return (

@@ -1,8 +1,10 @@
+import type { TFunction } from "i18next"
 import "server-only"
 
 import { getFrontendJwt } from "@pf/auth-session"
 import { evaluateWithArtifacts } from "./cedar-authorize"
 import { genericPrincipalId, orgUnitFromRole } from "./cedar-helpers"
+import { cedarLoadError } from "./cedar-load-error"
 import type {
   AuthorizationCedar,
   AuthorizationEvalInput,
@@ -14,15 +16,6 @@ import { getSessionWithTokenAndExpiry } from "@/lib/auth/session"
 import { fetchCedarPolicies } from "@/lib/graphql/queries"
 import { createServerGraphqlClient } from "@/lib/graphql/server-client"
 import { fetchAllRoles } from "@/lib/graphql/user-queries"
-
-const ADMIN_ACTIONS = [
-  { id: "administerUsers", label: "Manage users and roles" },
-  { id: "administerOAuthProviders", label: "Manage sign-in providers" },
-  { id: "showProcessState", label: "Inspect process state" },
-  { id: "viewAuthorization", label: "View authorisation" },
-  { id: "administerProjectStageConfig", label: "Manage project stage config" },
-  { id: "databaseShell", label: "Database shell" },
-] as const
 
 type HandbookPrincipal =
   | { kind: "role"; path: string }
@@ -67,6 +60,7 @@ const isAllow = (
   evaluateWithArtifacts(policies, schema, input, false).decision === "allow"
 
 const pictureForPrincipal = (
+  t: TFunction,
   cedar: AuthorizationCedar,
   policies: string,
   schema: string,
@@ -80,6 +74,18 @@ const pictureForPrincipal = (
     startEmbedded: boolean
   }[],
 ): HandbookPicture => {
+  const ADMIN_ACTIONS = [
+    { id: "administerUsers", label: t("Manage users and roles") },
+    { id: "administerOAuthProviders", label: t("Manage sign-in providers") },
+    { id: "showProcessState", label: t("Inspect process state") },
+    { id: "viewAuthorization", label: t("View authorisation") },
+    {
+      id: "administerProjectStageConfig",
+      label: t("Manage project stage config"),
+    },
+    { id: "databaseShell", label: t("Database shell") },
+  ] as const
+
   const check = (
     action: string,
     resourceType: string,
@@ -132,22 +138,22 @@ const pictureForPrincipal = (
   return {
     groups: [
       {
-        title: "Sign-in",
+        title: t("Sign-in"),
         items: [
           {
-            label: "Sign in",
+            label: t("Sign in"),
             allow: check("login", "PF::Application", "default", {}),
             details: [],
           },
           {
-            label: "Switch to a role they hold",
+            label: t("Switch to a role they hold"),
             allow:
               who.kind === "role" &&
               check("requestRole", "PF::Role", who.path, {}),
             details: [],
           },
           {
-            label: "Switch to any role",
+            label: t("Switch to any role"),
             allow: otherRolePath
               ? check("requestRole", "PF::Role", otherRolePath, {})
               : false,
@@ -156,23 +162,23 @@ const pictureForPrincipal = (
         ],
       },
       {
-        title: "Processes",
+        title: t("Processes"),
         items: [
           {
             label:
               who.kind === "service" && who.id === "frontend"
-                ? "Start an embedded process"
-                : "Start a process",
+                ? t("Start an embedded process")
+                : t("Start a process"),
             allow: started.length > 0,
             details: started.map((process) => process.name),
           },
           {
-            label: "Start a role-less process",
+            label: t("Start a role-less process"),
             allow: rolelessStarts.length > 0,
             details: rolelessStarts.map((process) => process.name),
           },
           {
-            label: "Complete the linked todo",
+            label: t("Complete the linked todo"),
             allow:
               who.kind === "public-link" &&
               check(
@@ -188,7 +194,7 @@ const pictureForPrincipal = (
             details: [],
           },
           {
-            label: "Complete a todo for their role",
+            label: t("Complete a todo for their role"),
             allow:
               who.kind === "role" &&
               check(
@@ -207,7 +213,7 @@ const pictureForPrincipal = (
             details: [],
           },
           {
-            label: "Complete a todo assigned to someone else",
+            label: t("Complete a todo assigned to someone else"),
             allow:
               who.kind === "role" &&
               check(
@@ -228,24 +234,24 @@ const pictureForPrincipal = (
         ],
       },
       {
-        title: "Process executions",
+        title: t("Process executions"),
         items: [
           {
-            label: "View an execution they started",
+            label: t("View an execution they started"),
             allow: check("view", "PF::Execution", "handbook-exec", {
               startedBy: true,
             }),
             details: [],
           },
           {
-            label: "View any execution",
+            label: t("View any execution"),
             allow: check("view", "PF::Execution", "handbook-exec-any", {
               startedBy: false,
             }),
             details: [],
           },
           {
-            label: "Restart an execution they started",
+            label: t("Restart an execution they started"),
             allow: check("restart", "PF::Execution", "handbook-exec", {
               startedBy: true,
             }),
@@ -254,15 +260,15 @@ const pictureForPrincipal = (
         ],
       },
       {
-        title: "Lists",
+        title: t("Lists"),
         items: [
           {
-            label: "View a list allowed for their role",
+            label: t("View a list allowed for their role"),
             allow: check("view", "PF::List", "handbook-list", { roles: true }),
             details: [],
           },
           {
-            label: "View a list allowed for another role",
+            label: t("View a list allowed for another role"),
             allow: otherRolePath
               ? check("view", "PF::List", "handbook-list-other", {
                   roles: otherRolePath,
@@ -271,7 +277,7 @@ const pictureForPrincipal = (
             details: [],
           },
           {
-            label: "Update a list allowed for their role",
+            label: t("Update a list allowed for their role"),
             allow: check("update", "PF::List", "handbook-list", {
               roles: true,
             }),
@@ -280,17 +286,17 @@ const pictureForPrincipal = (
         ],
       },
       {
-        title: "Files",
+        title: t("Files"),
         items: [
           {
-            label: "Download their own file",
+            label: t("Download their own file"),
             allow: check("download", "PF::File", "handbook-file", {
               owner: true,
             }),
             details: [],
           },
           {
-            label: "Download someone else's file",
+            label: t("Download someone else's file"),
             allow: check("download", "PF::File", "handbook-file-other", {
               owner: false,
             }),
@@ -299,7 +305,7 @@ const pictureForPrincipal = (
         ],
       },
       {
-        title: "Admin",
+        title: t("Admin"),
         items: [
           ...ADMIN_ACTIONS.filter((item) =>
             cedar.actions.some((action) => action.id === item.id),
@@ -309,7 +315,7 @@ const pictureForPrincipal = (
             details: [],
           })),
           {
-            label: "Act on behalf of another user",
+            label: t("Act on behalf of another user"),
             allow: check(
               "actOnBehalfOf",
               "PF::ProviderUser",
@@ -326,17 +332,18 @@ const pictureForPrincipal = (
 
 export const loadHandbookData = async (
   cedar: AuthorizationCedar,
+  t: TFunction,
 ): Promise<HandbookData> => {
   const session = await getSessionWithTokenAndExpiry()
   const frontendJwt = getFrontendJwt()
   if (!session) {
-    return { roles: [], pictures: {}, error: "Not signed in" }
+    return { roles: [], pictures: {}, error: t("Not signed in") }
   }
   if (!frontendJwt) {
     return {
       roles: [],
       pictures: {},
-      error: "FRONTEND_JWT_TOKEN is not configured",
+      error: t("FRONTEND_JWT_TOKEN is not configured"),
     }
   }
 
@@ -353,7 +360,7 @@ export const loadHandbookData = async (
       return {
         roles: [],
         pictures: {},
-        error: "cedarPolicies query returned no data",
+        error: t("cedarPolicies query returned no data"),
       }
     }
 
@@ -375,7 +382,7 @@ export const loadHandbookData = async (
         label: "scheduler",
         group: "Service accounts" as const,
       },
-      { id: "public-link", label: "Public link", group: "Public" as const },
+      { id: "public-link", label: t("Public link"), group: "Public" as const },
     ]
 
     const principals: { id: string; who: HandbookPrincipal }[] = [
@@ -393,6 +400,7 @@ export const loadHandbookData = async (
         (role) => item.who.kind !== "role" || role.path !== item.who.path,
       )
       pictures[item.id] = pictureForPrincipal(
+        t,
         cedar,
         policies,
         cedarData.schema,
@@ -411,8 +419,7 @@ export const loadHandbookData = async (
     return {
       roles: [],
       pictures: {},
-      error:
-        error instanceof Error ? error.message : "Failed to build handbook",
+      error: cedarLoadError(t, "handbook", error),
     }
   }
 }

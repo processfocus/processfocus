@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { ConfigProvider, Effect, Layer, ManagedRuntime, Result } from "effect"
@@ -6,6 +6,7 @@ import { SqlClient } from "effect/sql"
 import { causeChainIncludes } from "@pf/db-info"
 import { makeTursoLive } from "@pf/layer-turso-local"
 import { withProcessVisibilityTransaction } from "../../../../packages/graphql-api/src/lib/rxdb/process-visibility-transaction"
+import { cleanupTempPath } from "../../../../scripts/test-temp.mjs"
 import { expect, it } from "bun:test"
 
 it.each(["one conflict", "persistent conflicts", "constraint failure"])(
@@ -92,7 +93,7 @@ it.each(["one conflict", "persistent conflicts", "constraint failure"])(
     } finally {
       await reader.dispose()
       await writer.dispose()
-      await rm(directory, { recursive: true, force: true })
+      await cleanupTempPath(directory)
     }
   },
 )

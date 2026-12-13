@@ -1,36 +1,8 @@
 import { LoginButton } from "./login-button"
 import { PasskeyButton } from "./passkey-button"
 import { SecretLoginForm } from "./secret-login-form"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { getDummyBypassUserMissingMessage } from "@/lib/auth/callback-error"
-import { environmentUnavailableMessage } from "@/lib/auth/session-admission-message"
-
-const errorMessages: Record<string, { title: string; message: string }> = {
-  environment_unavailable: {
-    title: "Environment unavailable",
-    message: environmentUnavailableMessage,
-  },
-  not_authorized: {
-    title: "Access Denied",
-    message:
-      "You don't have permission to access this application. Please contact your administrator to request access.",
-  },
-  auth_failed: {
-    title: "Authentication Failed",
-    message: "We couldn't verify your identity. Please try again.",
-  },
-  exchange_failed: {
-    title: "Login Failed",
-    message: "Something went wrong during login. Please try again.",
-  },
-  verification_failed: {
-    title: "Session Error",
-    message: "We couldn't verify your session. Please try again.",
-  },
-  invalid_state: {
-    title: "Security Error",
-    message: "Security validation failed. Please try again.",
-  },
-}
 
 const emailLikePattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -49,6 +21,37 @@ export function LoginFormContent({
   secretLoginEnabled = false,
   searchParams,
 }: LoginFormContentProps) {
+  const t = usePlatformTranslator()
+  const errorMessages: Record<string, { title: string; message: string }> = {
+    environment_unavailable: {
+      title: t("Environment unavailable"),
+      message: t(
+        "This environment is unavailable until an operator adds credit.",
+      ),
+    },
+    not_authorized: {
+      title: t("Access Denied"),
+      message: t(
+        "You don't have permission to access this application. Please contact your administrator to request access.",
+      ),
+    },
+    auth_failed: {
+      title: t("Authentication Failed"),
+      message: t("We couldn't verify your identity. Please try again."),
+    },
+    exchange_failed: {
+      title: t("Login Failed"),
+      message: t("Something went wrong during login. Please try again."),
+    },
+    verification_failed: {
+      title: t("Session Error"),
+      message: t("We couldn't verify your session. Please try again."),
+    },
+    invalid_state: {
+      title: t("Security Error"),
+      message: t("Security validation failed. Please try again."),
+    },
+  }
   const error = searchParams.get("error") ?? undefined
   const dummyBypassUser = searchParams.get("dummy_bypass_user")
   const redirectTo = searchParams.get("redirect") ?? undefined
@@ -60,7 +63,7 @@ export function LoginFormContent({
       : null
   const errorMessage =
     error === "not_authorized" && validDummyBypassUser
-      ? getDummyBypassUserMissingMessage(validDummyBypassUser)
+      ? getDummyBypassUserMissingMessage(validDummyBypassUser, t)
       : errorInfo?.message
 
   return (
@@ -108,7 +111,7 @@ export function LoginFormContent({
           </div>
           <div className="relative flex justify-center text-xs uppercase">
             <span className="bg-background px-2 text-muted-foreground">
-              Or continue with
+              {t("Or continue with")}
             </span>
           </div>
         </div>

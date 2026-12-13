@@ -3,6 +3,7 @@ import { type ReactNode, act } from "react"
 import { type Root, createRoot, hydrateRoot } from "react-dom/client"
 import { renderToString } from "react-dom/server"
 import { DateTimeDisplay, DateTimeDisplayProvider } from "@pf/shadcn-components"
+import { PlatformLocaleProvider } from "../components/platform-locale-provider"
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test"
 
 const instant = "2026-01-02T03:04:05.000Z"
@@ -66,6 +67,47 @@ describe("read-only date/time display", () => {
   async function click(index = 0) {
     await act(async () => button(index).click())
   }
+
+  test("regional dates survive catalog fallback and hydration", async () => {
+    const children = tree(
+      <PlatformLocaleProvider
+        locales={{ readerLocale: "en-NZ", organisationLocale: "nl" }}
+      >
+        <DateTimeDisplay kind="calendar-date" value="2026-12-13" />
+      </PlatformLocaleProvider>,
+    )
+    container.innerHTML = renderToString(children)
+    expect(container.textContent).toBe("13 Dec 2026")
+    await act(async () => {
+      root = hydrateRoot(container, children)
+    })
+    expect(container.textContent).toBe("13 Dec 2026")
+  })
+
+  test("an English Dashboard reader keeps English relative time after hydration in a Dutch browser", async () => {
+    const children = tree(
+      <PlatformLocaleProvider
+        locales={{ readerLocale: "en", organisationLocale: "en" }}
+      >
+        <DateTimeDisplay kind="timestamp" value={instant} />
+      </PlatformLocaleProvider>,
+    )
+    container.innerHTML = renderToString(children)
+    expect(button().textContent).toBe("5 minutes ago")
+    const options = new Intl.DateTimeFormat().resolvedOptions()
+    const browser = spyOn(
+      Intl.DateTimeFormat.prototype,
+      "resolvedOptions",
+    ).mockReturnValue({ ...options, locale: "nl-NL" })
+    try {
+      await act(async () => {
+        root = hydrateRoot(container, children)
+      })
+      expect(button().textContent).toBe("5 minutes ago")
+    } finally {
+      browser.mockRestore()
+    }
+  })
 
   test("cycles independent instances and isolates row activation", async () => {
     let activated = 0

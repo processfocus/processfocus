@@ -12,6 +12,7 @@ import { parseAuthorizationTab } from "@/lib/authorization-tabs"
 import { NotFound } from "@/lib/effect/navigation"
 import { BasePageWithAuthorization } from "@/lib/effect/runtime"
 import { checkFeaturePermissions } from "@/lib/effect/services"
+import { getServerTranslator } from "@/lib/server-platform-translations"
 
 // The authenticated shell can omit this page while checking the session.
 export const instant = false
@@ -20,17 +21,18 @@ type AuthorizationPageProps = {
   params: Promise<{ tab?: readonly string[] }>
 }
 
-const denied = (
-  <div className="rounded-md border border-amber-200 bg-amber-50 p-6 text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
-    <p className="font-medium">Authorisation is not available</p>
-    <p className="mt-1 text-sm">
-      You do not have permission to view authorisation.
-    </p>
-  </div>
-)
-
 const AuthorizationPageContent = Effect.fn("AuthorizationPageContent")(
   function* ({ params }: AuthorizationPageProps) {
+    const t = yield* Effect.promise(getServerTranslator)
+    const denied = (
+      <div className="rounded-md border border-amber-200 bg-amber-50 p-6 text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
+        <p className="font-medium">{t("Authorisation is not available")}</p>
+        <p className="mt-1 text-sm">
+          {t("You do not have permission to view authorisation.")}
+        </p>
+      </div>
+    )
+
     const sessionResult = yield* getSessionWithToken.pipe(
       Effect.catchTags({
         NoAccessTokenError: () => Effect.succeed(null),
@@ -57,10 +59,10 @@ const AuthorizationPageContent = Effect.fn("AuthorizationPageContent")(
       return yield* NotFound
     }
 
-    const cedar = yield* Effect.promise(() => loadAuthorizationCedar())
+    const cedar = yield* Effect.promise(() => loadAuthorizationCedar(t))
     const handbook =
       tab === "access"
-        ? yield* Effect.promise(() => loadHandbookData(cedar))
+        ? yield* Effect.promise(() => loadHandbookData(cedar, t))
         : null
 
     return (
@@ -79,13 +81,13 @@ const AuthorizationPageContent = Effect.fn("AuthorizationPageContent")(
         {tab === "policies" ? (
           <CedarSource
             source={cedar.policiesText}
-            empty="No combined Cedar policies are available."
+            empty={t("No combined Cedar policies are available.")}
           />
         ) : null}
         {tab === "schema" ? (
           <CedarSource
             source={cedar.schemaText}
-            empty="No combined Cedar schema is available."
+            empty={t("No combined Cedar schema is available.")}
           />
         ) : null}
       </div>

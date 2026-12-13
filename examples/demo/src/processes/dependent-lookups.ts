@@ -7,7 +7,7 @@ import {
   Process,
   type Role,
 } from "@pf/process"
-import { dependentLookupsForm } from "./dependent-lookups-form"
+import { dependentLookupsForm } from "../forms/dependent-lookups-form"
 
 const regions = [
   { value: "north", label: "North" },
@@ -34,7 +34,7 @@ export class DependentLookups extends Process {
       role,
       form: dependentLookupsForm,
       browser: {
-        entrypoint: "src/dependent-lookups-form.ts",
+        entrypoint: "src/forms/dependent-lookups-form.ts",
         exportName: "dependentLookupsForm",
       },
       onSubmit: (input) =>

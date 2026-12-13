@@ -1,7 +1,9 @@
 import type { ProviderUserSession } from "@pf/auth-session"
+import { mockBackendHttp } from "./support/mock-backend-http"
 import { afterEach, expect, mock, test } from "bun:test"
 
 mock.module("server-only", () => ({}))
+mockBackendHttp()
 mock.module("@/lib/graphql/endpoint", () => ({
   getGraphqlEndpoint: () => "https://graphql.example.test/graphql",
 }))

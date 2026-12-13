@@ -3,6 +3,7 @@ import * as ReactFlowModule from "@xyflow/react"
 import { JSDOM } from "jsdom"
 import { StrictMode, act } from "react"
 import { createRoot } from "react-dom/client"
+import { PlatformLocaleContext } from "../components/platform-locale-context"
 import type { ProcessWorkflowQuery } from "../lib/generated/gql/graphql"
 import { createInitialLayout } from "../lib/workflow/layout"
 import { expect, mock, test } from "bun:test"
@@ -103,7 +104,7 @@ async function measureSteps(height: number) {
 
 async function withWorkflowCanvas(
   run: (canvas: {
-    renderWorkflow: () => Promise<void>
+    renderWorkflow: (readerLocale?: string) => Promise<void>
     container: HTMLElement
     frames: Map<number, FrameRequestCallback>
   }) => Promise<void>,
@@ -131,17 +132,19 @@ async function withWorkflowCanvas(
   const container = document.createElement("div")
   const root = createRoot(container)
   try {
-    async function renderWorkflow() {
+    async function renderWorkflow(readerLocale = "en") {
       const { nodes, edges } = createInitialLayout(workflow)
       await act(async () => {
         root.render(
           <StrictMode>
-            <WorkflowFlow
-              initialWorkflowData={workflow}
-              initialNodes={nodes}
-              edges={edges}
-              processPath={workflow.processPath}
-            />
+            <PlatformLocaleContext.Provider value={{ readerLocale }}>
+              <WorkflowFlow
+                initialWorkflowData={workflow}
+                initialNodes={nodes}
+                edges={edges}
+                processPath={workflow.processPath}
+              />
+            </PlatformLocaleContext.Provider>
           </StrictMode>,
         )
       })
@@ -206,5 +209,17 @@ test("Strict Mode measurements separate sibling cards, grow lanes, and relayout 
       expect(getNode("swimlane-owner").data.height).toBe(lane.data.height)
       expect(frames.size).toBe(0)
     }
+  })
+})
+
+test("Dutch diagram controls preserve organisation role names", async () => {
+  await withWorkflowCanvas(async ({ renderWorkflow, container }) => {
+    await renderWorkflow("nl-BE")
+    expect(flowProps.ariaLabelConfig?.["controls.zoomIn.ariaLabel"]).toBe(
+      "Inzoomen",
+    )
+    expect(
+      container.querySelector('[aria-label="Workflowrollen"]')?.textContent,
+    ).toContain("Reviewer")
   })
 })

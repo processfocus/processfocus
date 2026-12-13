@@ -1,6 +1,8 @@
 import "server-only"
 import type { ReactElement } from "react"
 import { SessionAuthorityThrottled } from "./session-authority-throttled"
+import { SessionRetryMessage } from "@/components/session-retry-message"
+import { getRecoveryLocales } from "@/lib/org-identity"
 
 /** The HTTP boundary sets status; a later render can still show how to retry. */
 export function withSessionRetry<Args extends unknown[], Result>(
@@ -10,8 +12,9 @@ export function withSessionRetry<Args extends unknown[], Result>(
     try {
       return await render(...args)
     } catch (error) {
-      if (error instanceof SessionAuthorityThrottled)
-        return <p>{error.message} Refresh this page to try again.</p>
+      if (error instanceof SessionAuthorityThrottled) {
+        return <SessionRetryMessage fallback={await getRecoveryLocales()} />
+      }
       throw error
     }
   }

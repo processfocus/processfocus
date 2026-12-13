@@ -174,6 +174,12 @@ Then("To-Dos filter misses describe the active filters", async ({ page }) => {
     page.getByRole("heading", { name: "No todos match these filters" }),
   ).toBeVisible()
   await expect(
+    page.getByText(
+      "Try expanding your filters or check the Processes catalog to kick off new work.",
+      { exact: true },
+    ),
+  ).toBeVisible()
+  await expect(
     page.getByRole("heading", { name: "No to-dos yet" }),
   ).not.toBeVisible()
   await page.getByRole("button", { name: "Clear filters", exact: true }).click()

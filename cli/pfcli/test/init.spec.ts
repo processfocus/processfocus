@@ -1,16 +1,17 @@
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { NodeServices } from "@effect/platform-node"
 import { Effect } from "effect"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { runInit } from "../src/commands/init"
 import {
   getFailureMessage,
   runPfcliInProcess,
   useSerializedTestState,
 } from "./test-helpers"
-import { afterEach, describe, expect, it } from "bun:test"
+import { afterEach, describe, expect, it, spyOn } from "bun:test"
 
 const WORKSPACE_ROOT = resolve(__dirname, "..", "..", "..")
 const PFCLI = join(WORKSPACE_ROOT, "cli/pfcli/src/main.ts")
@@ -20,13 +21,37 @@ useSerializedTestState()
 const tempDirs: string[] = []
 
 const cleanupDir = (dir: string) => {
-  rmSync(dir, { force: true, recursive: true })
+  cleanupTempPathSync(dir)
 }
 
 describe("pfcli init", () => {
   afterEach(() => {
     for (const dir of tempDirs) cleanupDir(dir)
     tempDirs.length = 0
+  })
+
+  it("writes the starter source layout before installing dependencies", async () => {
+    const parentDir = mkdtempSync(join(tmpdir(), "test-pfcli-init-layout-"))
+    tempDirs.push(parentDir)
+    const orgPath = join(parentDir, "my-org")
+    const install = spyOn(Bun, "spawnSync").mockImplementation(() => {
+      throw new Error("Stop before installing dependencies")
+    })
+    try {
+      const result = await Effect.runPromiseExit(
+        runInit(orgPath, ["passkey"], "admin@example.com").pipe(
+          Effect.provide(NodeServices.layer),
+        ),
+      )
+      expect(getFailureMessage(result)).toContain("Installing dependencies")
+      expect(readdirSync(join(orgPath, "src/processes"))).toEqual(["todo.ts"])
+      expect(readdirSync(join(orgPath, "src/forms"))).toEqual(["todo-forms.ts"])
+      expect(readdirSync(join(orgPath, "src/lists"))).toEqual([])
+      expect(existsSync(join(orgPath, "src/todo.ts"))).toBe(false)
+      expect(existsSync(join(orgPath, "src/todo-forms.ts"))).toBe(false)
+    } finally {
+      install.mockRestore()
+    }
   })
 
   it("full entrypoint smoke requires identity-provider and email options", () => {

@@ -1,5 +1,8 @@
+"use client"
+
 import { type Node, type NodeProps, useViewportStore } from "@xyflow/react"
 import { Cog, User } from "lucide-react"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { ROLE_LABEL_WIDTH } from "@/lib/workflow/constants"
 import type { WorkflowSwimlaneData } from "@/lib/workflow/types"
 
@@ -16,12 +19,13 @@ export function SwimlaneNode({ data }: NodeProps<LaneNode>) {
 }
 
 export function SwimlaneLabels({ nodes }: { nodes: Node[] }) {
+  const t = usePlatformTranslator()
   const y = useViewportStore((state) => state.transform[1])
   const zoom = useViewportStore((state) => state.transform[2])
 
   return (
     <section
-      aria-label="Workflow roles"
+      aria-label={t("Workflow roles")}
       className="@container relative max-w-[32%] shrink-0 overflow-clip"
       style={{ width: ROLE_LABEL_WIDTH }}
     >
@@ -46,7 +50,13 @@ export function SwimlaneLabels({ nodes }: { nodes: Node[] }) {
                   aria-hidden
                   className="me-1 inline-block size-4 align-text-bottom"
                 />
-                {data.roleName}
+                {data.isSystem
+                  ? t("SYSTEM")
+                  : data.anonymousRoleName !== undefined
+                    ? t("Anonymous / {{role}}", {
+                        role: data.anonymousRoleName,
+                      })
+                    : data.roleName}
               </p>
               {data.responsibility && (
                 <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">

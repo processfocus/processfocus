@@ -11,13 +11,14 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { JSDOM } from "jsdom"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 
 let root: string
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "sanitize-reports-"))
 })
-afterEach(() => rmSync(root, { recursive: true, force: true }))
+afterEach(() => cleanupTempPathSync(root))
 function run() {
   return Bun.spawnSync(
     [

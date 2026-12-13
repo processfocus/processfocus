@@ -9,3 +9,4 @@ export {
   type RendererPluginRegistration,
   registerRendererPlugin,
 } from "./lib/plugin-registry"
+export { validationMessage } from "./lib/validation-message"

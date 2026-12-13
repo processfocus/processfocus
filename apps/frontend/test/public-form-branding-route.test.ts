@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
 import { ORGANISATION_FRONTEND_MANIFEST_VERSION } from "@pf/frontend-manifest"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 
 describe("public form branding route", () => {
   const originalPfOrg = process.env["PF_ORG"]
@@ -55,7 +56,7 @@ describe("public form branding route", () => {
     }
 
     if (tempDir) {
-      rmSync(tempDir, { recursive: true, force: true })
+      cleanupTempPathSync(tempDir)
       tempDir = undefined
     }
   })

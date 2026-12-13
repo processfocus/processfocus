@@ -1,5 +1,6 @@
 "use client"
 
+import type { TFunction } from "i18next"
 import {
   LogOut,
   type LucideIcon,
@@ -12,6 +13,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { Button } from "@pf/shadcn-components"
 import { BrowserOnly } from "@/components/browser-only"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import {
   Sidebar,
   SidebarContent,
@@ -57,59 +59,63 @@ interface AppSidebarProps {
   showAuthorization: boolean
 }
 
-const items: Array<{
+export function getNavigation(t: TFunction): Array<{
   id: ShellSectionKey
-  title: string
+  label: string
   description: string
   url: string
   icon?: LucideIcon
-}> = [
-  {
-    id: "dashboard",
-    title: "Dashboard",
-    description: "Summary metrics and SLA insights",
-    url: "/",
-  },
-  {
-    id: "todos",
-    title: "My To-Dos",
-    description: "Tasks that need your attention",
-    url: "/to-dos",
-  },
-  {
-    id: "processes",
-    title: "Processes",
-    description: "Browse and start business processes",
-    url: "/processes",
-  },
-  {
-    id: "executions",
-    title: "Executions",
-    description: "Monitor live and historical instances",
-    url: "/executions",
-  },
-  {
-    id: "orgchart",
-    title: "Org Chart",
-    description: "View organization structure and roles",
-    url: "/org-chart",
-    icon: Network,
-  },
-  {
-    id: "settings",
-    title: "Users & Sign-in",
-    description: "Manage users, invitations, roles, and sign-in providers.",
-    url: "/settings",
-    icon: UserCog,
-  },
-  {
-    id: "authorization",
-    title: "Authorisation",
-    description: "Policies, schema, and access",
-    url: "/settings/cedar",
-    icon: ShieldCheck,
-  },
-]
+}> {
+  return [
+    {
+      id: "dashboard",
+      label: t("Dashboard"),
+      description: t("Summary metrics and SLA insights"),
+      url: "/",
+    },
+    {
+      id: "todos",
+      label: t("My To-Dos"),
+      description: t("Tasks that need your attention"),
+      url: "/to-dos",
+    },
+    {
+      id: "processes",
+      label: t("Processes"),
+      description: t("Browse and start business processes"),
+      url: "/processes",
+    },
+    {
+      id: "executions",
+      label: t("Executions"),
+      description: t("Monitor live and historical instances"),
+      url: "/executions",
+    },
+    {
+      id: "orgchart",
+      label: t("Org Chart"),
+      description: t("View organization structure and roles"),
+      url: "/org-chart",
+      icon: Network,
+    },
+    {
+      id: "settings",
+      label: t("Users & Sign-in"),
+      description: t(
+        "Manage users, invitations, roles, and sign-in providers.",
+      ),
+      url: "/settings",
+      icon: UserCog,
+    },
+    {
+      id: "authorization",
+      label: t("Authorisation"),
+      description: t("Policies, schema, and access"),
+      url: "/settings/cedar",
+      icon: ShieldCheck,
+    },
+  ]
+}
 
 // Eligibility only: enabled links use the default shared shell, never full prefetch.
 const prefetchByItemId: Partial<Record<ShellSectionKey, boolean>> = {
@@ -126,6 +132,7 @@ export function AppSidebar({
   showSettings,
   showAuthorization,
 }: AppSidebarProps) {
+  const t = usePlatformTranslator()
   const pathname = usePathname()
   const isMobile = useIsMobile()
   const { closeMobileSidebar } = useSidebar()
@@ -135,7 +142,7 @@ export function AppSidebar({
 
   const handleLogout = () => performClientLogout()
 
-  const visibleItems = items.filter((item) => {
+  const visibleItems = getNavigation(t).filter((item) => {
     if (item.id === "settings") return showSettings
     if (item.id === "authorization") return showAuthorization
     return true
@@ -154,7 +161,7 @@ export function AppSidebar({
                 {displayName}
               </p>
               <p className="text-sm text-slate-500 dark:text-slate-400">
-                Business process control center v{version}
+                {t("Business process control center v{{version}}", { version })}
               </p>
             </div>
           </div>
@@ -174,15 +181,10 @@ export function AppSidebar({
                   (item.id === "authorization" &&
                     pathname.startsWith("/settings/cedar/"))
                 const Icon = item.icon
-                const section = {
-                  id: item.id,
-                  label: item.title,
-                  description: item.description,
-                }
 
                 return (
                   <Link
-                    key={item.title}
+                    key={item.id}
                     href={item.url}
                     onClick={closeMobileSidebar}
                     prefetch={
@@ -210,10 +212,10 @@ export function AppSidebar({
                         )}
                         <div className="min-w-0">
                           <p className="text-sm font-semibold">
-                            {getShellSectionLabel(section, isMobile)}
+                            {getShellSectionLabel(item, isMobile, t)}
                           </p>
                           <p className="text-xs text-slate-500 dark:text-slate-400">
-                            {getShellSectionDescription(section, isMobile)}
+                            {getShellSectionDescription(item, isMobile, t)}
                           </p>
                         </div>
                       </div>
@@ -229,7 +231,7 @@ export function AppSidebar({
               <BrowserOnly
                 fallback={
                   <p role="status" className="px-4 py-3 text-sm text-slate-500">
-                    Loading navigation…
+                    {t("Loading navigation…")}
                   </p>
                 }
               >
@@ -250,7 +252,7 @@ export function AppSidebar({
             data-testid="sidebar-logout-button"
           >
             <LogOut className="mr-2 h-4 w-4" />
-            Logout
+            {t("Logout")}
           </Button>
         </div>
       </SidebarFooter>

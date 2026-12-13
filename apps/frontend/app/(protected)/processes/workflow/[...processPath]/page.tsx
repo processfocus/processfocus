@@ -1,8 +1,8 @@
 import "@xyflow/react/dist/style.css"
 import { Effect } from "effect"
-import Link from "next/link"
 import { ProcessDocumentation } from "./process-documentation"
 import { WorkflowFlow } from "./workflow-flow"
+import { BackToProcesses, WorkflowNotFound } from "./workflow-labels"
 import { NotFound } from "@/lib/effect/navigation"
 import { BasePage } from "@/lib/effect/runtime"
 import { fetchProcessWorkflowEffect } from "@/lib/graphql/workflow-operations"
@@ -43,24 +43,11 @@ const WorkflowPage = Effect.fn("WorkflowPage")(function* ({
     return (
       <div className="space-y-6">
         <div className="flex items-center gap-4">
-          <Link
-            href="/processes"
-            className="text-sm font-medium text-blue-500 hover:text-blue-600"
-          >
-            &larr; Back to processes
-          </Link>
+          <BackToProcesses />
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900/60">
-          <h1 className="text-2xl font-semibold text-slate-900 dark:text-slate-50">
-            Workflow Not Found
-          </h1>
-          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-            Process path: {processPath}
-          </p>
-          <p className="mt-2 text-sm text-red-600">
-            Unable to load workflow data
-          </p>
+          <WorkflowNotFound processPath={processPath} />
         </div>
       </div>
     )
@@ -78,12 +65,7 @@ const WorkflowPage = Effect.fn("WorkflowPage")(function* ({
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-4">
-        <Link
-          href="/processes"
-          className="text-sm font-medium text-blue-500 hover:text-blue-600"
-        >
-          &larr; Back to processes
-        </Link>
+        <BackToProcesses />
       </div>
 
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900/60">

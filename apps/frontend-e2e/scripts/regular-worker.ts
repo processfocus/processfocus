@@ -1,12 +1,13 @@
 import { execFile, spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import { once } from "node:events"
-import { cp, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
+import { cp, mkdtemp, symlink, writeFile } from "node:fs/promises"
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { promisify } from "node:util"
+import { cleanupTempPath } from "../../../scripts/test-temp.mjs"
 
 const root = resolve(__dirname, "../../..")
 const frontend = join(root, "apps/frontend")
@@ -182,7 +183,7 @@ export async function withRegularRuntime(
       await Promise.all([...services.values()].map(({ closed }) => closed))
     } finally {
       clearTimeout(kill)
-      await rm(org, { recursive: true, force: true })
+      await cleanupTempPath(org)
     }
   }
 }

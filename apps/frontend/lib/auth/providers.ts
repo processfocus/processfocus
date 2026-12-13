@@ -1,5 +1,6 @@
 import { cacheTag } from "next/cache"
 import { getIssuerUrl } from "@/lib/auth/client"
+import { requestBackend } from "@/lib/backend-http"
 
 const JWKS_PATH = "/.well-known/jwks.json"
 const OAUTH_METADATA_PATH = "/.well-known/oauth-authorization-server"
@@ -39,7 +40,9 @@ export async function getLoginAuthProviders(): Promise<LoginAuthProviders> {
     ? jwksUri.slice(0, -JWKS_PATH.length)
     : getIssuerUrl()
 
-  const response = await fetch(`${metadataBaseUrl}${OAUTH_METADATA_PATH}`)
+  const response = await requestBackend(
+    `${metadataBaseUrl}${OAUTH_METADATA_PATH}`,
+  )
 
   if (!response.ok) {
     throw new Error(

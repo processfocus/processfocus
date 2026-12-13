@@ -1,7 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Cause, Effect, Exit, Option } from "effect"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { runDatabaseShell } from "../src/commands/db/shell"
 import {
   // captureStdout captures stderr too; warnings from this command use stderr.
@@ -79,7 +80,7 @@ describe("pfcli db shell", () => {
     globalThis.fetch = originalFetch
 
     for (const p of tempPaths) {
-      rmSync(p, { recursive: true, force: true })
+      cleanupTempPathSync(p)
     }
     tempPaths.length = 0
 

@@ -1,13 +1,8 @@
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { Schema } from "effect"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { pathToPascalCase as pforgPathToPascalCase } from "../src/commands/process/start"
 import { afterEach, describe, expect, test } from "bun:test"
 
@@ -123,7 +118,7 @@ describe("pforg process start", () => {
     for (const server of servers) server.stop(true)
     servers.length = 0
     for (const path of tempPaths) {
-      rmSync(path, { recursive: true, force: true })
+      cleanupTempPathSync(path)
     }
     tempPaths.length = 0
   })

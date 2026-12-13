@@ -1,12 +1,13 @@
 "use client"
-
 import { type ReactNode, useState } from "react"
 import type { HandbookData } from "./cedar-types"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { cn } from "@/lib/utils"
 
 const NAV_GROUPS = ["Roles", "Service accounts", "Public"] as const
 
 export function AuthorizationAccess({ handbook }: { handbook: HandbookData }) {
+  const t = usePlatformTranslator()
   const [selectedId, setSelectedId] = useState(handbook.roles[0]?.id ?? null)
   const selected = handbook.roles.find((item) => item.id === selectedId)
   const picture = selectedId ? (handbook.pictures[selectedId] ?? null) : null
@@ -20,7 +21,11 @@ export function AuthorizationAccess({ handbook }: { handbook: HandbookData }) {
           return (
             <div key={group} className="mb-5">
               <p className="mb-2 text-xs font-semibold tracking-widest text-slate-500 uppercase">
-                {group}
+                {group === "Roles"
+                  ? t("Roles")
+                  : group === "Public"
+                    ? t("Public")
+                    : t("Service accounts")}
               </p>
               <ul className="space-y-1">
                 {items.map((item) => (
@@ -47,23 +52,25 @@ export function AuthorizationAccess({ handbook }: { handbook: HandbookData }) {
 
       <article className="min-w-0 flex-1 overflow-y-auto pb-24">
         <p className="font-serif text-xs tracking-[0.2em] text-slate-500 uppercase">
-          How access works here
+          {t("How access works here")}
         </p>
         <h2 className="mt-2 font-serif text-4xl text-slate-900 dark:text-slate-50">
-          {selected?.label ?? "Pick a principal"}
+          {selected?.label ?? t("Pick a principal")}
         </h2>
         {handbook.error ? (
           <p className="mt-4 text-sm text-rose-700">{handbook.error}</p>
         ) : null}
         {!picture ? (
           <p className="mt-6 font-serif text-lg text-slate-500">
-            Click a principal. Answers were computed when this page loaded.
+            {t(
+              "Click a principal. Answers were computed when this page loaded.",
+            )}
           </p>
         ) : picture.groups.every((group) =>
             group.items.every((item) => !item.allow),
           ) ? (
           <p className="mt-6 font-serif text-lg text-slate-500">
-            Nothing in this sketch.
+            {t("Nothing in this sketch.")}
           </p>
         ) : (
           picture.groups

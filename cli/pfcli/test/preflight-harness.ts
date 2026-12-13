@@ -1,6 +1,7 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 
 /** Fast contract/diagnostic tests only. Real isolation belongs to sandbox-integration.sh. */
 export const createPreflightHarness = (fixtureParent = tmpdir()) => {
@@ -67,6 +68,6 @@ exec "${process.execPath}" "$@"
       ),
       PATH: `${directory}:${process.env["PATH"] ?? ""}`,
     },
-    cleanup: () => rmSync(directory, { recursive: true, force: true }),
+    cleanup: () => cleanupTempPathSync(directory),
   }
 }

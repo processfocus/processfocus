@@ -2,8 +2,10 @@ import type { Session } from "@pf/auth-session"
 import { getRealtimeRecipientId } from "@pf/auth-session/realtime-recipient"
 import { OAuthRefreshUnavailableError } from "@pf/openauth/error"
 import { getSessionCacheScope } from "../lib/auth/session-cache-scope"
+import { mockBackendHttp } from "./support/mock-backend-http"
 
 mock.module("server-only", () => ({}))
+mockBackendHttp()
 mock.module("@/lib/graphql/endpoint", () => ({
   getGraphqlEndpoint: () => "https://graphql.example.test/graphql",
 }))

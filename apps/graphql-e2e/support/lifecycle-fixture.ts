@@ -2,6 +2,7 @@ import { spawn } from "node:child_process"
 import { appendFile, cp, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { cleanupTempPath } from "../../../scripts/test-temp.mjs"
 
 // The normal demo never imports these authored test processes or policies.
 export const prepareLifecycleOrganisation = async (
@@ -65,7 +66,7 @@ when { resource == PF::Process::"/lifecycle" || resource == PF::Process::"/handl
     })
     return org
   } catch (error) {
-    await rm(org, { recursive: true, force: true })
+    await cleanupTempPath(org)
     throw error
   }
 }

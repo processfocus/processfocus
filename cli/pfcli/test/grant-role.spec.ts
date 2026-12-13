@@ -1,10 +1,4 @@
-import {
-  existsSync,
-  mkdtempSync,
-  rmSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs"
+import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { and, eq } from "drizzle-orm"
@@ -20,6 +14,7 @@ import {
   SqliteAuthenticationDatabaseLive,
   SqliteOpenAuthStorageServiceLive,
 } from "@pf/sqlite-operations"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { makePfcliSqlClientLayer } from "../src/utils/local-database-layer"
 import {
   captureStdout,
@@ -145,11 +140,7 @@ afterEach(() => {
 })
 
 afterAll(() => {
-  for (const suffix of ["", "-wal", "-shm"]) {
-    const file = `${dbPath}${suffix}`
-    if (existsSync(file)) unlinkSync(file)
-  }
-  rmSync(orgRoot, { recursive: true, force: true })
+  cleanupTempPathSync(orgRoot)
 })
 
 describe("pfcli grant role", () => {

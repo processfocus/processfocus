@@ -21,6 +21,7 @@ import { listDelegations } from "@/app/(protected)/act-on-behalf/actions"
 import { listPasskeys } from "@/app/(protected)/passkeys/actions"
 import { useSession } from "@/components/auth-provider"
 import { useRuntimeConfig } from "@/components/config-provider"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { useTheme } from "@/components/theme-provider"
 import {
   DropdownMenu,
@@ -51,6 +52,7 @@ import {
 import { cn } from "@/lib/utils"
 
 function ThemeToggle() {
+  const t = usePlatformTranslator()
   const { theme, setTheme } = useTheme()
   const [mounted, setMounted] = useState(false)
 
@@ -64,7 +66,7 @@ function ThemeToggle() {
       <button
         type="button"
         className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900"
-        aria-label="Toggle theme"
+        aria-label={t("Toggle theme")}
         data-testid="header-theme-toggle"
       >
         <span className="h-5 w-5" />
@@ -72,6 +74,8 @@ function ThemeToggle() {
     )
   }
 
+  const themeLabel =
+    theme === "light" ? t("light") : theme === "dark" ? t("dark") : t("system")
   const cycleTheme = () => {
     const currentTheme = theme ?? "system"
     if (currentTheme === "light") {
@@ -88,8 +92,10 @@ function ThemeToggle() {
       type="button"
       onClick={cycleTheme}
       className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white shadow-sm transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"
-      aria-label={`Current theme: ${theme}. Click to cycle theme.`}
-      title={`Theme: ${theme}`}
+      aria-label={t("Current theme: {{theme}}. Click to cycle theme.", {
+        theme: themeLabel,
+      })}
+      title={t("Theme: {{theme}}", { theme: themeLabel })}
       data-testid="header-theme-toggle"
     >
       {theme === "dark" ? (
@@ -110,11 +116,12 @@ function ThemeMenu({
   theme: string | undefined
   setTheme: (theme: string) => void
 }) {
+  const t = usePlatformTranslator()
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>
         <Sun className="mr-2 h-4 w-4" />
-        <span>Theme</span>
+        <span>{t("Theme")}</span>
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent>
         <DropdownMenuRadioGroup
@@ -123,59 +130,21 @@ function ThemeMenu({
         >
           <DropdownMenuRadioItem value="light">
             <Sun className="mr-2 h-4 w-4" />
-            <span>Light</span>
+            <span>{t("Light")}</span>
           </DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="dark">
             <Moon className="mr-2 h-4 w-4" />
-            <span>Dark</span>
+            <span>{t("Dark")}</span>
           </DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="system">
             <Monitor className="mr-2 h-4 w-4" />
-            <span>System</span>
+            <span>{t("System")}</span>
           </DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
       </DropdownMenuSubContent>
     </DropdownMenuSub>
   )
 }
-
-export const navigation: ShellNavigationItem[] = [
-  {
-    id: "dashboard",
-    label: "Dashboard",
-    description: "Summary metrics and SLA insights",
-  },
-  {
-    id: "todos",
-    label: "My To-Dos",
-    description: "Tasks that need your attention",
-  },
-  {
-    id: "processes",
-    label: "Processes",
-    description: "Browse and start business processes",
-  },
-  {
-    id: "executions",
-    label: "Executions",
-    description: "Monitor live and historical instances",
-  },
-  {
-    id: "orgchart",
-    label: "Org Chart",
-    description: "View organization structure and roles",
-  },
-  {
-    id: "settings",
-    label: "Users & Sign-in",
-    description: "Manage users, invitations, roles, and sign-in providers.",
-  },
-  {
-    id: "authorization",
-    label: "Authorisation",
-    description: "Policies, schema, and access",
-  },
-]
 
 /**
  * Get initials from first and last name
@@ -193,10 +162,11 @@ export function Header({
   section: ShellNavigationItem | undefined
   initialProviderUser: CurrentProviderUser | null
 }) {
+  const t = usePlatformTranslator()
   const graphqlClient = useGraphqlClient()
   const { resetForRoleSwitch } = useRxDb()
   const isMobile = useIsMobile()
-  const shellPolicy = getShellPolicy({ isMobile, section })
+  const shellPolicy = getShellPolicy({ isMobile, section, t })
   const session = useSession()
   const runtimeConfig = useRuntimeConfig()
   const [isSwitchingRole, setIsSwitchingRole] = useState(false)
@@ -235,7 +205,7 @@ export function Header({
     ? getInitials(providerUser.firstName, providerUser.lastName)
     : "?"
 
-  const displayName = providerUser?.name ?? "Loading..."
+  const displayName = providerUser?.name ?? t("Loading...")
   const delegation = "email" in session ? session.delegation : undefined
   const providerEmail = "email" in session ? session.email : providerUser?.email
   const profileName = delegation?.name ?? displayName
@@ -275,21 +245,21 @@ export function Header({
   return (
     <header
       className={cn(
-        "flex items-center justify-between border-b border-slate-200 bg-white/80 shadow-sm backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/60",
+        "flex items-center justify-between gap-3 border-b border-slate-200 bg-white/80 shadow-sm backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/60",
         shellPolicy.header.compact
-          ? "h-16 px-4 sm:px-6"
-          : "h-20 px-6 sm:px-8 lg:px-12",
+          ? "min-h-16 px-4 sm:px-6"
+          : "min-h-20 flex-wrap px-6 py-2 sm:px-8 xl:px-12",
       )}
       data-testid="app-header"
     >
-      <div className="flex min-w-0 items-center gap-3 lg:gap-6">
+      <div className="flex min-w-0 items-center gap-3 md:min-w-min md:flex-1 xl:gap-6">
         <SidebarTrigger
           className={shellPolicy.header.compact ? "-ml-1" : "-ml-9"}
         />
         <div>
           {shellPolicy.header.showWorkspaceLabel && (
             <p className="text-sm font-semibold tracking-wide text-slate-400 uppercase dark:text-slate-500">
-              Workspace
+              {t("Workspace")}
             </p>
           )}
           <h1
@@ -309,16 +279,16 @@ export function Header({
         </div>
         {shellPolicy.header.showRealtimeStatus && (
           <div className="hidden items-center gap-2 rounded-full border border-slate-200 px-4 py-2 text-sm text-slate-500 shadow-sm lg:flex dark:border-slate-700 dark:text-slate-400">
-            <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            Real time sync active
+            <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
+            {t("Real time sync active")}
           </div>
         )}
       </div>
-      <div className="flex min-w-0 items-center gap-2 sm:gap-4">
+      <div className="ml-auto flex min-w-0 items-center gap-2 md:flex-wrap md:justify-end xl:gap-4">
         {shellPolicy.header.showGlobalSearch && (
           <div className="hidden items-center gap-3 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm text-slate-500 shadow-sm md:flex dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400">
             <span className="text-slate-400 dark:text-slate-500">⌘K</span>
-            Global search
+            {t("Global search")}
           </div>
         )}
         {shellPolicy.header.showThemeToggle && <ThemeToggle />}
@@ -337,8 +307,17 @@ export function Header({
               )}
               aria-label={
                 delegation
-                  ? `${delegation.name}, acting on behalf of ${providerEmail}, ${currentRole ?? "No role"}. Profile menu`
-                  : undefined
+                  ? t(
+                      "{{name}}, acting on behalf of {{email}}, {{role}}. Profile menu",
+                      {
+                        name: delegation.name,
+                        email: providerEmail,
+                        role: currentRole ?? t("No role"),
+                      },
+                    )
+                  : shellPolicy.header.showProfileDetails
+                    ? undefined
+                    : t("Profile menu")
               }
               data-testid="header-profile-button"
             >
@@ -367,7 +346,7 @@ export function Header({
                     title={currentRole}
                     className="truncate text-xs text-slate-500 dark:text-slate-400"
                   >
-                    {currentRole ?? "No role"}
+                    {currentRole ?? t("No role")}
                   </p>
                 </div>
               )}
@@ -384,12 +363,14 @@ export function Header({
                   <DropdownMenuLabel className="max-w-80 space-y-1 [overflow-wrap:anywhere]">
                     <p>{delegation.name}</p>
                     <p className="text-xs font-normal text-muted-foreground">
-                      Acting on behalf of
+                      {t("Acting on behalf of")}
                     </p>
                   </DropdownMenuLabel>
                 )}
                 <DropdownMenuItem
-                  aria-label={`Copy email address: ${providerEmail}`}
+                  aria-label={t("Copy email address: {{email}}", {
+                    email: providerEmail,
+                  })}
                   onSelect={(event) => {
                     event.preventDefault()
                     void navigator.clipboard.writeText(providerEmail)
@@ -415,7 +396,7 @@ export function Header({
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger disabled={isSwitchingRole}>
                     <UserCog className="mr-2 h-4 w-4" />
-                    <span>Switch Role</span>
+                    <span>{t("Switch Role")}</span>
                   </DropdownMenuSubTrigger>
                   <DropdownMenuSubContent>
                     {permittedRoles.map((role) => (
@@ -436,7 +417,7 @@ export function Header({
               <DropdownMenuItem asChild>
                 <Link href="/passkeys" data-testid="header-passkeys-link">
                   <Fingerprint className="mr-2 h-4 w-4" aria-hidden="true" />
-                  <span>Passkeys</span>
+                  <span>{t("Passkeys")}</span>
                 </Link>
               </DropdownMenuItem>
             ) : null}
@@ -444,7 +425,7 @@ export function Header({
               <DropdownMenuItem asChild>
                 <Link href="/act-on-behalf">
                   <UserRoundKey className="mr-2 h-4 w-4" aria-hidden="true" />
-                  <span>Act on behalf</span>
+                  <span>{t("Act on behalf")}</span>
                 </Link>
               </DropdownMenuItem>
             ) : null}
@@ -453,7 +434,7 @@ export function Header({
               data-testid="header-logout-button"
             >
               <LogOut className="mr-2 h-4 w-4" />
-              <span>Log out</span>
+              <span>{t("Log out")}</span>
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

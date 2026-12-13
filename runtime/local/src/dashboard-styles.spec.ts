@@ -1,13 +1,8 @@
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { compile } from "tailwindcss"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { prepareDashboardStyles } from "./dashboard-styles"
 import { expect, test } from "bun:test"
 
@@ -46,6 +41,6 @@ test("compiles ignored consumer sources while keeping public and protected utili
     expect(protectedCss).toContain(".empty\\:hidden")
     expect(protectedCss).not.toContain(".sr-only")
   } finally {
-    rmSync(root, { recursive: true, force: true })
+    cleanupTempPathSync(root)
   }
 })

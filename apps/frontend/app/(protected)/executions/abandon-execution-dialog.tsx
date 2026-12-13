@@ -1,8 +1,10 @@
 "use client"
 
+import type { TFunction } from "i18next"
 import { Ban } from "lucide-react"
 import { useState } from "react"
 import { Button } from "@pf/shadcn-components"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import {
   Dialog,
   DialogContent,
@@ -12,15 +14,19 @@ import {
 } from "@/components/ui/dialog"
 import { useGraphqlClient } from "@/lib/graphql/client-provider"
 import { abandonExecution } from "@/lib/graphql/execution-queries"
+import { executionActionError } from "@/lib/restart-execution-action"
 
-export const ABANDON_EXECUTION_DIALOG_TITLE = "Cancel execution"
-export const ABANDON_EXECUTION_DIALOG_DESCRIPTION =
-  "This will permanently cancel the execution and mark it as abandoned. All active todos and scheduled flows will be cancelled."
-export const ABANDON_EXECUTION_REASON_PLACEHOLDER =
-  "Why are you cancelling this execution?"
-export const ABANDON_EXECUTION_CONFIRM_LABEL = "Cancel execution"
-export const ABANDON_EXECUTION_PENDING_LABEL = "Cancelling..."
-export const ABANDON_EXECUTION_FAILED_MESSAGE = "Failed to cancel execution"
+export function abandonExecutionCopy(t: TFunction) {
+  return {
+    title: t("Cancel execution"),
+    description: t(
+      "This will permanently cancel the execution and mark it as abandoned. All active todos and scheduled flows will be cancelled.",
+    ),
+    placeholder: t("Why are you cancelling this execution?"),
+    pending: t("Cancelling..."),
+    failure: t("Failed to cancel execution"),
+  }
+}
 
 interface AbandonExecutionDialogProps {
   executionId: string
@@ -33,6 +39,9 @@ export function AbandonExecutionDialog({
   open,
   onOpenChange,
 }: AbandonExecutionDialogProps) {
+  const t = usePlatformTranslator()
+  const copy = abandonExecutionCopy(t)
+
   const [reason, setReason] = useState("")
   const [isAbandoning, setIsAbandoning] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -60,14 +69,14 @@ export function AbandonExecutionDialog({
         setReason("")
         onOpenChange(false)
       } else {
-        let errorMessage = ABANDON_EXECUTION_FAILED_MESSAGE
+        let errorMessage = copy.failure
         if (result.error) {
-          errorMessage = result.error
+          errorMessage = executionActionError(result.error, t)
         }
         setError(errorMessage)
       }
     } catch (_err) {
-      setError(ABANDON_EXECUTION_FAILED_MESSAGE)
+      setError(copy.failure)
     }
     setIsAbandoning(false)
   }
@@ -78,11 +87,9 @@ export function AbandonExecutionDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-rose-600">
             <Ban className="h-5 w-5" />
-            {ABANDON_EXECUTION_DIALOG_TITLE}
+            {copy.title}
           </DialogTitle>
-          <DialogDescription>
-            {ABANDON_EXECUTION_DIALOG_DESCRIPTION}
-          </DialogDescription>
+          <DialogDescription>{copy.description}</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-4">
@@ -91,14 +98,14 @@ export function AbandonExecutionDialog({
               htmlFor="abandon-reason"
               className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
             >
-              Reason (optional)
+              {t("Reason (optional)")}
             </label>
             <textarea
               id="abandon-reason"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               onKeyDown={(e) => e.stopPropagation()}
-              placeholder={ABANDON_EXECUTION_REASON_PLACEHOLDER}
+              placeholder={copy.placeholder}
               className="flex min-h-[100px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
               disabled={isAbandoning}
             />
@@ -118,7 +125,7 @@ export function AbandonExecutionDialog({
             onClick={handleClose}
             disabled={isAbandoning}
           >
-            Go back
+            {t("Go back")}
           </Button>
           <Button
             type="button"
@@ -126,9 +133,7 @@ export function AbandonExecutionDialog({
             onClick={handleAbandon}
             disabled={isAbandoning}
           >
-            {isAbandoning
-              ? ABANDON_EXECUTION_PENDING_LABEL
-              : ABANDON_EXECUTION_CONFIRM_LABEL}
+            {isAbandoning ? copy.pending : copy.title}
           </Button>
         </div>
       </DialogContent>

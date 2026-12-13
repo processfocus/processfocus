@@ -7,11 +7,8 @@ project_root="$(cd "$script_dir/.." && pwd)"
 temp_root="$(mktemp -d)"
 fake_bin="$temp_root/bin"
 
-cleanup() {
-  rm -rf "$temp_root"
-}
-
-trap cleanup EXIT
+source "$project_root/../../scripts/test-temp.sh"
+trap 'cleanup_temp_path "$temp_root"' EXIT
 mkdir -p "$fake_bin"
 
 printf '%s\n' \
@@ -110,7 +107,9 @@ assert_fixture_cleanup() {
     return 1
   fi
   root="$(head -n 1 "$capture_path.roots")"
-  if [[ -e "$root" ]]; then
+  if [[ -v CI ]]; then
+    test -d "$root"
+  elif [[ -e "$root" ]]; then
     printf 'Expected fixture cleanup: %s\n' "$root" >&2
     return 1
   fi

@@ -1,7 +1,8 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Schema } from "effect"
+import { cleanupTempPath } from "../../../scripts/test-temp.mjs"
 import { expect, it } from "bun:test"
 
 it.each(["success", "lost-response", "unknown-region"])(
@@ -106,7 +107,7 @@ it.each(["success", "lost-response", "unknown-region"])(
         expect(stderr).toContain("Unknown region")
     } finally {
       server.stop(true)
-      await rm(directory, { recursive: true, force: true })
+      await cleanupTempPath(directory)
     }
   },
 )

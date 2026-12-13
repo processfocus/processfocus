@@ -1,12 +1,7 @@
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { isGraphqlMutation, withPausedLocalWorker } from "./local-worker-pause"
 import { describe, expect, it } from "bun:test"
 
@@ -106,7 +101,7 @@ describe("withPausedLocalWorker", () => {
       } else {
         process.env["PF_LOCAL_QUEUE_STATE_FILE"] = previousStateFile
       }
-      rmSync(dir, { force: true, recursive: true })
+      cleanupTempPathSync(dir)
     }
   })
 })

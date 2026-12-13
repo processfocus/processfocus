@@ -1,5 +1,4 @@
 "use client"
-
 import { startRegistration } from "@simplewebauthn/browser"
 import { useState, useTransition } from "react"
 import { Button, DateTimeDisplay } from "@pf/shadcn-components"
@@ -10,22 +9,10 @@ import {
   startPasskeyEnrollment,
   verifyPasskeyEnrollment,
 } from "./actions"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { Input } from "@/components/ui/input"
+import { accountMessage } from "@/lib/account-messages"
 import type { PasskeyCredential, PasskeyList } from "@/lib/auth/passkeys"
-
-const unnamedLabel = "Unnamed passkey"
-const alreadyRegisteredMessage =
-  "This Passkey is already registered. Try a different authenticator."
-const cancelledMessage = "Registration was cancelled. You can try again."
-const lastCredentialMessage =
-  "Add a replacement Passkey before removing this one."
-const confirmationCopy =
-  "This Passkey will no longer be able to sign in. Existing sessions remain signed in."
-
-function displayName(name: string | null): string {
-  const trimmed = name?.trim() ?? ""
-  return trimmed === "" ? unnamedLabel : trimmed
-}
 
 const isAlreadyRegisteredError = (error: unknown): boolean => {
   if (
@@ -62,6 +49,24 @@ export function PasskeysClient({
   account: typeof PasskeyList.Type.account
   initialCredentials: readonly PasskeyCredential[]
 }) {
+  const t = usePlatformTranslator()
+  const unnamedLabel = t("Unnamed passkey")
+  const alreadyRegisteredMessage = t(
+    "This Passkey is already registered. Try a different authenticator.",
+  )
+  const cancelledMessage = t("Registration was cancelled. You can try again.")
+  const lastCredentialMessage = t(
+    "Add a replacement Passkey before removing this one.",
+  )
+  const confirmationCopy = t(
+    "This Passkey will no longer be able to sign in. Existing sessions remain signed in.",
+  )
+
+  function displayName(name: string | null): string {
+    const trimmed = name?.trim() ?? ""
+    return trimmed === "" ? unnamedLabel : trimmed
+  }
+
   const [credentials, setCredentials] = useState(initialCredentials)
   const [message, setMessage] = useState("")
   const [confirmingId, setConfirmingId] = useState<string | null>(null)
@@ -83,15 +88,17 @@ export function PasskeysClient({
   return (
     <div className="space-y-6" data-testid="passkeys-page">
       <p className="text-sm text-muted-foreground">
-        These Passkeys belong to {account.email} in {organisationName}. They
-        sign in to this organisation only.
+        {t(
+          "These Passkeys belong to {{email}} in {{organisation}}. They sign in to this organisation only.",
+          { email: account.email, organisation: organisationName },
+        )}
       </p>
       <p role="status" className="text-sm">
-        {message}
+        {accountMessage(t, message)}
       </p>
       <section className="space-y-3" aria-labelledby="add-passkey-heading">
         <h2 id="add-passkey-heading" className="text-lg font-semibold">
-          Add a Passkey
+          {t("Add a Passkey")}
         </h2>
         <form
           data-testid="add-passkey-form"
@@ -116,7 +123,7 @@ export function PasskeysClient({
                 })
                 if (result.kind === "success") {
                   setCredentials(result.credentials)
-                  setMessage("Passkey added.")
+                  setMessage(t("Passkey added."))
                   form.reset()
                   return
                 }
@@ -133,32 +140,32 @@ export function PasskeysClient({
                 setMessage(
                   error instanceof Error
                     ? error.message
-                    : "Unable to add this Passkey.",
+                    : t("Unable to add this Passkey."),
                 )
               }
             })
           }}
         >
           <div className="min-w-0 flex-1 space-y-1 text-sm">
-            <label htmlFor="add-passkey-name">Name</label>
+            <label htmlFor="add-passkey-name">{t("Name")}</label>
             <Input
               id="add-passkey-name"
               name="name"
               disabled={pending}
               maxLength={128}
               required
-              aria-label="Name for the new Passkey"
+              aria-label={t("Name for the new Passkey")}
             />
           </div>
           <Button type="submit" disabled={pending}>
-            {pending ? "Adding Passkey…" : "Add Passkey"}
+            {pending ? t("Adding Passkey…") : t("Add Passkey")}
           </Button>
         </form>
       </section>
       <section className="space-y-3" aria-labelledby="passkeys-heading">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="passkeys-heading" className="text-lg font-semibold">
-            Your Passkeys
+            {t("Your Passkeys")}
           </h2>
           <Button
             type="button"
@@ -166,7 +173,7 @@ export function PasskeysClient({
             disabled={pending}
             onClick={refresh}
           >
-            Reload
+            {t("Reload")}
           </Button>
         </div>
         {credentials.map((credential) => (
@@ -179,21 +186,21 @@ export function PasskeysClient({
               {displayName(credential.name)}
             </h3>
             <p className="text-sm text-muted-foreground">
-              Date added:{" "}
+              {t("Date added:")}{" "}
               <DateTimeDisplay kind="timestamp" value={credential.createdAt} />
             </p>
             <p
               className="text-sm text-muted-foreground"
               data-testid="passkey-last-used"
             >
-              Last used:{" "}
+              {t("Last used:")}{" "}
               {credential.lastUsedAt ? (
                 <DateTimeDisplay
                   kind="timestamp"
                   value={credential.lastUsedAt}
                 />
               ) : (
-                "Unknown"
+                t("Unknown")
               )}
             </p>
             <form
@@ -214,29 +221,35 @@ export function PasskeysClient({
                     return
                   }
                   setCredentials(result.credentials)
-                  setMessage("Passkey name saved.")
+                  setMessage(t("Passkey name saved."))
                 })
               }}
             >
               <div className="min-w-0 flex-1 space-y-1 text-sm">
-                <label htmlFor={`passkey-name-${credential.id}`}>Name</label>
+                <label htmlFor={`passkey-name-${credential.id}`}>
+                  {t("Name")}
+                </label>
                 <Input
                   id={`passkey-name-${credential.id}`}
                   name="name"
                   defaultValue={credential.name?.trim() ?? ""}
                   disabled={pending}
                   maxLength={128}
-                  aria-label={`Name for ${displayName(credential.name)}`}
+                  aria-label={t("Name for {{name}}", {
+                    name: displayName(credential.name),
+                  })}
                 />
               </div>
               <Button type="submit" disabled={pending}>
-                Save name
+                {t("Save name")}
               </Button>
             </form>
             {confirmingId === credential.id ? (
               <form
                 className="space-y-3 border-t pt-3"
-                aria-label={`Remove ${displayName(credential.name)}`}
+                aria-label={t("Remove {{name}}", {
+                  name: displayName(credential.name),
+                })}
                 onSubmit={(event) => {
                   event.preventDefault()
                   if (credentials.length < 2) {
@@ -248,14 +261,17 @@ export function PasskeysClient({
                     const result = await removePasskey({ id: credential.id })
                     if (result.kind !== "success") {
                       setMessage(result.message)
-                      if (result.message === lastCredentialMessage) {
+                      if (
+                        result.message ===
+                        "Add a replacement Passkey before removing this one."
+                      ) {
                         setConfirmingId(null)
                       }
                       return
                     }
                     setCredentials(result.credentials)
                     setConfirmingId(null)
-                    setMessage("Passkey removed.")
+                    setMessage(t("Passkey removed."))
                   })
                 }}
               >
@@ -269,7 +285,7 @@ export function PasskeysClient({
                     disabled={pending}
                     data-testid="passkey-confirm-remove"
                   >
-                    Confirm removal
+                    {t("Confirm removal")}
                   </Button>
                   <Button
                     type="button"
@@ -280,7 +296,7 @@ export function PasskeysClient({
                       setMessage("")
                     }}
                   >
-                    Cancel
+                    {t("Cancel")}
                   </Button>
                 </div>
               </form>
@@ -290,7 +306,9 @@ export function PasskeysClient({
                 variant="outline"
                 disabled={pending}
                 data-testid="passkey-remove"
-                aria-label={`Remove ${displayName(credential.name)}`}
+                aria-label={t("Remove {{name}}", {
+                  name: displayName(credential.name),
+                })}
                 onClick={() => {
                   if (credentials.length < 2) {
                     setMessage(lastCredentialMessage)
@@ -300,7 +318,7 @@ export function PasskeysClient({
                   setConfirmingId(credential.id)
                 }}
               >
-                Remove
+                {t("Remove")}
               </Button>
             )}
           </article>

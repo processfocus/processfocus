@@ -1,8 +1,13 @@
 import { Effect } from "effect"
-import { AlertCircle } from "lucide-react"
 import { Suspense } from "react"
 import { ListProcessDialog } from "../lib/list-process-dialog"
-import { ListControlsClient, ListTableClient } from "./list-page-client"
+import {
+  ListControlsClient,
+  ListDataError,
+  ListLoadError,
+  ListNotFound,
+  ListTableClient,
+} from "./list-page-client"
 import { getSessionWithToken } from "@/lib/auth/session"
 import { withSessionRetry } from "@/lib/auth/with-session-retry"
 import { BasePage, runEffect } from "@/lib/effect/runtime"
@@ -81,35 +86,6 @@ function ListControlsSkeleton({
   )
 }
 
-function ListNotFound({ listPath }: { readonly listPath: string }) {
-  "use memo"
-
-  return (
-    <div className="flex h-full flex-col items-center justify-center gap-4">
-      <AlertCircle className="h-12 w-12 text-red-500" />
-      <h1 className="text-xl font-semibold">List Not Found</h1>
-      <p className="text-slate-500">
-        The list &quot;{listPath}&quot; was not found or you don&apos;t have
-        access to it.
-      </p>
-    </div>
-  )
-}
-
-function ListLoadError() {
-  "use memo"
-
-  return (
-    <div className="flex h-full flex-col items-center justify-center gap-4">
-      <AlertCircle className="h-12 w-12 text-red-500" />
-      <h1 className="text-xl font-semibold">Unable To Load Lists</h1>
-      <p className="text-slate-500">
-        We couldn&apos;t load the available lists. Try refreshing the page.
-      </p>
-    </div>
-  )
-}
-
 const ListDataSection = withSessionRetry(async function ListDataSection({
   currentList,
   listPath,
@@ -129,12 +105,7 @@ const ListDataSection = withSessionRetry(async function ListDataSection({
   )
 
   if (!session) {
-    return (
-      <div className="mb-4 rounded-lg bg-red-50 p-4 text-red-700 dark:bg-red-900/20 dark:text-red-400">
-        <p className="font-medium">Error loading list data</p>
-        <p className="text-sm">No authenticated session is available.</p>
-      </div>
-    )
+    return <ListDataError missingSession />
   }
 
   try {
@@ -158,12 +129,7 @@ const ListDataSection = withSessionRetry(async function ListDataSection({
     )
   } catch (error) {
     console.error("Failed to load list data", error)
-    return (
-      <div className="mb-4 rounded-lg bg-red-50 p-4 text-red-700 dark:bg-red-900/20 dark:text-red-400">
-        <p className="font-medium">Error loading list data</p>
-        <p className="text-sm">Unable to load list data.</p>
-      </div>
-    )
+    return <ListDataError />
   }
 })
 

@@ -1,3 +1,6 @@
+import type { TFunction } from "i18next"
+import { getPlatformTranslator } from "@/lib/platform-translations"
+
 export type ShellSectionKey =
   | "dashboard"
   | "todos"
@@ -14,6 +17,7 @@ export interface ShellNavigationItem {
 }
 
 interface ShellPolicyInput {
+  t?: TFunction
   isMobile: boolean
   section: ShellNavigationItem | undefined
 }
@@ -37,13 +41,14 @@ interface ShellPolicy {
 export function getShellSectionLabel(
   section: ShellNavigationItem | undefined,
   isMobile: boolean,
+  t = getPlatformTranslator({}),
 ): string {
   if (!section) {
     return "Process Focus"
   }
 
   if (isMobile && section.id === "dashboard") {
-    return "Home"
+    return t("Home")
   }
 
   return section.label
@@ -52,13 +57,14 @@ export function getShellSectionLabel(
 export function getShellSectionDescription(
   section: Pick<ShellNavigationItem, "id" | "description"> | undefined,
   isMobile: boolean,
+  t = getPlatformTranslator({}),
 ): string {
   if (!section) {
-    return "Operate with clarity"
+    return t("Operate with clarity")
   }
 
   if (isMobile && section.id === "dashboard") {
-    return "My to-dos and quick actions"
+    return t("My to-dos and quick actions")
   }
 
   return section.description
@@ -85,9 +91,10 @@ export function shouldPrefetchShellLinks(pathname: string): boolean {
 export function getShellPolicy({
   isMobile,
   section,
+  t,
 }: ShellPolicyInput): ShellPolicy {
-  const title = getShellSectionLabel(section, isMobile)
-  const subtitle = getShellSectionDescription(section, isMobile)
+  const title = getShellSectionLabel(section, isMobile, t)
+  const subtitle = getShellSectionDescription(section, isMobile, t)
 
   if (isMobile) {
     return {

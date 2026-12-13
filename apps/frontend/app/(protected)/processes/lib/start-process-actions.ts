@@ -1,13 +1,18 @@
-export const getNoSchemaStartActionLabels = (totalFields: number) => {
+import { getPlatformTranslator } from "@/lib/platform-translations"
+
+export const getNoSchemaStartActionLabels = (
+  totalFields: number,
+  t = getPlatformTranslator({}),
+) => {
   if (totalFields === 0) {
     return {
-      cancelLabel: "Cancel",
-      submitLabel: "Start",
+      cancelLabel: t("Cancel"),
+      submitLabel: t("Start"),
     }
   }
 
   return {
-    cancelLabel: "Discard",
-    submitLabel: "Done",
+    cancelLabel: t("Discard"),
+    submitLabel: t("Done"),
   }
 }

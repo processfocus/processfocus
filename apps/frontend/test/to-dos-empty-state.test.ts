@@ -12,11 +12,4 @@ describe("to-dos empty state", () => {
     expect(toDosPageSource).not.toContain("Empty state illustration")
     expect(toDosPageSource).not.toContain("illustrations.popsy.co")
   })
-
-  test("keeps the no-matching-filters empty-state copy", () => {
-    expect(toDosPageSource).toContain('title="No todos match these filters"')
-    expect(toDosPageSource).toContain(
-      "Try expanding your filters or check the Processes catalog to kick off new work.",
-    )
-  })
 })

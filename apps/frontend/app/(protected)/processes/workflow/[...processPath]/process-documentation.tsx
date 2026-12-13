@@ -4,6 +4,7 @@ import Image from "next/image"
 import type React from "react"
 import type { Components } from "react-markdown"
 import Markdown, { defaultUrlTransform } from "react-markdown"
+import { ProcessNotesLabel } from "./workflow-labels"
 import {
   getFrontendManifest,
   resolveFrontendManifestDocsDirectoryPath,
@@ -24,7 +25,7 @@ export async function ProcessDocumentation({
     <section className="mt-8 border-t border-slate-200 pt-8 dark:border-slate-800">
       <div className="mb-5">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-500 dark:text-blue-400">
-          Process notes
+          <ProcessNotesLabel />
         </p>
       </div>
       <Markdown components={markdownComponents} urlTransform={urlTransform}>

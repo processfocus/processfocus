@@ -1,13 +1,8 @@
 import { createHash } from "node:crypto"
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { generateOrganisationFrontendPluginComposition } from "../scripts/generate-organisation-plugin-composition"
 import { afterEach, describe, expect, test } from "bun:test"
 
@@ -93,7 +88,7 @@ const generate = (
 }
 
 afterEach(() => {
-  if (tempDir) rmSync(tempDir, { recursive: true, force: true })
+  if (tempDir) cleanupTempPathSync(tempDir)
   tempDir = undefined
 })
 

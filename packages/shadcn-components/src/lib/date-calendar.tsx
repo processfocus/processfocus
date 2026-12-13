@@ -1,5 +1,9 @@
 import { UTCDate } from "@date-fns/utc"
 import { DayPicker, type OnSelectHandler } from "react-day-picker"
+import { nl } from "react-day-picker/locale"
+import { useTranslation } from "./translation"
+
+const calendarLocales = new Map([["nl", nl]])
 
 const utcCalendar = {
   newDate: (year: number, month: number, day: number): Date =>
@@ -50,6 +54,9 @@ export function DateCalendar({
   onMonthChange?: (month: Date) => void
   onSelect: OnSelectHandler<Date | undefined>
 }) {
+  const locale = calendarLocales.get(
+    new Intl.Locale(useTranslation().locale ?? "en").language,
+  )
   const now = new Date()
   // Highlight the user's local "today", while doing calendar arithmetic in UTC.
   const today = calendarDate(
@@ -60,6 +67,7 @@ export function DateCalendar({
   return (
     <DayPicker
       mode="single"
+      {...(locale ? { locale } : {})}
       dateLib={utcCalendar}
       {...(today ? { today } : {})}
       {...(month ? { month } : {})}

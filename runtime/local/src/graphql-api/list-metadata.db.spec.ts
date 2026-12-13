@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { NodeFileSystem } from "@effect/platform-node"
@@ -36,6 +36,7 @@ import { DynamicSchemaConfig } from "../../../../packages/graphql-api/src/lib/gr
 import { createResolverExecutor } from "../../../../packages/graphql-api/src/lib/resolver-utils"
 import { systemSchema } from "../../../../packages/graphql-api/src/lib/system-resolvers"
 import type { UserContext } from "../../../../packages/graphql-api/src/lib/types"
+import { cleanupTempPathSync } from "../../../../scripts/test-temp.mjs"
 import { expect, it } from "bun:test"
 
 it("describes caller capabilities and schema facts through Yoga, Cedar and SQLite", async () => {
@@ -719,7 +720,7 @@ it("describes caller capabilities and schema facts through Yoga, Cedar and SQLit
       }
     } finally {
       server.stop(true)
-      rmSync(cliRoot, { recursive: true, force: true })
+      cleanupTempPathSync(cliRoot)
       await runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient
@@ -958,7 +959,7 @@ it("describes caller capabilities and schema facts through Yoga, Cedar and SQLit
       ])
     } finally {
       mutationServer.stop(true)
-      rmSync(root, { recursive: true, force: true })
+      cleanupTempPathSync(root)
     }
     expect(
       (await execute("{ __schema { queryType { name } } }")).data.__schema

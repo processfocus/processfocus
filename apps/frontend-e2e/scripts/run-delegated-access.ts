@@ -13,6 +13,7 @@ import {
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
+import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 
 const root = resolve(import.meta.dir, "../../..")
 const args = process.argv.slice(2)
@@ -174,7 +175,7 @@ try {
     if (previous) writeFileSync(path, previous)
     else rmSync(path, { force: true })
   }
-  rmSync(org, { recursive: true, force: true })
+  cleanupTempPathSync(org)
   process.off("SIGINT", stop)
   process.off("SIGTERM", stop)
 }

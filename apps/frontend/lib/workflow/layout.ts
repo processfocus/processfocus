@@ -504,6 +504,8 @@ export function createInitialLayout(workflowData: WorkflowData): LayoutResult {
         width: swimlaneWidth,
         height: swimlaneHeight,
         isSystem: isSystemSwimlane,
+        anonymousRoleName:
+          lane.id !== lane.baseRoleId ? firstStep.role?.name : undefined,
       },
       draggable: false,
       selectable: false,
@@ -697,6 +699,12 @@ export function createInitialLayout(workflowData: WorkflowData): LayoutResult {
           sourceLaneId !== targetLaneId,
         isOnError: flow.isOnError,
         isDeadline: !!flow.deadlineName,
+        deadlineName: flow.deadlineName,
+        errorLabel:
+          !flow.condition && flow.isOnError
+            ? (flow.taggedErrors?.join(", ") ?? "")
+            : undefined,
+        elseLabel: !flow.condition && flow.isElse,
         isConditional: (!!flow.condition || flow.isElse) && !flow.schedule,
         isScheduled: !!flow.schedule && !flow.condition && !flow.isElse,
         isConditionalAndScheduled:

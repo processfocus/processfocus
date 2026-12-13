@@ -16,7 +16,6 @@ import {
   FormDescription,
   FormLabel,
   FormReadOnly,
-  type FormValue,
   LinkButton,
   ListField,
   LookupField,
@@ -62,10 +61,9 @@ const setup = () => {
   return { org, role, process, flow: process.start(first) }
 }
 
-const evidenceTable = (rows: FormValue<readonly { readonly name: string }[]>) =>
-  TableField({ name: TextField({ label: "Name" }) }, { default: rows })
+const evidenceTable = () => TableField({ name: TextField({ label: "Name" }) })
 
-describe("constructor lazy Form authoring", () => {
+describe("constructor Form authoring", () => {
   it("infers decoded static-schema submissions and downstream state without display fields", async () => {
     const { role, process } = setup()
     const form = new Form(process, "static", {
@@ -103,20 +101,17 @@ describe("constructor lazy Form authoring", () => {
     const flow = process.start(form)
     const next = new Form(flow, "after-static", {
       role,
-      form: ({ value }) => ({
-        summary: TextField({
-          default: value((state) => {
-            const count: number = state.count
-            const name: string = state.nested.name
-            // @ts-expect-error encoded strings never enter downstream state
-            const encoded: string = state.count
-            // @ts-expect-error read-only fields never enter downstream state
-            state.nested.display
-            void encoded
-            return `${name}: ${count}`
-          }),
-        }),
-      }),
+      form: Schema.Struct({ summary: TextField() }),
+      bindings: (state) => {
+        const count: number = state.count
+        const name: string = state.nested.name
+        // @ts-expect-error encoded strings never enter downstream state
+        const encoded: string = state.count
+        // @ts-expect-error read-only fields never enter downstream state
+        state.nested.display
+        void encoded
+        return { summary: { default: `${name}: ${count}` } }
+      },
     })
     flow.next(next).end()
     await Effect.runPromise(
@@ -143,20 +138,21 @@ describe("constructor lazy Form authoring", () => {
     const fallback = TextBlock("Open a todo")
     const form = new Form(flow, "next", {
       role,
-      form: ({ content, value }) => ({
+      form: ({ content }) => ({
         link: content((state, ctx) => {
           calls++
           return LinkButton(`mailto:${state.name}`, ctx.process.executionId)
         }, fallback),
-        name: TextField({
-          default: value((state) => state.name.toUpperCase()),
-        }).check(Schema.isMinLength(1)),
-        evidence: evidenceTable(value((state) => state.rows)),
-        display: TextArea({
-          readOnly: true,
-          default: value((state) => state.name),
-        }),
+        name: TextField().check(Schema.isMinLength(1)),
+        evidence: evidenceTable(),
+        display: TextArea({ readOnly: true }),
+
         confirmed: BooleanField({ required: true }),
+      }),
+      bindings: (state) => ({
+        name: { default: state.name.toUpperCase() },
+        evidence: { default: state.rows },
+        display: { default: state.name },
       }),
     })
     const decode = Schema.decodeUnknownSync(
@@ -205,49 +201,64 @@ describe("constructor lazy Form authoring", () => {
     const { role, flow } = setup()
     const form = new Form(flow, "nested", {
       role,
-      form: ({ value }) => ({
-        wrapper: Wrapper({
-          flat: TextField({ default: value((state) => state.name) }),
-        }),
-        nested: Schema.optional(
-          Schema.Struct({
-            name: TextField({ default: value((state) => state.name) }),
-          }),
+      form: Schema.Struct({
+        wrapper: Wrapper({ flat: TextField(), reviewer: ProviderUserField() }),
+        nested: Schema.optional(Schema.Struct({ name: TextField() })),
+        rows: ListField({ name: TextField() }),
+        count: NumberFieldFrom(NumberFromString).pipe(
+          Schema.withDecodingDefaultType(MigratedEffect.sync(() => 5)),
         ),
-        rows: ListField(
-          { name: TextField({ label: value((state) => state.name) }) },
-          { default: value((state) => state.rows) },
-        ),
-        count: NumberFieldFrom(NumberFromString, {
-          default: value((state) => state.name),
-        }).pipe(Schema.withDecodingDefaultType(MigratedEffect.sync(() => 5))),
-        annotated: Schema.optional(Schema.String).annotate({
-          [FormDefault]: value((state) => state.name),
-          [FormLabel]: value((state) => state.name),
-        }),
-        owner: ProviderUserField({ default: value(() => CurrentProviderUser) }),
+        annotated: Schema.optional(Schema.String),
+        owner: ProviderUserField(),
+      }),
+      bindings: (state) => ({
+        wrapper: {
+          fields: {
+            flat: { default: state.name },
+            reviewer: { default: CurrentProviderUser } as const,
+          },
+        },
+        nested: {
+          fields: { name: { default: state.name, description: state.name } },
+        },
+        rows: { default: state.rows, fields: { name: { label: state.name } } },
+        count: { default: state.name },
+        annotated: {
+          default: state.name,
+          label: state.name,
+          autoComplete: "name",
+        },
+        owner: { default: CurrentProviderUser } as const,
       }),
     })
     const state = { name: "12", rows: [{ name: "row" }] }
     const fields = form.getFieldsWithState(state, completed)
+    expect(form.resolvePresentation(state, completed)).toMatchObject({
+      "nested.name": { description: "12" },
+      "rows.name": { label: "12" },
+      annotated: { autoComplete: "name", label: "12" },
+    })
     expect(
       Schema.decodeUnknownSync(Schema.Struct(fields))({
-        wrapper: { flat: "x" },
+        wrapper: { flat: "x", reviewer: "pu-one" },
         rows: [],
         owner: "pu-one",
       }),
     ).toMatchObject({ count: 5 })
     expect(
       Schema.decodeUnknownSync(Schema.Struct(fields))({
-        wrapper: { flat: "x" },
+        wrapper: { flat: "x", reviewer: "pu-one" },
         rows: [],
         count: "12",
         owner: "pu-one",
       }),
     ).toMatchObject({ count: 12 })
     expect(
-      await Effect.runPromise(form.resolveDefaults(state, completed)),
+      await Effect.runPromise(
+        form.resolveDefaults(state, completed, undefined, "pu-one"),
+      ),
     ).toMatchObject({
+      reviewer: "pu-one",
       flat: "12",
       nested: { name: "12" },
       rows: state.rows,
@@ -256,15 +267,141 @@ describe("constructor lazy Form authoring", () => {
     })
   })
 
+  it("binds transformed struct children by their encoded type", async () => {
+    const { role, flow } = setup()
+    const form = new Form(flow, "encoded", {
+      role,
+      form: Schema.Struct({
+        group: Schema.Struct({ count: Schema.Number }).pipe(
+          Schema.encodeTo(Schema.Struct({ count: NumberFromString })),
+        ),
+      }),
+      bindings: (state) => ({
+        group: { fields: { count: { default: state.name } } },
+      }),
+    })
+    const state = { name: "12", rows: [] }
+    const defaults = await Effect.runPromise(
+      form.resolveDefaults(state, completed),
+    )
+    expect(defaults).toEqual({ group: { count: "12" } })
+    expect(
+      Schema.decodeUnknownSync(
+        Schema.Struct(form.getFieldsWithState(state, completed)),
+      )(defaults),
+    ).toEqual({ group: { count: 12 } })
+  })
+
+  it("applies child bindings over container defaults and supplies new list rows per request", async () => {
+    const { role, flow } = setup()
+    const schema = Schema.Struct({
+      group: Schema.Struct({
+        name: TextField(),
+        note: TextField(),
+        rows: ListField({ name: TextField(), note: TextField() }),
+      }).annotate({
+        [FormDefault]: {
+          name: "schema",
+          note: "keep",
+          rows: [
+            { name: "old", note: "first" },
+            { name: "other", note: "second" },
+          ],
+        },
+      }),
+      rows: ListField({
+        name: Schema.optional(TextField({ default: "fallback" })),
+        accepted: Schema.optional(BooleanField({ default: true })),
+        count: Schema.optional(Schema.Number.annotate({ [FormDefault]: 5 })),
+      }),
+    })
+    const form = new Form(flow, "containers", {
+      role,
+      form: schema,
+      bindings: (state) => ({
+        group: {
+          fields: {
+            name: { default: state.name || undefined },
+            rows: { fields: { name: { default: state.name || undefined } } },
+          },
+        },
+        rows: {
+          default: [
+            {},
+            { name: "explicit" },
+            { name: "", accepted: false, count: 0 },
+          ],
+          fields: { name: { default: state.name || undefined } },
+        },
+      }),
+    })
+    for (const name of ["Alice", "", "Bob"]) {
+      const state = { name, rows: [] }
+      expect(
+        await Effect.runPromise(form.resolveDefaults(state, completed)),
+      ).toEqual({
+        group: {
+          name: name || "schema",
+          note: "keep",
+          rows: [
+            { name: name || "old", note: "first" },
+            { name: name || "other", note: "second" },
+          ],
+        },
+        rows: [
+          { name: name || "fallback", accepted: true, count: 5 },
+          { name: "explicit", accepted: true, count: 5 },
+          { name: "", accepted: false, count: 0 },
+        ],
+      })
+      expect(
+        form.resolvePresentation(state, completed)["rows"]?.rowDefaults,
+      ).toEqual({ name: name || "fallback", accepted: true, count: 5 })
+    }
+  })
+
+  it("overrides authored defaults only for requests with defined values", async () => {
+    const { role, flow } = setup()
+    const form = new Form(flow, "fallback", {
+      role,
+      form: Schema.Struct({
+        name: TextField({ default: "fallback" }),
+        accepted: BooleanField({ default: true, required: true }),
+        count: Schema.Number.annotateKey({ [FormDefault]: 5 }),
+      }),
+      bindings: (state) =>
+        state.name === "omit"
+          ? {}
+          : {
+              name: {
+                default: state.name === "unset" ? undefined : state.name,
+              },
+              accepted: state.name === "unset" ? undefined : { default: false },
+              count: { default: state.name === "unset" ? undefined : 0 },
+            },
+    })
+    for (const name of ["omit", "", "unset", "again", "omit"]) {
+      const defaults = await Effect.runPromise(
+        form.resolveDefaults({ name, rows: [] }, completed),
+      )
+      expect(defaults).toEqual(
+        name === "omit" || name === "unset"
+          ? { name: "fallback", accepted: true, count: 5 }
+          : { name, accepted: false, count: 0 },
+      )
+    }
+  })
+
   it("keeps optional encoded defaults isolated between requests", async () => {
     const { role, flow } = setup()
     const form = new Form(flow, "optional-request-default", {
       role,
-      form: ({ value }) => ({
-        count: NumberFieldFrom(NumberFromString, {
-          default: value((state) => state.name || undefined),
-        }).pipe(Schema.withDecodingDefaultType(MigratedEffect.sync(() => 5))),
+      form: Schema.Struct({
+        count: NumberFieldFrom(NumberFromString).pipe(
+          Schema.withDecodingDefaultType(MigratedEffect.sync(() => 5)),
+        ),
       }),
+      bindings: (state) => ({ count: { default: state.name || undefined } }),
     })
     for (const name of ["12", "7", "", "12"]) {
       const fields = form.getFieldsWithState({ name, rows: [] }, completed)
@@ -364,21 +501,18 @@ describe("constructor lazy Form authoring", () => {
     const next = flow.next(form)
     const after = new Form(next, "after", {
       role,
-      form: ({ value }) => ({
-        summary: TextField({
-          default: value((state) => {
-            const edit: string | undefined = state.nested?.edit
-            const row: string | undefined = state.list?.[0]?.edit
-            // @ts-expect-error read-only values are absent from process state
-            state.leaf
-            // @ts-expect-error nested display values are absent from process state
-            state.nested?.display
-            // @ts-expect-error list display values are absent from process state
-            state.list?.[0]?.display
-            return edit ?? row ?? ""
-          }),
-        }),
-      }),
+      form: Schema.Struct({ summary: TextField() }),
+      bindings: (state) => {
+        const edit: string | undefined = state.nested?.edit
+        const row: string | undefined = state.list?.[0]?.edit
+        // @ts-expect-error read-only values are absent from process state
+        state.leaf
+        // @ts-expect-error nested display values are absent from process state
+        state.nested?.display
+        // @ts-expect-error list display values are absent from process state
+        state.list?.[0]?.display
+        return { summary: { default: edit ?? row ?? "" } }
+      },
     })
     next.next(after).end()
     expect(
@@ -394,41 +528,40 @@ describe("constructor lazy Form authoring", () => {
     const perItem = new Form(flow, "review", {
       role,
       forEach: { items: (state) => Effect.succeed(state.rows) },
-      form: ({ value }) => ({
-        answer: TextField({
-          default: value(
-            (_state, ctx, item) =>
-              `${ctx.step.first.providerUser.email}:${item.name}`,
-          ),
-        }),
-        display: TextField({
-          readOnly: true,
-          default: value((_state, _ctx, item) => item.name),
-        }),
+      form: Schema.Struct({
+        answer: TextField(),
+        display: TextField({ readOnly: true }),
+      }),
+      bindings: (_state, ctx, item) => ({
+        answer: {
+          default: `${ctx.step.first.providerUser.email}:${item.name}`,
+        },
+        display: { default: item.name },
       }),
     })
     const after = new Form(flow.next(perItem), "after", {
       role,
-      form: ({ value }) => ({
-        accepted: BooleanField({
-          default: value((state) => {
-            const answers: readonly { readonly answer: string }[] = state.review
-            // @ts-expect-error read-only fields never enter the aggregated output
-            answers[0]?.display
-            return answers.length > 0
-          }),
-        }),
-      }),
+      form: Schema.Struct({ accepted: BooleanField() }),
+      bindings: (state) => {
+        const answers: readonly { readonly answer: string }[] = state.review
+        // @ts-expect-error read-only fields never enter the aggregated output
+        answers[0]?.display
+        return { accepted: { default: answers.length > 0 } }
+      },
     })
     expect(after.isForm).toBe(true)
     expect(perItem.hasForEach).toBe(true)
-    expect(
-      await Effect.runPromise(
-        perItem.resolveDefaults({ name: "start", rows: [] }, completed, {
-          name: "actual",
-        }),
-      ),
-    ).toMatchObject({ display: "actual" })
+    for (const name of ["one", "two"])
+      expect(
+        await Effect.runPromise(
+          perItem.resolveDefaults({ name: "start", rows: [] }, completed, {
+            name,
+          }),
+        ),
+      ).toMatchObject({
+        display: name,
+        answer: `${completed.step.first.providerUser.email}:${name}`,
+      })
   })
 
   it("resolves optionalWith text metadata on both sides without changing intrinsic defaults", async () => {
@@ -436,25 +569,27 @@ describe("constructor lazy Form authoring", () => {
     let calls = 0
     const form = new Form(flow, "optional-text", {
       role,
-      form: ({ value }) => {
-        const name = value((state) => {
-          calls++
-          return state.name
-        }, "Static name")
-        return {
-          name: TextField({ default: name, label: name }).pipe(
+      form: Schema.Struct({
+        name: TextField({ default: "Static name", label: "Static name" }).pipe(
+          Schema.withDecodingDefaultType(
+            MigratedEffect.sync(() => "intrinsic"),
+          ),
+        ),
+        nested: Schema.Struct({
+          name: TextField({
+            default: "Static name",
+            label: "Static name",
+          }).pipe(
             Schema.withDecodingDefaultType(
-              MigratedEffect.sync(() => "intrinsic"),
+              MigratedEffect.sync(() => "nested intrinsic"),
             ),
           ),
-          nested: Schema.Struct({
-            name: TextField({ default: name, label: name }).pipe(
-              Schema.withDecodingDefaultType(
-                MigratedEffect.sync(() => "nested intrinsic"),
-              ),
-            ),
-          }),
-        }
+        }),
+      }),
+      bindings: (state) => {
+        calls++
+        const name = { default: state.name, label: state.name }
+        return { name, nested: { fields: { name } } }
       },
     })
     expect(calls).toBe(0)
@@ -487,6 +622,7 @@ describe("constructor lazy Form authoring", () => {
     })
     expect(form.resolvePresentation(state, completed)).toMatchObject({
       name: { label: "Resolved name" },
+      "nested.name": { label: "Resolved name" },
     })
     expect(fieldAnnotation(form.output.name.ast, FormLabel)).toBe("Static name")
   })
@@ -495,7 +631,7 @@ describe("constructor lazy Form authoring", () => {
     const { role, flow } = setup()
     const form = new Form(flow, "nested-rules", {
       role,
-      form: ({ value }) => ({
+      form: Schema.Struct({
         staticNested: Schema.Struct({
           name: TextField().pipe(
             Schema.withDecodingDefaultType(
@@ -504,7 +640,7 @@ describe("constructor lazy Form authoring", () => {
           ),
         }),
         dynamicNested: Schema.Struct({
-          name: TextField({ default: value((state) => state.name) }).pipe(
+          name: TextField().pipe(
             Schema.withDecodingDefaultType(
               MigratedEffect.sync(() => "dynamic intrinsic"),
             ),
@@ -512,26 +648,29 @@ describe("constructor lazy Form authoring", () => {
           count: NumberFromString.pipe(
             Schema.withDecodingDefaultType(MigratedEffect.sync(() => 5)),
           ),
-          renamed: TextField()
-            .pipe(
-              Schema.withDecodingDefaultType(
-                MigratedEffect.sync(() => "renamed intrinsic"),
-              ),
-            )
-
-            .annotate({ [FormLabel]: value((state) => state.name) }),
+          renamed: TextField().pipe(
+            Schema.withDecodingDefaultType(
+              MigratedEffect.sync(() => "renamed intrinsic"),
+            ),
+          ),
         }).pipe(
           Schema.encodeKeys({ renamed: "wire_name" }),
           Schema.encodeTo(
             Schema.Struct({
               name: Schema.optional(Schema.String),
               count: Schema.optional(Schema.String),
-              wire_name: Schema.optional(
-                TextField({ label: value((state) => state.name) }),
-              ),
+              wire_name: Schema.optional(TextField()),
             }),
           ),
         ),
+      }),
+      bindings: (state) => ({
+        dynamicNested: {
+          fields: {
+            name: { default: state.name },
+            wire_name: { label: state.name, default: state.name },
+          },
+        },
       }),
     })
     expect(
@@ -543,6 +682,11 @@ describe("constructor lazy Form authoring", () => {
       { name: "Resolved", rows: [] },
       completed,
     )
+    expect(
+      await Effect.runPromise(
+        form.resolveDefaults({ name: "Resolved", rows: [] }, completed),
+      ),
+    ).toMatchObject({ dynamicNested: { wire_name: "Resolved" } })
     const reused = fields.dynamicNested
     expect(Schema.decodeUnknownSync(reused)({})).toEqual({
       name: "dynamic intrinsic",
@@ -580,6 +724,7 @@ describe("constructor lazy Form authoring", () => {
       role,
       form: ({ query }) => ({
         parent: TextField(),
+        bound: LookupField({}),
         choice: LookupField({
           query: query((state) => {
             bindings++
@@ -603,11 +748,26 @@ describe("constructor lazy Form authoring", () => {
           ),
         }),
       }),
+      bindings: (state) => ({
+        bound: {
+          query: () =>
+            Effect.succeed([
+              { value: "id", label: "Display", searchText: state.name },
+            ]),
+        },
+      }),
     })
     const one = { name: "one", rows: [] }
     form.resolvePresentation(one, completed)
     await Effect.runPromise(form.resolveDefaults(one, completed))
     expect(bindings).toBe(0)
+    expect(
+      await Effect.runPromise(
+        form
+          .executeLookupWithState("bound", "", 10, one, completed)
+          .pipe(Effect.provide(emptyServices)),
+      ),
+    ).toEqual([{ value: "id", label: "Display", searchText: "one" }])
     const lookup = form.executeLookupWithState(
       "choice",
       "search",
@@ -746,21 +906,32 @@ describe("constructor lazy Form authoring", () => {
     const { role, process } = setup()
     const form = new Form(process, "bad-default", {
       role,
-      form: ({ value }) => ({
-        // @ts-expect-error also exercise the untyped runtime result guard
-        name: TextField({ default: value(() => 42) }),
-      }),
+      form: Schema.Struct({ name: TextField() }),
+      // @ts-expect-error also exercise the untyped runtime result guard
+      bindings: () => ({ name: { default: 42 } }),
     })
     expect(() => form.getFieldsWithState({}, initial)).toThrow(
       FormDecorationError,
+    )
+    const unknown = new Form(process, "unknown", {
+      role,
+      form: Schema.Struct({ section: Wrapper({ name: TextField() }) }),
+      bindings: () => ({
+        section: {
+          fields: { name: { label: "Name" }, missing: { default: "oops" } },
+        },
+      }),
+    })
+    expect(() => unknown.getFieldsWithState({}, initial)).toThrow(
+      "form.section.missing",
     )
     expect(
       () =>
         new Form(process, "bad-classification", {
           role,
-          form: ({ value }) => ({
+          form: ({ query }) => ({
             name: TextField().annotate({
-              [FormReadOnly]: value(() => true),
+              [FormReadOnly]: query(() => true),
             }),
           }),
         }),
@@ -771,31 +942,52 @@ describe("constructor lazy Form authoring", () => {
 // Constructor contextual typing is the public proof surface, not manually typed helpers.
 const rejectedTypes = () => {
   const { role, flow } = setup()
-  return new Form(flow, "types", {
+  new Form(flow, "types", {
     role,
-    form: ({ value, content, query }) => ({
-      // @ts-expect-error string field defaults must be strings
-      wrongDefault: TextField({ default: value(() => 1) }),
+    // @ts-expect-error inline value helper is retired
+    form: ({ value: _value, content, query }) => ({
       // @ts-expect-error readOnly classification is static
-      classification: TextField({ readOnly: value(() => true) }),
+      classification: TextField({ readOnly: query(() => true) }),
       // @ts-expect-error requiredness is static
-      required: BooleanField({ required: value(() => true) }),
+      required: BooleanField({ required: query(() => true) }),
+
       // @ts-expect-error value-bearing fields cannot be structural content
       content: content(() => TextField({ readOnly: true })),
-      // @ts-expect-error a transformed field default uses its encoded input
-      transformed: NumberFieldFrom(NumberFromString, {
-        default: value(() => 12),
-      }),
+      transformed: NumberFieldFrom(NumberFromString),
+
       // @ts-expect-error query results preserve the lookup contract
       lookup: LookupField({ query: query(() => () => Effect.succeed([1])) }),
-      name: TextField({
-        default: value((state) => {
-          // @ts-expect-error process state is inferred, never any
-          state.unknown
-          return state.name
-        }),
+      name: TextField(),
+    }),
+    bindings: (state) => {
+      // @ts-expect-error process state is inferred
+      state.unknown
+      return { name: { default: state.name } }
+    },
+  })
+  new Form(flow, "wrong-target", {
+    role,
+    form: Schema.Struct({ name: TextField() }),
+    // @ts-expect-error no such field
+    bindings: () => ({ missing: { default: "x" } }),
+  })
+  new Form(flow, "wrong-row-encoded", {
+    role,
+    form: Schema.Struct({
+      rows: ListField({ count: NumberFieldFrom(NumberFromString) }),
+    }),
+    // @ts-expect-error list row defaults also require the encoded string
+    bindings: () => ({ rows: { fields: { count: { default: 12 } } } }),
+  })
+  new Form(flow, "wrong-encoded", {
+    role,
+    form: Schema.Struct({
+      section: Wrapper({
+        count: Schema.optional(NumberFieldFrom(NumberFromString)),
       }),
     }),
+    // @ts-expect-error transformed inputs require encoded strings
+    bindings: () => ({ section: { fields: { count: { default: 12 } } } }),
   })
 }
 void rejectedTypes

@@ -2,6 +2,7 @@
 
 import type { Collection } from "@tanstack/db"
 import { useLiveQuery } from "@tanstack/react-db"
+import type { TFunction } from "i18next"
 import Link from "next/link"
 import { Suspense, use, useMemo, useState } from "react"
 import { deepEqual } from "rxdb/plugins/utils"
@@ -9,6 +10,7 @@ import {
   type MobileProcessCatalogItem,
   createMobileProcessCatalog,
 } from "./lib/mobile-process-catalog"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { ProcessWorkflowLink } from "@/components/process-workflow-link"
 import {
   type ProcessDocType,
@@ -21,6 +23,8 @@ export type ProcessesPageProps = {
 }
 
 function ProcessesSkeleton() {
+  const t = usePlatformTranslator()
+
   return (
     <div className="flex-1 overflow-y-auto">
       <section className="space-y-6">
@@ -29,10 +33,10 @@ function ProcessesSkeleton() {
             <div className="text-center">
               <output
                 className="inline-block h-8 w-8 animate-spin rounded-full border-4 border-solid border-blue-600 border-r-transparent motion-reduce:animate-[spin_1.5s_linear_infinite]"
-                aria-label="Loading processes"
+                aria-label={t("Loading processes")}
               />
               <p className="mt-4 text-sm text-slate-500 dark:text-slate-400">
-                Loading processes...
+                {t("Loading processes...")}
               </p>
             </div>
           </div>
@@ -49,6 +53,7 @@ function ProcessesPageInner({
   collectionPromise: Promise<Collection<ProcessDocType, string>>
 }) {
   "use memo"
+  const t = usePlatformTranslator()
 
   const [query, setQuery] = useState("")
   const [filterFavorites, setFilterFavorites] = useState(false)
@@ -114,24 +119,26 @@ function ProcessesPageInner({
   const hasRows = catalogProcesses.length > 0
   const emptyTitle =
     query.trim() || filterFavorites
-      ? "No matching processes"
-      : "No processes found"
+      ? t("No matching processes")
+      : t("No processes found")
   const emptyDescription =
     query.trim() || filterFavorites
-      ? "Try a different search or turn off Favorites."
-      : "There are no processes for your organisational unit or role."
+      ? t("Try a different search or turn off Favorites.")
+      : t("There are no processes for your organisational unit or role.")
   const syncError =
     initialSync.status === "error" ? (
       <div role="alert" className="rounded-2xl border border-amber-300 p-4">
         <p>
-          Processes could not finish loading. Check your connection and retry.
+          {t(
+            "Processes could not finish loading. Check your connection and retry.",
+          )}
         </p>
         <button
           type="button"
           onClick={retryInitialSync}
           className="mt-2 font-semibold text-blue-600"
         >
-          Retry loading processes
+          {t("Retry loading processes")}
         </button>
       </div>
     ) : null
@@ -147,13 +154,13 @@ function ProcessesPageInner({
         {syncError}
         {initialSync.status === "loading" && (
           <p role="status" className="text-sm text-slate-500">
-            Loading processes…
+            {t("Loading processes...")}
           </p>
         )}
         <div className="hidden rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900/60 md:block">
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <h2 className="text-2xl font-semibold text-slate-900 dark:text-slate-50">
-              Start a process
+              {t("Start a process")}
             </h2>
             <div className="flex flex-wrap gap-3">
               <label className="flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1 text-sm text-slate-500 shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
@@ -161,7 +168,7 @@ function ProcessesPageInner({
                 <input
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Search processes"
+                  placeholder={t("Search processes")}
                   className="bg-transparent outline-none"
                 />
               </label>
@@ -175,13 +182,14 @@ function ProcessesPageInner({
                     : "border-slate-200 text-slate-600 hover:border-slate-300 hover:text-slate-800 dark:border-slate-700 dark:text-slate-300 dark:hover:border-slate-600",
                 )}
               >
-                ★ Favorites
+                {t("★ Favorites")}
               </button>
             </div>
           </div>
           <p className="mt-3 max-w-3xl text-sm text-slate-500 dark:text-slate-400">
-            Processes are grouped by department. Start immediately if no intake
-            form is required, or open the form to enter or pick up your details.
+            {t(
+              "Processes are grouped by department. Start immediately if no intake form is required, or open the form to enter or pick up your details.",
+            )}
           </p>
         </div>
         <div className="space-y-4 md:hidden">
@@ -206,7 +214,7 @@ function ProcessesPageInner({
                     type="button"
                     className="text-xs font-semibold text-blue-500 hover:text-blue-600"
                   >
-                    View documentation →
+                    {t("View documentation →")}
                   </button>
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -225,34 +233,34 @@ function ProcessesPageInner({
           <div className="space-y-5">
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900/70">
               <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-                Help & resources
+                {t("Help & resources")}
               </h3>
               <ul className="mt-3 space-y-3 text-sm text-slate-600 dark:text-slate-300">
                 <li className="flex items-center justify-between">
-                  <span>Getting started with forms</span>
+                  <span>{t("Getting started with forms")}</span>
                   <button
                     type="button"
                     className="text-xs font-semibold text-blue-500 hover:text-blue-600"
                   >
-                    Read guide →
+                    {t("Read guide →")}
                   </button>
                 </li>
                 <li className="flex items-center justify-between">
-                  <span>Effect schema annotations</span>
+                  <span>{t("Effect schema annotations")}</span>
                   <button
                     type="button"
                     className="text-xs font-semibold text-blue-500 hover:text-blue-600"
                   >
-                    Schema tips →
+                    {t("Schema tips →")}
                   </button>
                 </li>
                 <li className="flex items-center justify-between">
-                  <span>Delegation best practices</span>
+                  <span>{t("Delegation best practices")}</span>
                   <button
                     type="button"
                     className="text-xs font-semibold text-blue-500 hover:text-blue-600"
                   >
-                    Download PDF
+                    {t("Download PDF")}
                   </button>
                 </li>
               </ul>
@@ -275,6 +283,8 @@ export default function ProcessesPageClient(props: ProcessesPageProps) {
 }
 
 function MobileProcessRow({ process }: { process: MobileProcessCatalogItem }) {
+  const t = usePlatformTranslator()
+
   return (
     <article className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900/70">
       <Link
@@ -298,10 +308,10 @@ function MobileProcessRow({ process }: { process: MobileProcessCatalogItem }) {
           <Link
             href={process.startHref}
             prefetch={false}
-            aria-label={`Start ${process.title}`}
+            aria-label={t("Start {{name}}", { name: process.title })}
             className="rounded-full bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-blue-500"
           >
-            Start
+            {t("Start")}
           </Link>
         </div>
       </div>
@@ -309,7 +319,46 @@ function MobileProcessRow({ process }: { process: MobileProcessCatalogItem }) {
   )
 }
 
+// The replicated process contains formatDurationRange's display string, not milliseconds.
+function processDuration(duration: string, t: TFunction) {
+  if (duration === "Unknown") return t("Unknown")
+  if (!duration.startsWith("Typically ")) return duration
+  const [min, max] = duration.slice("Typically ".length).split(" - ")
+  function amount(value: string) {
+    const [, number, unit] = /^(\d+) (hour|day|week)s?$/.exec(value) ?? []
+    const count = Number(number)
+    switch (unit) {
+      case "hour":
+        return t("{{count}} hour", {
+          count,
+          defaultValue_one: "{{count}} hour",
+          defaultValue_other: "{{count}} hours",
+        })
+      case "day":
+        return t("{{count}} day", {
+          count,
+          defaultValue_one: "{{count}} day",
+          defaultValue_other: "{{count}} days",
+        })
+      case "week":
+        return t("{{count}} week", {
+          count,
+          defaultValue_one: "{{count}} week",
+          defaultValue_other: "{{count}} weeks",
+        })
+      default:
+        return value
+    }
+  }
+  if (!min) return duration
+  return max
+    ? t("Typically {{min}} - {{max}}", { min: amount(min), max: amount(max) })
+    : t("Typically {{duration}}", { duration: amount(min) })
+}
+
 function ProcessCard({ process }: { process: ProcessDocType }) {
+  const t = usePlatformTranslator()
+
   return (
     <article className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900/70">
       <div className="flex items-start justify-between">
@@ -328,15 +377,19 @@ function ProcessCard({ process }: { process: ProcessDocType }) {
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
         <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-2 py-1 dark:border-slate-700">
-          ⏱ {process.duration}
+          ⏱ {processDuration(process.duration, t)}
         </span>
         <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-2 py-1 dark:border-slate-700">
-          📊 {process.activeInstances} active
+          📊 {t("{{total}} active", { total: process.activeInstances })}
         </span>
         <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-2 py-1 dark:border-slate-700">
           {(process.formFieldCount ?? 0) > 0
-            ? `📝 ${process.formFieldCount} kickoff fields`
-            : "⚡️ No form required"}
+            ? t("📝 {{count}} kickoff field", {
+                defaultValue_one: "📝 {{count}} kickoff field",
+                defaultValue_other: "📝 {{count}} kickoff fields",
+                count: process.formFieldCount,
+              })
+            : t("⚡️ No form required")}
         </span>
       </div>
       <div className="mt-auto flex items-center justify-between">
@@ -345,7 +398,9 @@ function ProcessCard({ process }: { process: ProcessDocType }) {
           prefetch={false}
           className="rounded-full bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-blue-500"
         >
-          {(process.formFieldCount ?? 0) > 0 ? "Start process" : "Start now"}
+          {(process.formFieldCount ?? 0) > 0
+            ? t("Start process")
+            : t("Start now")}
         </Link>
       </div>
     </article>

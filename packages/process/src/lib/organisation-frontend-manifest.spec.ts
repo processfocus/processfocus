@@ -1,15 +1,10 @@
-import {
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs"
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Construct } from "constructs"
 import { Schema as ES, Effect } from "effect"
 import { FormComponentPluginType } from "@pf/form-schema"
+import { cleanupTempPathSync } from "../../../../scripts/test-temp.mjs"
 import {
   AppIcons,
   Form,
@@ -34,7 +29,7 @@ const makeTempDirectory = (prefix: string): string => {
 
 afterEach(() => {
   for (const path of tempPaths.splice(0)) {
-    rmSync(path, { recursive: true, force: true })
+    cleanupTempPathSync(path)
   }
 })
 

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp } from "node:fs/promises"
 import { join } from "node:path"
 import { QueueService, QueueStatsError } from "@processfocus/runtime"
 import { DateTime, Effect, Exit, Fiber, Logger, Option, Result } from "effect"
@@ -6,6 +6,7 @@ import { SqlClient } from "effect/sql"
 import * as schema from "@pf/drizzle-sqlite"
 import { TypedSqliteDrizzle } from "@pf/service-drizzle-sqlite"
 import { SqliteQueueMaintenance } from "@pf/sqlite-queue-service"
+import { cleanupTempPath } from "../../../../scripts/test-temp.mjs"
 import {
   createSupervisedQueueTable,
   supervisedQueueLayer,
@@ -37,7 +38,7 @@ const withQueue = async <E>(
       ),
     )
   } finally {
-    await rm(directory, { recursive: true, force: true })
+    await cleanupTempPath(directory)
   }
 }
 

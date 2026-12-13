@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react"
 import type { FormRequestData } from "@pf/form-schema"
+import { useTranslation } from "@pf/shadcn-components"
 import { useLookup } from "./lookup-context"
 
 export const FormPrefill = ({
@@ -15,6 +16,7 @@ export const FormPrefill = ({
   value: unknown
   onReady: (value: string | undefined) => void
 }) => {
+  const t = useTranslation()
   const { fetchPrefill } = useLookup()
   const fieldsKey = config.fields.join("\0")
   const fields = useMemo(() => fieldsKey.split("\0"), [fieldsKey])
@@ -65,13 +67,14 @@ export const FormPrefill = ({
       active = false
     }
   }, [form, fields, queryName, value, fetchPrefill, attempt, onReady])
-  if (status === "loading") return <p role="status">Loading saved values…</p>
+  if (status === "loading")
+    return <p role="status">{t("Loading saved values…")}</p>
   if (status === "error")
     return (
       <div role="alert">
-        Could not load saved values.{" "}
+        {t("Could not load saved values.")}{" "}
         <button type="button" onClick={() => setAttempt((n) => n + 1)}>
-          Retry
+          {t("Retry")}
         </button>
       </div>
     )

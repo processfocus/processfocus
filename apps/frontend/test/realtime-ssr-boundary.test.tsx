@@ -1,6 +1,8 @@
 import { Effect } from "effect"
 import type { ReactNode } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
+import { DashboardSkeleton } from "../components/dashboard-skeleton"
+import { PlatformLocaleProvider } from "../components/platform-locale-provider"
 import { SessionAuthorityThrottled } from "../lib/auth/session-authority-throttled"
 import type { RuntimeConfig } from "../lib/runtime-config"
 import { expect, mock, test } from "bun:test"
@@ -28,7 +30,7 @@ const tokenFor = (properties: typeof signed) =>
   `header.${Buffer.from(JSON.stringify({ properties, exp: expiresAt })).toString("base64url")}.signature`
 let accessToken = tokenFor(signed)
 let throttled = false
-const getOrgIdentity = mock(async () => ({ id: "org" }))
+const getOrgIdentity = mock(async () => ({ id: "org", locale: "en" }))
 const throttle = new SessionAuthorityThrottled({
   message: "Session verification is temporarily busy.",
   retryAfter: "120",
@@ -50,9 +52,13 @@ mock.module("@/lib/auth/session", () => ({
   },
   getSessionWithToken: Effect.fail(throttle),
 }))
-mock.module("@/lib/org-identity", () => ({ getOrgIdentity }))
+const getRecoveryLocales = mock(async () => ({ organisationLocale: "nl-BE" }))
+mock.module("@/lib/org-identity", () => ({
+  getOrgIdentity,
+  getRecoveryLocales,
+}))
 mock.module("@/lib/current-provider-user", () => ({
-  getCurrentProviderUser: async () => null,
+  getCurrentProviderUser: async () => ({ locale: "nl-NL" }),
 }))
 mock.module("@/lib/effect/services", () => ({
   getFeaturePermissions: async () => ({}),
@@ -94,18 +100,20 @@ const { StatsTimelineData } = await import(
 const { BasePage } = await import("../lib/effect/runtime")
 
 test("stale signed roles/name mount only reissuance; matching reissued JWT permits the dashboard", async () => {
+  getRecoveryLocales.mockResolvedValueOnce({ organisationLocale: "en" })
   const stale = renderToStaticMarkup(
     await ProtectedLayout({ children: <div>authenticated form</div> }),
   )
-  expect(stale).toContain("Renewing your session")
+  expect(stale).toContain("Je sessie wordt vernieuwd")
   expect(stale).not.toContain("authenticated form")
   expect(getOrgIdentity).not.toHaveBeenCalled()
   accessToken = tokenFor(current)
   const fresh = renderToStaticMarkup(
-    await ProtectedLayout({ children: <div>authenticated form</div> }),
+    await ProtectedLayout({ children: <DashboardSkeleton /> }),
   )
-  expect(fresh).toContain("authenticated form")
-  expect(fresh).not.toContain("Renewing your session")
+  expect(fresh).toContain('lang="nl"')
+  expect(fresh).toContain("Dashboard laden...")
+  expect(fresh).not.toContain("Je sessie wordt vernieuwd")
   expect(getOrgIdentity).toHaveBeenCalledTimes(1)
 })
 
@@ -116,7 +124,7 @@ test("throttling during SSR offers retry without rendering protected content", a
     const page = renderToStaticMarkup(
       await ProtectedLayout({ children: <div>authenticated form</div> }),
     )
-    expect(page).toContain("Refresh this page to try again.")
+    expect(page).toContain("Vernieuw deze pagina om het opnieuw te proberen.")
     expect(page).not.toContain("authenticated form")
     expect(getOrgIdentity).not.toHaveBeenCalled()
   } finally {
@@ -124,13 +132,24 @@ test("throttling during SSR offers retry without rendering protected content", a
   }
 })
 
-test("a throttled Stats render offers retry rather than signing out", async () => {
+test("a throttled Stats render uses the surrounding reader locale rather than signing out", async () => {
+  getRecoveryLocales.mockResolvedValueOnce({ organisationLocale: "en" })
   throttled = true
   try {
     const page = renderToStaticMarkup(
-      await StatsTimelineData({ queryName: "example", renderer: "timeline" }),
+      <PlatformLocaleProvider
+        locales={{ readerLocale: "nl-BE", organisationLocale: "en" }}
+      >
+        {
+          await StatsTimelineData({
+            queryName: "example",
+            renderer: "timeline",
+          })
+        }
+      </PlatformLocaleProvider>,
     )
-    expect(page).toContain("Refresh this page to try again.")
+    expect(page).toContain("Vernieuw deze pagina om het opnieuw te proberen.")
+    expect(page).not.toContain('lang="en"')
     expect(page).not.toContain("Please sign in")
   } finally {
     throttled = false
@@ -142,7 +161,7 @@ test("a throttled BasePage render offers retry before running the page effect", 
   const Page = BasePage.build(() => Effect.sync(renderPage))
   const page = renderToStaticMarkup(await Page())
 
-  expect(page).toContain("Refresh this page to try again.")
+  expect(page).toContain("Vernieuw deze pagina om het opnieuw te proberen.")
   expect(page).not.toContain("authenticated form")
   expect(renderPage).not.toHaveBeenCalled()
 })

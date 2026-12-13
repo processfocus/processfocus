@@ -6,8 +6,9 @@ import type {
   FrontendPluginField,
   FrontendPluginForm,
 } from "@pf/frontend-plugin-host"
+import { useTranslation } from "@pf/shadcn-components"
 import { getPluginRegistration } from "./plugin-registry"
-import { loadScript } from "./plugin-scripts"
+import { ScriptLoadError, loadScript } from "./plugin-scripts"
 
 /** Assets belong to the installed renderer, not a serialized schema walker. */
 export function RegisteredPluginField({
@@ -19,6 +20,7 @@ export function RegisteredPluginField({
   readonly field: FrontendPluginField
   readonly options: FormRendererOptions
 }) {
+  const t = useTranslation()
   const registration = getPluginRegistration(field.pluginType)
   const [ready, setReady] = useState(false)
   const [error, setError] = useState<string>()
@@ -37,21 +39,23 @@ export function RegisteredPluginField({
       (cause: unknown) => {
         if (active)
           setError(
-            cause instanceof Error
-              ? cause.message
-              : "Failed to load plugin scripts",
+            cause instanceof ScriptLoadError
+              ? t("Failed to load script: {{src}}", { src: cause.src })
+              : cause instanceof Error
+                ? cause.message
+                : t("Failed to load plugin scripts"),
           )
       },
     )
     return () => {
       active = false
     }
-  }, [registration])
+  }, [registration, t])
   if (!registration)
     throw new Error(
       `No renderer registered for plugin type: ${field.pluginType}`,
     )
   if (error) return <p role="alert">{error}</p>
-  if (!ready) return <p>Loading plugin...</p>
+  if (!ready) return <p>{t("Loading plugin...")}</p>
   return registration.renderer(form, field, false, options)
 }

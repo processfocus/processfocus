@@ -1,10 +1,11 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { readMigrationFiles } from "drizzle-orm/migrator"
 import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { SYSTEM_MIGRATIONS_FOLDER } from "@pf/drizzle-sqlite/migrations-path"
+import { cleanupTempPath } from "../../../scripts/test-temp.mjs"
 import {
   executeMigrationStatements,
   makeMigrationLayer,
@@ -43,7 +44,7 @@ const withDatabase = async (
       }).pipe(Effect.provide(makeMigrationLayer(join(directory, "pf.db")))),
     )
   } finally {
-    await rm(directory, { recursive: true, force: true })
+    await cleanupTempPath(directory)
   }
 }
 

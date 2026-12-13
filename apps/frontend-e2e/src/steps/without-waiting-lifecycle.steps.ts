@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect } from "@playwright/test"
@@ -8,12 +8,13 @@ import {
   getEffectiveAuthUrl,
   getEffectiveGraphqlEndpoint,
 } from "@pf/frontend-endpoints/port-files"
+import { cleanupTempPath } from "../../../../scripts/test-temp.mjs"
 import { Given, Then, When, test } from "./fixtures"
 
 const { After } = createBdd(test)
 After(async ({ scenarioState }) => {
   const dir = scenarioState.get("lifecycleControlDirectory")
-  if (typeof dir === "string") await rm(dir, { recursive: true, force: true })
+  if (typeof dir === "string") await cleanupTempPath(dir)
 })
 
 const record = (value: unknown): Record<string, unknown> => {

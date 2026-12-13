@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { eq } from "drizzle-orm"
 import { DateTime, Effect, Layer, Logger, ManagedRuntime, Schema } from "effect"
@@ -61,6 +61,7 @@ import {
 } from "@pf/sqlite-operations"
 import { SqliteQueueServiceLive } from "@pf/sqlite-queue-service"
 import { TodoSummaryComputationLive } from "@pf/todo-summary"
+import { cleanupTempPath } from "../../../../scripts/test-temp.mjs"
 import { DraftProcessEventsLive } from "../services/draft-process-events"
 import { ExecutionEventsLive } from "../services/execution-events"
 import {
@@ -423,7 +424,7 @@ async function fixture(additionalPolicy = "") {
     close: async () => {
       server.stop(true)
       await runtime.dispose()
-      await rm(dir, { recursive: true, force: true })
+      await cleanupTempPath(dir)
     },
   }
 }

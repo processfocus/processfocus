@@ -60,4 +60,5 @@ export interface WorkflowSwimlaneData extends Record<string, unknown> {
   height: number
   /** True if this is the system swimlane for NodeSteps */
   isSystem?: boolean | undefined
+  anonymousRoleName?: string | undefined
 }
