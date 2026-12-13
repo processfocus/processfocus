@@ -263,6 +263,7 @@ export const PUBLIC_SNAPSHOT_ROOT_INPUTS = [
   "scripts/finalize-plugin-distribution.ts",
   "scripts/finalize-sdk-distribution.ts",
   "scripts/nx-quiet.ts",
+  "scripts/nx-quiet-redaction.ts",
   "scripts/verify-distribution.ts",
   "scripts/verify-local-dashboard.ts",
   "scripts/dashboard-package-policy.ts",
