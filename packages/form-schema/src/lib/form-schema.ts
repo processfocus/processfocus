@@ -1,11 +1,13 @@
 import type { DateTime, Effect } from "effect"
 import { Schema } from "effect"
 import isURL from "validator/lib/isURL"
+import type { Classification, Sensitivity } from "./classification"
 import type { DeferredValue } from "./deferred-value"
 import {
   FormAutoComplete,
   FormCalendarSlotInput,
   FormCheckboxGroupInput,
+  FormClassification,
   FormDateInput,
   FormDefault,
   FormDescription,
@@ -21,6 +23,7 @@ import {
   FormRadioInput,
   FormReadOnly,
   FormRequired,
+  FormSensitivity,
   FormSuggestionInput,
   FormTableInput,
   FormTextAreaInput,
@@ -340,6 +343,8 @@ export const isMetricBreakdownOptions = (
  * This ensures type safety for default values.
  */
 export interface FieldOptions<T = unknown> {
+  readonly classification?: Classification
+  readonly sensitivity?: Sensitivity
   label?: string
   description?: string
   autoComplete?: string
@@ -407,6 +412,10 @@ export const applyFieldAnnotations = <A, I, R>(
   if (!options) return schema
 
   const annotations: Record<symbol, unknown> = {}
+  if (options.classification !== undefined)
+    annotations[FormClassification] = options.classification
+  if (options.sensitivity !== undefined)
+    annotations[FormSensitivity] = options.sensitivity
   if (options.label !== undefined) {
     annotations[FormLabel] = options.label
   }

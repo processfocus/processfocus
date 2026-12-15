@@ -13,6 +13,7 @@ import {
   PROCESS_EVENT_QUEUE,
   SYSTEM_STEP_EXECUTION_QUEUE,
   TODO_EVENT_QUEUE,
+  TRIGGER_START_QUEUE,
 } from "@pf/job-handler"
 import { PROJECT_ACCOUNTING_QUEUE } from "@pf/project-accounting"
 import {
@@ -22,6 +23,7 @@ import {
 
 /** Intended deployment owners, not a live-consumer health check. */
 const builtInConsumers: Readonly<Record<string, string>> = {
+  [TRIGGER_START_QUEUE]: "local job worker",
   [FLOW_EXECUTION_QUEUE]: "local job worker",
   [TODO_EVENT_QUEUE]: "local job worker",
   [PROCESS_EVENT_QUEUE]: "local job worker",

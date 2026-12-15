@@ -14,6 +14,12 @@
       "ignoredDependencies": ["@processfocus/runtime"]
     }
   },
+  "exclude": [
+    "src/masked-orders.ts",
+    "src/masked-school.ts",
+    "src/order-tables.ts",
+    "src/order-types.ts"
+  ],
   "include": ["src/**/*.ts", "src/**/*.tsx"],
   "references": [
     {

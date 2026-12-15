@@ -5,7 +5,7 @@ Process Focus builds one generic Dashboard using an organisation's artifact.
 - **Dashboard** is the organisation application in `apps/frontend`.
 - **Backend** is the operator deployment of that Dashboard, using the cloud-org
   organisation.
-- **Console** is the separate customer hosting application in `cloud/org/console`.
+- **Console** is the separate customer hosting application in `cloud/console`.
 
 Organisation artifacts supply browser plugins, executable form schemas, and
 public assets. Frontend preparation validates and stages them before building

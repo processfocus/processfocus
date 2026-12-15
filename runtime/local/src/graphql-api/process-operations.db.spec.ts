@@ -3,13 +3,23 @@ import * as NodeSdk from "@effect/opentelemetry/NodeSdk"
 import { NodeFileSystem } from "@effect/platform-node"
 import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http"
 import { PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics"
-import { EnqueueError, type Payload, QueueService } from "@processfocus/runtime"
+import {
+  EnqueueError,
+  type Payload,
+  QueueService,
+  SERVER_PLUGIN_HOST_INTERFACE_VERSION,
+  WebhookCallbackHost,
+  jobHandler,
+  makeJobDispatcher,
+} from "@processfocus/runtime"
 import { eq } from "drizzle-orm"
 import {
   Data,
   DateTime,
   Deferred,
+  Duration,
   Effect,
+  Fiber,
   FileSystem,
   Layer,
   Logger,
@@ -24,6 +34,7 @@ import {
 } from "effect"
 import * as SqlClient from "effect/sql/SqlClient"
 import { SqlError, UnknownError } from "effect/sql/SqlError"
+import { TestClock } from "effect/testing"
 import { buildSchema, defaultFieldResolver, graphql } from "graphql"
 import { createSchema } from "graphql-yoga"
 import {
@@ -31,6 +42,11 @@ import {
   LocalCedarConfig,
   LocalCedarConfigDefault,
 } from "@pf/auth-local-cedar"
+import {
+  Step as AuthStep,
+  AuthorizationService,
+  TriggerPrincipal,
+} from "@pf/auth-policy"
 import {
   type TransactionMode,
   concurrentTransactionCommitError,
@@ -41,7 +57,6 @@ import {
 import * as sqliteSchema from "@pf/drizzle-sqlite"
 import {
   CurrentProviderUser,
-  EmailField,
   FileField,
   FormDefault,
   ListField,
@@ -55,6 +70,8 @@ import {
   Wrapper,
 } from "@pf/form-schema"
 import {
+  ExecutionCollectionOpsLive,
+  SlaCalculationServiceLive,
   type UserContext,
   makeBusinessMetricDimensionsLayer,
   systemSchema,
@@ -77,7 +94,13 @@ import {
   NotAuthorized,
   StepCompletionConflictError,
 } from "@pf/graphql-schema"
-import { systemStepExecutionHandler } from "@pf/job-handler"
+import {
+  TRIGGER_START_QUEUE,
+  makeServerPluginWebhookRouter,
+  makeWebhookCallbackHost,
+  systemStepExecutionHandler,
+  triggerStartHandler,
+} from "@pf/job-handler"
 import { buildDynamicSchema } from "@pf/org-to-graphql-schema"
 import {
   ConditionEvaluator,
@@ -88,6 +111,7 @@ import {
   Organisation,
   OrganisationProviderTest,
   Process,
+  ProcessTrigger,
   Role,
   SystemStepExecutor,
   makeConditionEvaluator,
@@ -100,8 +124,12 @@ import {
   completeTodoFromChat,
   inspectTodoForm,
   startProcess as startProcessCommand,
+  startTriggeredProcess,
 } from "@pf/process-execution"
-import { recoverPendingExternalCompletionEnqueues } from "@pf/process-execution/recovery"
+import {
+  recoverPendingExternalCompletionEnqueues,
+  recoverTriggerStarts,
+} from "@pf/process-execution/recovery"
 import { completeAsyncSystemStep } from "@pf/process-execution/worker"
 import { TypedSqliteDrizzle } from "@pf/service-drizzle-sqlite"
 import { withFormRules } from "../../../../packages/form-submission-schema/src"
@@ -115,6 +143,7 @@ import {
   startProcess,
   startProcessExecution,
 } from "../../../../packages/process-execution/src/lib/process-operations"
+import { organisationCedarConfig } from "../services/organisation-cedar"
 import {
   businessMetricsOtlpUrl,
   businessMetricsPrometheusUrl,
@@ -133,6 +162,12 @@ import {
   makeAuthorizationLayer as makeBaseAuthorizationLayer,
   makeQueueLayer,
 } from "../test-support/queue-auth-stubs"
+import {
+  makeContext,
+  makeEmbeddedStartOrganisation,
+  triggerQueries,
+  triggerQueue,
+} from "../test-support/trigger-runtime"
 import { describe, expect, it } from "bun:test"
 
 const uniqueSuffix = () => randomUUID().slice(0, 8)
@@ -261,32 +296,6 @@ const makeAuthorizationLayer = ({
     canModifyField: () => Effect.succeed(canModifyField),
     canActOnBehalfOf: () => Effect.succeed(canActOnBehalfOf),
   })
-
-const makeContext = (
-  email: string,
-  rolePath: string,
-  orgUnitPath: string,
-): UserContext => ({
-  _requestTime: DateTime.makeUnsafe("2026-04-06T10:00:00.000Z"),
-  _userDetails: { by: email, id: email } as UserContext["_userDetails"],
-  jwt: {
-    mode: "access",
-    type: "user",
-    properties: {
-      userId: email,
-      email,
-      roles: [rolePath],
-      orgUnitPath,
-      orgUnitId: orgUnitPath,
-    },
-    aud: "graphql-api",
-    iss: "http://localhost:4020",
-    sub: email,
-    exp: 0,
-    iat: 0,
-  },
-  userId: email,
-})
 
 const makeServiceAccountContext = (
   rolePath: string,
@@ -742,41 +751,6 @@ const makeWrappedRestrictedStartOrganisation = (suffix: string) => {
     orgUnitPath: normalizePath(operations.node.path),
     rolePath: normalizePath(employee.node.path),
     managerRolePath: normalizePath(manager.node.path),
-    processPath: normalizePath(process.node.path),
-    startStepPath: normalizePath(submit.node.path),
-  }
-}
-
-const makeEmbeddedStartOrganisation = (suffix: string) => {
-  const org = new Organisation({ name: `Embedded Start Org ${suffix}` })
-  const operations = new OrgUnit(org, `Embedded Start Ops ${suffix}`, {
-    name: `Embedded Start Ops ${suffix}`,
-    type: "department",
-  })
-  const employee = new Role(operations, "employee", { name: "Employee" })
-  const process = new Process(operations, `embedded-start-${suffix}`, {
-    name: `Embedded Start ${suffix}`,
-    purpose: "Test embedded starts",
-  })
-  const submit = new Form(process, "Submit", {
-    role: employee,
-    embed: {
-      externalParticipantEmailField: "email",
-      sites: ["https://example.com"],
-      thankYou: "Thanks",
-    },
-    form: () => ({
-      email: EmailField(),
-      title: TextField(),
-    }),
-  })
-  process.start(submit).end()
-
-  return {
-    form: submit,
-    org,
-    orgUnitPath: normalizePath(operations.node.path),
-    rolePath: normalizePath(employee.node.path),
     processPath: normalizePath(process.node.path),
     startStepPath: normalizePath(submit.node.path),
   }
@@ -1496,6 +1470,214 @@ const seedTwoProcessStartOrganisation = <R>(
     const secondProcessId = yield* db.getProcessIdByPath(seed.secondProcessPath)
     return { ...seed, firstProcessId, secondProcessId }
   })
+
+it("accepts initial state rather than future output for a System Step trigger", async () => {
+  const org = new Organisation({ name: "Trigger input" })
+  const process = new Process(org, "Lookup", {
+    name: "Lookup",
+    purpose: "Resolve a reference",
+  })
+  const start = process.start(
+    new NodeStep(process, "Fetch", {
+      input: (state: { reference: string }) => Effect.succeed(state.reference),
+      output: { found: Schema.Boolean },
+      execute: () => Effect.succeed({ found: true }),
+    }),
+  )
+  start.end()
+  const trigger = new ProcessTrigger(org, {
+    type: "event",
+    name: "lookup",
+    start,
+  })
+  // @ts-expect-error Result fields cannot replace the required initial state.
+  startTriggeredProcess(trigger, { found: true }, "invalid")
+  await runDbEffect(
+    sqliteDbCase,
+    [],
+    Effect.gen(function* () {
+      yield* sqliteDbCase.storeOrganisation(org)
+      const started = yield* startTriggeredProcess(
+        trigger,
+        { reference: "123" },
+        "lookup-1",
+      )
+      const state = yield* sqliteDbCase.getProcessStateByExecutionId(
+        started.executionId,
+      )
+      expect(state?.state).toEqual({ reference: "123" })
+    }).pipe(Effect.provide(OrganisationProviderTest(org))),
+    true,
+    LocalCedarAuthorizationLive.pipe(
+      Layer.provide(organisationCedarConfig(org, [], [])),
+    ),
+  )
+})
+
+it("authorizes Process Trigger starts under current Cedar grants and records their origin", async () => {
+  const org = new Organisation({ name: "Trigger starts" })
+  const unit = new OrgUnit(org, "Support", {
+    name: "Support",
+    type: "department",
+  })
+  const process = new Process(unit, "Requests", {
+    name: "Requests",
+    purpose: "Start from events",
+  })
+  const role = new Role(unit, "Staff")
+  const start = process.start(
+    new Form(process, "Submit", {
+      role,
+      form: Schema.Struct({
+        title: TextFieldFrom(Schema.String.check(Schema.isMinLength(1))),
+        count: NumberFieldFrom(NumberFromString),
+      }),
+    }),
+  )
+  const next = start.next(
+    new Form(process, "Review", { role, form: Schema.Struct({}) }),
+  )
+  next.end()
+  const props = { type: "inbox", name: "support", start }
+  new ProcessTrigger(org, { ...props, type: "webhook" })
+  const trigger = new ProcessTrigger(org, props)
+  expect(() => new ProcessTrigger(org, props)).toThrow()
+  expect(
+    () => new ProcessTrigger(org, { ...props, name: "other", start: next }),
+  ).toThrow()
+  expect(
+    () => new ProcessTrigger(org, { ...props, name: "other:inbox" }),
+  ).toThrow()
+  const principal = new TriggerPrincipal("inbox:support")
+  const target = {
+    processPath: "/Support/Requests",
+    stepPath: "/Support/Requests/Submit",
+    startsProcess: true,
+    rolePath: "/Support/Staff",
+  }
+  const step = new AuthStep(target)
+  const cedar = (files: string[] = []) =>
+    LocalCedarAuthorizationLive.pipe(
+      Layer.provide(organisationCedarConfig(org, files, [])),
+      Layer.fresh,
+    )
+  // @ts-expect-error Trigger submissions take the encoded field, not decoded state.
+  startTriggeredProcess(trigger, { title: "Help", count: 25 }, "decoded")
+  const submit = startTriggeredProcess(
+    trigger,
+    { title: "Help", count: "25", processPath: "/Other", principal: "SYSTEM" },
+    "message-1",
+  )
+  await runDbEffect(
+    sqliteDbCase,
+    [],
+    Effect.gen(function* () {
+      yield* sqliteDbCase.storeOrganisation(org)
+      const auth = yield* AuthorizationService
+      expect(yield* auth.canCompleteStep(principal, step)).toBe(true)
+      expect(
+        yield* auth.canCompleteStep(principal, step, { todoId: "existing" }),
+      ).toBe(false)
+      expect(
+        yield* auth.canCompleteStep(
+          principal,
+          new AuthStep({ ...target, startsProcess: false }),
+        ),
+      ).toBe(false)
+      expect(
+        yield* auth.canCompleteStep(
+          principal,
+          new AuthStep({ ...target, stepPath: "/Support/Requests/Review" }),
+        ),
+      ).toBe(false)
+      expect(
+        yield* startTriggeredProcess(
+          trigger,
+          { title: "", count: "25" },
+          "invalid",
+        ).pipe(Effect.flip),
+      ).toMatchObject({ _tag: "InputValidationError" })
+      for (const reference of [" ", "a".repeat(1025)]) {
+        expect(
+          yield* startTriggeredProcess(
+            trigger,
+            { title: "Help", count: "25" },
+            reference,
+          ).pipe(Effect.flip),
+        ).toMatchObject({
+          _tag: "InputValidationError",
+          errors: [{ field: "eventReference" }],
+        })
+      }
+      const started = yield* submit
+      expect(started.processPath).toBe(target.processPath)
+      expect(started.origin).toEqual({
+        triggerId: "inbox:support",
+        eventReference: "message-1",
+      })
+      const db = yield* TypedSqliteDrizzle
+      const [execution] = yield* db
+        .select()
+        .from(sqliteSchema.processExecution)
+        .where(eq(sqliteSchema.processExecution.id, started.executionId))
+      expect(execution?.createdBy).toBe(
+        'pf:trigger:{"triggerId":"inbox:support","eventReference":"message-1"}',
+      )
+      const [state] = yield* db
+        .select()
+        .from(sqliteSchema.processState)
+        .where(eq(sqliteSchema.processState.id, execution!.processStateId))
+      expect(state?.state).toEqual({ title: "Help", count: 25 })
+      expect(state?.startedByRoleId).toBeNull()
+      const flow = yield* sqliteDbCase.getFirstScheduledFlowForExecution(
+        started.executionId,
+      )
+      expect(flow?.completedByRoleId).toBeNull()
+      const fs = yield* FileSystem.FileSystem
+      const dir = yield* fs.makeTempDirectoryScoped()
+      const file = `${dir}/custom.cedar`
+      yield* fs.writeFileString(
+        file,
+        'forbid (principal == PF::Trigger::"inbox:support", action == PF::Action::"complete", resource);',
+      )
+      yield* Effect.gen(function* () {
+        const custom = yield* AuthorizationService
+        expect(
+          yield* custom.canCompleteStep(
+            new TriggerPrincipal("webhook:support"),
+            step,
+          ),
+        ).toBe(true)
+        expect(yield* submit.pipe(Effect.flip)).toMatchObject({
+          _tag: "NotAuthorized",
+        })
+      }).pipe(Effect.provide(cedar([file])))
+      org.node.tryRemoveChild(trigger.node.id)
+      expect(yield* submit.pipe(Effect.flip)).toMatchObject({
+        _tag: "NotAuthorized",
+      })
+      const reloaded = yield* AuthorizationService.pipe(Effect.provide(cedar()))
+      expect(yield* reloaded.canCompleteStep(principal, step)).toBe(false)
+      const replacement = new ProcessTrigger(org, props)
+      process
+        .start(new Form(process, "Another", { role, form: Schema.Struct({}) }))
+        .end()
+      expect(
+        yield* startTriggeredProcess(
+          replacement,
+          { title: "Help", count: "25" },
+          "message-2",
+        ).pipe(Effect.flip),
+      ).toMatchObject({ _tag: "NotAuthorized" })
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(NodeFileSystem.layer),
+      Effect.provide(OrganisationProviderTest(org)),
+    ),
+    true,
+    cedar(),
+  )
+})
 
 it("persists delegated command starts with owner FKs and immutable generation audit", async () => {
   const seed = makeRestrictedStartOrganisation(`delegation-${uniqueSuffix()}`)
@@ -2397,6 +2579,364 @@ const runSuite = <R>(db: GraphqlDbCase<R>) => {
       expect(result.processStates).toEqual([])
     })
 
+    it("recovers durable trigger starts through the authorised Executions query", async () => {
+      let broken = true
+      const seed = makeEmbeddedStartOrganisation(uniqueSuffix(), () => {
+        if (broken) throw new Error("sensitive submission data")
+        return Effect.void
+      })
+      const queueLayer = triggerQueue(db.name)
+      const resolving = Deferred.makeUnsafe<void>()
+      let calls = 0
+      const registration = { type: "inbox", name: "support", start: seed.start }
+      const trigger = new ProcessTrigger(seed.org, {
+        ...registration,
+        resolve: ({ eventReference }) => {
+          if (eventReference === "filtered") return Effect.succeed(null)
+          if (eventReference !== "temporary")
+            return Effect.succeed({
+              email: "sender@example.org",
+              title: "Original",
+            })
+          calls++
+          if (calls > 1) return Effect.fail("transient" as const)
+          // A slow provider must enter bounded retry before the two-minute lease expires.
+          return Deferred.succeed(resolving, undefined).pipe(
+            Effect.andThen(Effect.sleep("3 minutes")),
+            Effect.as(null),
+          )
+        },
+      })
+      const event = {
+        eventReference: "email-1",
+        source: { inbox: "support", thread: "original" },
+      }
+      const dispatcher = makeJobDispatcher({
+        [TRIGGER_START_QUEUE]: jobHandler(triggerStartHandler),
+      })
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          yield* TestClock.setTime(
+            DateTime.toEpochMillis(DateTime.makeUnsafe("2026-12-14T00:00:00Z")),
+          )
+          const queue = yield* QueueService
+          const claim = queue
+            .rawClaim(TRIGGER_START_QUEUE, Duration.minutes(5))
+            .pipe(Effect.map(Option.getOrThrow))
+          const deliver = Effect.gen(function* () {
+            const job = yield* claim
+            expect(yield* dispatcher.dispatch(job)).toEqual({
+              kind: "acknowledge",
+            })
+            yield* queue.acknowledge(job.jobId, job.receipt)
+          })
+          yield* db.storeOrganisation(seed.org)
+          const fs = yield* FileSystem.FileSystem
+          const dir = yield* fs.makeTempDirectoryScoped()
+          const { acceptTriggerEvent } = yield* makeWebhookCallbackHost
+          const route = yield* makeServerPluginWebhookRouter
+          const intake = Effect.suspend(
+            () =>
+              route(
+                new Request("https://test/webhooks/inbox", { method: "POST" }),
+              )!,
+          )
+          const policy = `${dir}/starts.cedar`
+          yield* fs.writeFileString(
+            policy,
+            `
+          permit(principal == PF::ProviderUser::"operator@example.com", action in [PF::Action::"view",PF::Action::"restart"], resource is PF::Execution);
+          permit(principal == PF::ProviderUser::"viewer@example.com", action == PF::Action::"view", resource is PF::Execution);
+        `,
+          )
+          const denial = `${dir}/deny.cedar`
+          yield* fs.writeFileString(
+            denial,
+            'forbid(principal == PF::Trigger::"inbox:support", action == PF::Action::"complete", resource);',
+          )
+          const cedar = (files: string[]) =>
+            LocalCedarAuthorizationLive.pipe(
+              Layer.provide(organisationCedarConfig(seed.org, files, [])),
+              Layer.fresh,
+            )
+          const sql = yield* SqlClient.SqlClient
+          yield* sql`ALTER TABLE pf_trigger_start_attempt RENAME TO unavailable_attempts`
+          expect((yield* intake).status).toBe(503)
+          expect(yield* queue.rawClaim(TRIGGER_START_QUEUE)).toEqual(
+            Option.none(),
+          )
+          yield* sql`ALTER TABLE unavailable_attempts RENAME TO pf_trigger_start_attempt`
+          const accepted = intake.pipe(
+            Effect.flatMap((response) => {
+              expect(response.status).toBe(202)
+              return Effect.promise(() => response.text())
+            }),
+          )
+          const [id, duplicate] = yield* Effect.all([accepted, accepted], {
+            concurrency: 2,
+          })
+          expect(duplicate).toBe(id)
+          const lost = yield* claim
+          yield* queue.acknowledge(lost.jobId, lost.receipt)
+          expect(yield* queue.rawClaim(TRIGGER_START_QUEUE)).toEqual(
+            Option.none(),
+          )
+          yield* Effect.gen(function* () {
+            const { request, page, retry } = yield* triggerQueries(seed, id)
+            // Queries for ordinary executions must not depend on trigger history.
+            yield* sql`ALTER TABLE pf_trigger_start_attempt RENAME TO unavailable_attempts`
+            expect(
+              yield* request("operator", "{ executions { nodes { id } } }"),
+            ).toMatchObject({ executions: { nodes: [] } })
+            yield* sql`ALTER TABLE unavailable_attempts RENAME TO pf_trigger_start_attempt`
+            expect((yield* page()).triggerStarts).toMatchObject([
+              { id, status: "Pending" },
+            ])
+            expect((yield* page("outsider")).triggerStarts).toEqual([])
+            // Lose the initial handoff; a later sweep must resume from storage.
+            yield* TestClock.adjust("3 minutes")
+            expect(yield* recoverTriggerStarts()).toBe(1)
+            yield* deliver.pipe(Effect.provide(cedar([policy, denial])))
+            expect((yield* page()).triggerStarts).toMatchObject([
+              {
+                id,
+                status: "Failed",
+                error: expect.stringContaining("Cedar"),
+                canRetry: true,
+              },
+            ])
+            expect(yield* retry("viewer")).toBe(false)
+            seed.org.node.tryRemoveChild(trigger.node.id)
+            expect(yield* retry("operator")).toBe(true)
+            yield* deliver
+            expect((yield* page()).triggerStarts).toMatchObject([
+              { status: "Failed", error: expect.stringContaining("binding") },
+            ])
+            const fixed = new ProcessTrigger(seed.org, {
+              ...registration,
+              resolve: ({ source }) =>
+                Effect.succeed({
+                  email: "sender@example.org",
+                  title: `Corrected ${source["thread"]}`,
+                }),
+            })
+            expect(
+              yield* acceptTriggerEvent(fixed, {
+                ...event,
+                source: { thread: "replacement" },
+              }),
+            ).toBe(id)
+            expect(yield* retry("operator")).toBe(true)
+            yield* deliver
+            expect(yield* page()).toMatchObject({
+              nodes: [],
+              triggerStarts: [
+                {
+                  id,
+                  status: "Failed",
+                  canRetry: true,
+                  error: expect.stringContaining("starting Step"),
+                },
+              ],
+            })
+            expect((yield* page()).triggerStarts[0].error).not.toContain(
+              "sensitive",
+            )
+            broken = false
+            expect(yield* retry("operator")).toBe(true)
+            expect(yield* retry("operator")).toBe(false)
+            const job = yield* claim
+            // The original delivery reaches the worker after a recovery sweep.
+            yield* TestClock.adjust("3 minutes")
+            expect(yield* recoverTriggerStarts()).toBe(1)
+            const replay = dispatcher.dispatch(job)
+            yield* Effect.all([replay, replay], { concurrency: 2 }).pipe(
+              Effect.provideService(QueueService, {
+                ...queue,
+                queueInTransaction: false,
+                enqueue: (queue) =>
+                  Effect.fail(
+                    new EnqueueError({ queue, message: "handoff interrupted" }),
+                  ),
+              }),
+            )
+            yield* replay
+            yield* queue.acknowledge(job.jobId, job.receipt)
+            expect((yield* page()).nodes).toEqual([{ id }])
+            yield* deliver
+            expect(
+              yield* recoverPendingExternalCompletionEnqueues.pipe(
+                Effect.provideService(QueueService, {
+                  ...queue,
+                  queueInTransaction: false,
+                }),
+              ),
+            ).toBe(1)
+            expect(
+              Option.isSome(yield* queue.rawClaim(FLOW_EXECUTION_QUEUE)),
+            ).toBe(true)
+            expect(yield* retry("operator")).toBe(false)
+            expect(
+              (yield* db.getProcessStateByExecutionId(id))?.state,
+            ).toMatchObject({ title: "Corrected original" })
+            expect(yield* page()).toMatchObject({
+              nodes: [{ id }],
+              triggerStarts: [
+                {
+                  id,
+                  status: "Started",
+                  executionId: id,
+                  retryCount: 3,
+                  source: event.source,
+                },
+              ],
+            })
+            seed.org.node.tryRemoveChild(fixed.node.id)
+            const filter = new ProcessTrigger(seed.org, {
+              ...registration,
+              resolve: trigger.resolve!,
+            })
+            const excluded = acceptTriggerEvent(filter, {
+              ...event,
+              eventReference: "filtered",
+            })
+            yield* excluded
+            yield* deliver
+            yield* excluded
+            expect(yield* queue.rawClaim(TRIGGER_START_QUEUE)).toEqual(
+              Option.none(),
+            )
+            expect((yield* page()).triggerStarts).toHaveLength(1)
+            yield* acceptTriggerEvent(filter, {
+              ...event,
+              eventReference: "temporary",
+            })
+            const fiber = yield* Effect.forkChild(deliver)
+            yield* Deferred.await(resolving)
+            yield* TestClock.adjust("95 seconds")
+            yield* Fiber.join(fiber)
+            expect(yield* recoverTriggerStarts()).toBe(0)
+            expect((yield* page()).triggerStarts).toContainEqual(
+              expect.objectContaining({ status: "Retrying" }),
+            )
+            for (const delay of [
+              "11 seconds",
+              "61 seconds",
+              "301 seconds",
+            ] as const) {
+              yield* TestClock.adjust(delay)
+              expect(yield* recoverTriggerStarts()).toBe(1)
+              yield* deliver
+              expect(yield* recoverTriggerStarts()).toBe(0)
+            }
+            yield* TestClock.adjust("1 hour")
+            expect(yield* recoverTriggerStarts()).toBe(0)
+            expect((yield* page()).triggerStarts).toContainEqual(
+              expect.objectContaining({
+                eventReference: "temporary",
+                status: "Failed",
+                retryCount: 3,
+              }),
+            )
+          }).pipe(Effect.provide(cedar([policy])))
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(queueLayer),
+          Effect.provide(TestClock.layer()),
+          Effect.provide(
+            ExecutionCollectionOpsLive.pipe(
+              Layer.provide(SlaCalculationServiceLive),
+            ),
+          ),
+          Effect.provide(
+            OrganisationProviderTest(
+              seed.org,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              [
+                {
+                  identity: "test.inbox",
+                  hostInterfaceVersion: SERVER_PLUGIN_HOST_INTERFACE_VERSION,
+                  webhooks: [
+                    {
+                      path: "/webhooks/inbox",
+                      handle: () =>
+                        Effect.gen(function* () {
+                          const host = yield* WebhookCallbackHost
+                          return yield* host.acceptTriggerEvent!(
+                            trigger,
+                            event,
+                          ).pipe(
+                            Effect.match({
+                              onSuccess: (id) =>
+                                new Response(id, { status: 202 }),
+                              onFailure: () =>
+                                new Response(null, { status: 503 }),
+                            }),
+                          )
+                        }),
+                    },
+                  ],
+                },
+              ],
+            ),
+          ),
+          Effect.provide(NodeFileSystem.layer),
+          Effect.provide(db.layer),
+        ) as Effect.Effect<void, unknown>,
+      )
+    }, 60000)
+
+    it("keeps a triggered Embedded Form email as data without counting an external submission", async () => {
+      const project = `trigger-${db.name}-${uniqueSuffix()}`
+      const seed = makeEmbeddedStartOrganisation(project)
+      const trigger = new ProcessTrigger(seed.org, {
+        type: "inbox",
+        name: "support",
+        start: seed.start,
+      })
+      const input = { email: "sender@example.com", title: "Request" }
+      const state = await runDbEffect(
+        db,
+        [],
+        Effect.gen(function* () {
+          yield* db.storeOrganisation(seed.org)
+          const started = yield* startTriggeredProcess(
+            trigger,
+            input,
+            "message-1",
+          )
+          return yield* db.getProcessStateByExecutionId(started.executionId)
+        }),
+        true,
+        Layer.mergeAll(
+          OrganisationProviderTest(seed.org),
+          LocalCedarAuthorizationLive.pipe(
+            Layer.provide(organisationCedarConfig(seed.org, [], [])),
+          ),
+          makeBusinessMetricDimensionsLayer({
+            account: { name: "CustomerOne", scope: "customer" },
+            accountId: "111111111111",
+            project,
+            environment: "development",
+          }),
+        ),
+      )
+      expect(state?.startedByExternalParticipantId).toBeNull()
+      const metrics = (await Effect.runPromise(Metric.snapshot)).filter(
+        (metric) => metric.attributes?.["pf_project"] === project,
+      )
+      expect(
+        metrics.find((metric) => metric.id === "pf.business.process.starts")
+          ?.attributes?.["pf_trigger"],
+      ).toBe("automated")
+      expect(
+        metrics.some((metric) => metric.id === "pf.business.external.actions"),
+      ).toBe(false)
+      expect(state?.state).toEqual(input)
+    })
     it("attributes embedded starts to the configured external email", async () => {
       const enqueuedJobs: EnqueuedJob[] = []
       const seed = makeEmbeddedStartOrganisation(

@@ -238,13 +238,11 @@ const runGoogleLogin = (
       {
         application = options.application ??
           (options.named ? splitConsoleClient : consoleClient),
-        omitAuthorizationCookie = false,
         audience,
         callbackPath,
         reauthorizedFor,
       }: {
         application?: typeof consoleClient
-        omitAuthorizationCookie?: boolean
         audience?: string
         callbackPath?: string
         reauthorizedFor?: typeof consoleClient
@@ -371,9 +369,7 @@ const runGoogleLogin = (
       const callbackResponse = yield* Effect.promise(() =>
         auth.request(callbackUrl, {
           headers: {
-            cookie: omitAuthorizationCookie
-              ? providerCookie
-              : `${callbackAuthorization}; ${providerCookie}`,
+            cookie: `${callbackAuthorization}; ${providerCookie}`,
           },
         }),
       ).pipe(
@@ -391,7 +387,7 @@ const runGoogleLogin = (
       }
       return { callbackResponse, challenge, client, db, tokenRequests }
     })
-    return { ...(yield* login()), clientFor, login, startLogin }
+    return { ...(yield* login()), auth, clientFor, login, startLogin }
   })
 
 describe("auth-server Google verified human identity", () => {
@@ -644,26 +640,108 @@ describe("auth-server Google verified human identity", () => {
     },
   )
 
-  it("returns a revalidation error to the client when only the provider cookie survives", async () => {
+  it("warns with a safe reason for rejected Google re-checks", async () => {
+    const warnings: string[] = []
     await Effect.runPromise(
       Effect.gen(function* () {
-        const { login } = yield* runGoogleLogin({
+        const { auth, startLogin } = yield* runGoogleLogin({
           sub: "returning-human",
           email: "returning@example.com",
           email_verified: true,
         })
-        const { callbackResponse, challenge } = yield* login(
-          "returning-human",
-          {
-            omitAuthorizationCookie: true,
-          },
+        const start = (subject = "returning-human") =>
+          startLogin({
+            application: consoleClient,
+            googleRevalidationSubject: subject,
+            googleRevalidationConfiguration: "external",
+          })
+        const { authorizationResponse, challenge } = yield* start()
+        const authorization = cookieValue(
+          authorizationResponse.headers.get("set-cookie"),
         )
-        const expected = new URL(REDIRECT_URI)
-        expected.searchParams.set("error", "invalid_request")
-        expected.searchParams.set("state", challenge.state)
-        expect(callbackResponse.status).toBe(302)
-        expect(callbackResponse.headers.get("location")).toBe(expected.href)
-      }).pipe(Effect.provide(TestLayer)),
+        const other = cookieValue(
+          (yield* start()).authorizationResponse.headers.get("set-cookie"),
+        )
+        const differentUser = cookieValue(
+          (yield* start("another-human")).authorizationResponse.headers.get(
+            "set-cookie",
+          ),
+        )
+        const providerResponse = yield* Effect.promise(() =>
+          auth.request(authorizationResponse.headers.get("location")!, {
+            headers: { cookie: authorization },
+          }),
+        )
+        const provider = cookieValue(providerResponse.headers.get("set-cookie"))
+        const google = new URL(providerResponse.headers.get("location")!)
+        const state = google.searchParams.get("state")!
+        const both = `${authorization}; ${provider}`
+        for (const [cookie, query, reason, error] of [
+          [authorization, {}, "provider_mismatch", "invalid_request"],
+          [provider, {}, "transaction_mismatch", "invalid_request"],
+          [
+            `${differentUser}; ${provider}`,
+            {},
+            "subject_mismatch",
+            "invalid_request",
+          ],
+          [
+            `${other}; ${provider}`,
+            {},
+            "transaction_mismatch",
+            "invalid_request",
+          ],
+          [
+            both,
+            { state: "private-state", code: "private-code" },
+            "state_mismatch",
+            "invalid_request",
+          ],
+          [both, {}, "missing_code", "invalid_request"],
+          [
+            both,
+            { error: "login_required" },
+            "provider_error",
+            "interaction_required",
+          ],
+          [
+            both,
+            {
+              error: "access_denied",
+              error_description: "private-description",
+            },
+            "provider_error",
+            "access_denied",
+          ],
+        ] as const) {
+          const url = new URL(google.searchParams.get("redirect_uri")!)
+          url.search = new URLSearchParams({ state, ...query }).toString()
+          warnings.length = 0
+          const response = yield* Effect.promise(() =>
+            auth.request(url, { headers: { cookie } }),
+          )
+          const target = new URL(response.headers.get("location")!)
+          expect(response.status).toBe(302)
+          if (cookie === provider) {
+            expect(target.searchParams.get("state")).toBe(challenge.state)
+            expect(target.origin + target.pathname).toBe(REDIRECT_URI)
+          }
+          expect(target.searchParams.get("error")).toBe(error)
+          expect(target.searchParams.get("error_description")).toBe(reason)
+          expect(warnings.join()).toContain(reason)
+          for (const secret of ["private-", state, challenge.state, provider])
+            expect(warnings.join()).not.toContain(secret)
+        }
+      }).pipe(
+        Effect.provide(TestLayer),
+        Effect.provide(
+          Logger.layer([
+            Logger.make(({ logLevel, message }) => {
+              if (logLevel === "Warn") warnings.push(JSON.stringify(message))
+            }),
+          ]),
+        ),
+      ),
     )
   })
 
@@ -865,6 +943,11 @@ describe("auth-server Google verified human identity", () => {
           expect(
             new URL(
               invalid.callbackResponse.headers.get("location")!,
+            ).searchParams.get("error_description"),
+          ).toBe("callback_failed")
+          expect(
+            new URL(
+              invalid.callbackResponse.headers.get("location")!,
             ).searchParams.get("error"),
           ).toBe("invalid_request")
           expect(
@@ -882,6 +965,9 @@ describe("auth-server Google verified human identity", () => {
           )
           expect(wrongDestination.searchParams.get("error")).toBe(
             "access_denied",
+          )
+          expect(wrongDestination.searchParams.get("error_description")).toBe(
+            "subject_mismatch",
           )
           expect(wrongDestination.searchParams.get("code")).toBeNull()
           googleClaims.sub = "bounded-human"

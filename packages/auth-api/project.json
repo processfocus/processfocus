@@ -15,15 +15,6 @@
         "cwd": "{projectRoot}",
         "commands": ["bun test test/*.spec.ts"]
       }
-    },
-    "typecheck": {
-      "executor": "nx:run-commands",
-      "options": {
-        "cwd": "{projectRoot}",
-        "commands": ["tsgo -p tsconfig.spec.json --noEmit"]
-      },
-      "inputs": ["default", "typecheck-default"],
-      "dependsOn": ["build"]
     }
   }
 }

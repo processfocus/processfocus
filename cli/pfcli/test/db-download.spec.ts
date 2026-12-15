@@ -1,4 +1,11 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { createHash } from "node:crypto"
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect } from "effect"
@@ -12,6 +19,7 @@ import {
   runPfcliInProcess,
   useSerializedTestState,
 } from "./test-helpers"
+import { Database } from "bun:sqlite"
 import { afterEach, describe, expect, it } from "bun:test"
 
 useSerializedTestState()
@@ -116,6 +124,146 @@ describe("pfcli db download", () => {
     expect(output).toContain("--project")
     expect(output).toContain("--env")
   })
+
+  it("does not echo Backend errors or fall back to raw transfer when a masked request fails", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pfcli-masked-"))
+    tempPaths.push(dir)
+    process.env["PFCLI_CREDENTIALS_PATH"] = createCredentialsFile(
+      dir,
+      "https://console.example.test",
+    )
+    const requests: string[] = []
+    globalThis.fetch = createGraphqlFetch(({ query }) => {
+      requests.push(query)
+      return Response.json({
+        errors: [
+          {
+            message:
+              "source-value https://store.example.test/?signature=secret",
+          },
+        ],
+      })
+    })
+    const result = await runPfcliInProcess([
+      "db",
+      "download",
+      "--masked",
+      "--project",
+      "1234-5678-9001",
+      "--env",
+      "prd",
+      "--output",
+      join(dir, "absent", "backup.sqlite"),
+    ])
+    expect(result.status).not.toBe(0)
+    expect(result.output).toContain("Masked download request failed")
+    expect(result.output).not.toMatch(/source-value|store.example.test|secret/)
+    expect(requests.join(" ")).toContain("requestMaskedDatabaseDownload")
+    expect(requests.join(" ")).not.toContain("createDatabaseDownloadSession")
+    expect(existsSync(join(dir, "absent"))).toBe(false)
+  })
+
+  it.each([
+    "interrupted",
+    "digest",
+    "validation",
+    "expired",
+    "environment",
+    "environment by ID",
+  ])(
+    "preserves output and removes staging on masked transfer failure: %s",
+    async (reason) => {
+      const dir = mkdtempSync(join(tmpdir(), "pfcli-masked-"))
+      tempPaths.push(dir)
+      process.env["PFCLI_CREDENTIALS_PATH"] = createCredentialsFile(
+        dir,
+        "https://console.example.test",
+      )
+      const output = join(dir, "original.sqlite")
+      writeFileSync(output, "original")
+      using db = new Database()
+      db.exec(
+        "CREATE TABLE parent(id INTEGER PRIMARY KEY); CREATE TABLE child(parent_id REFERENCES parent(id))",
+      )
+      if (reason === "validation")
+        db.exec("PRAGMA foreign_keys=OFF; INSERT INTO child VALUES(1)")
+      const bytes = db.serialize()
+      const digest =
+        reason === "digest"
+          ? "0".repeat(64)
+          : createHash("sha256").update(bytes).digest("hex")
+      const requestId = crypto.randomUUID()
+      const env = reason.startsWith("environment") ? "dev" : "prd"
+      const url = `https://store.example.test/verified/1234-5678-9001/${env}/${requestId}.sqlite?signature=secret`
+      let retrieved = false
+      const backend = createGraphqlFetch(() =>
+        graphqlResponse({
+          requestMaskedDatabaseDownload: {
+            requestId,
+            outcome: "RELEASED",
+            unsupported: false,
+            target: {
+              projectId: `prj-${"A".repeat(26)}`,
+              environmentId: `env-${"B".repeat(26)}`,
+            },
+            source: {
+              policyRevision: "a".repeat(64),
+              sourceTime: "2026-01-01T00:00:00.000Z",
+            },
+            artifact: {
+              projectNumber: "1234-5678-9001",
+              environmentName: "prd",
+              url,
+              digest,
+              expiresAt: Date.now() + (reason === "expired" ? -1 : 60000),
+            },
+          },
+        }),
+      )
+      globalThis.fetch = Object.assign(
+        async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+          if (String(input) !== url) return backend(input, init)
+          retrieved = true
+          if (reason === "interrupted")
+            return new Response(
+              new ReadableStream({
+                start(controller) {
+                  controller.enqueue(bytes.subarray(0, 64))
+                },
+                pull(controller) {
+                  controller.error(new Error(url))
+                },
+              }),
+            )
+          return new Response(bytes)
+        },
+        { preconnect: originalFetch.preconnect },
+      )
+      const result = await runPfcliInProcess([
+        "db",
+        "download",
+        "--masked",
+        "--project",
+        "1234-5678-9001",
+        "--env",
+        reason === "environment by ID" ? `env-${"B".repeat(26)}` : "prd",
+        "--output",
+        output,
+      ])
+      expect(result.status).not.toBe(0)
+      expect(retrieved).toBe(
+        reason !== "expired" && !reason.startsWith("environment"),
+      )
+      expect(result.output).not.toMatch(/store.example.test|secret/)
+      if (reason === "validation")
+        expect(result.output).toContain("foreign_key_check")
+      expect(readFileSync(output, "utf8")).toBe("original")
+      expect(readdirSync(dir).sort()).toEqual([
+        "credentials.json",
+        "original.sqlite",
+      ])
+    },
+  )
 
   it("pulls a database download session into the requested Turso Sync path", async () => {
     const testDir = mkdtempSync(join(tmpdir(), "pfcli-db-download-"))

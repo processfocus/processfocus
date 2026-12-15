@@ -6,6 +6,7 @@ export default defineConfig({
     "src/index.ts",
     "src/auth.ts",
     "src/calendar.ts",
+    "src/classification.ts",
     "src/forms.ts",
     "src/manifest.ts",
     "src/plugin.ts",

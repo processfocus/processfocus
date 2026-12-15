@@ -6,6 +6,7 @@ import { BackToProcesses, WorkflowNotFound } from "./workflow-labels"
 import { NotFound } from "@/lib/effect/navigation"
 import { BasePage } from "@/lib/effect/runtime"
 import { fetchProcessWorkflowEffect } from "@/lib/graphql/workflow-operations"
+import { getServerTranslator } from "@/lib/server-platform-translations"
 import { getPhaseColors } from "@/lib/workflow/constants"
 import { createInitialLayout } from "@/lib/workflow/layout"
 
@@ -60,7 +61,10 @@ const WorkflowPage = Effect.fn("WorkflowPage")(function* ({
     nodes: initialNodes,
     edges,
     phases,
-  } = createInitialLayout(workflowData)
+  } = createInitialLayout(
+    workflowData,
+    yield* Effect.promise(getServerTranslator),
+  )
 
   return (
     <div className="space-y-6">

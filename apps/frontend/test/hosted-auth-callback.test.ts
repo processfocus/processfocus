@@ -144,3 +144,105 @@ test("failed callback correlates the upstream denial with the browser response",
     }),
   )
 })
+
+const { sealGoogleAttempt } = await import("../lib/auth/google-revalidation")
+const attempt = sealGoogleAttempt({
+  subject: "google-user",
+  configuration: "external",
+  state: "private-state",
+  destination: "/",
+})
+
+test.each([
+  ["invalid_request", undefined, "none", "warn"],
+  ["access_denied", "private-state", "plain", "warn"],
+  ["interaction_required", attempt, "google-valid", "warn"],
+  [
+    "login_required",
+    "google-revalidation.invalid",
+    "google-expired-invalid",
+    "warn",
+  ],
+  ["consent_required", undefined, "none", "warn"],
+  ["account_selection_required", undefined, "none", "warn"],
+  [null, undefined, "none", "warn"],
+  ["server_error", attempt, "google-valid", "error"],
+  ["temporarily_unavailable", undefined, "none", "error"],
+  ["private-unknown", undefined, "none", "error"],
+] as const)(
+  "callback rejection %s logs safe context at the correct level",
+  async (error, state, kind, level) => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {})
+    const failure = spyOn(console, "error").mockImplementation(() => {})
+    const url = new URL(
+      "https://dashboard.example.test/api/auth/callback?state=private-state",
+    )
+    if (error) url.searchParams.set("error", error)
+    if (error === "server_error")
+      url.searchParams.set("error_description", "provider_error")
+    const response = await GET(
+      new NextRequest(url, {
+        headers: { cookie: state ? `oauth_state=${state}` : "" },
+      }),
+    )
+    if (error === "invalid_request")
+      expect(response.headers.get("location")).toBe(
+        "https://dashboard.example.test/login?error=auth_failed",
+      )
+    expect(level === "warn" ? failure : warn).not.toHaveBeenCalled()
+    expect(level === "warn" ? warn : failure).toHaveBeenCalledWith(
+      expect.objectContaining({
+        error: error === "private-unknown" ? "unknown" : error,
+        hasErrorDescription: error === "server_error",
+        stateCookieKind: kind,
+        stateMatched: kind === "plain" || kind === "google-valid",
+        ...(error === "server_error" && { reason: "provider_error" }),
+      }),
+    )
+    expect(JSON.stringify([warn.mock.calls, failure.mock.calls])).not.toContain(
+      "private-",
+    )
+  },
+)
+
+test.each([
+  ["access", true],
+  ["access", false],
+  ["reauthentication", true],
+  ["reauthentication", false],
+  ["reauthentication with expired access cookie", true],
+] as const)(
+  "logs the %s identity only when verified (valid: %s)",
+  async (source, valid) => {
+    origin("expected-secret")
+    const warn = spyOn(console, "warn").mockImplementation(() => {})
+    const jwt = valid ? token : accessToken({ exp: 1 })
+    const state = encodeURIComponent(
+      JSON.stringify({ state: "private-state", accessToken: jwt }),
+    )
+    const request = new NextRequest(
+      "https://dashboard.example.test/api/auth/callback?error=invalid_request&state=private-state&code=private-code&error_description=private-description",
+      {
+        headers: {
+          cookie:
+            source === "access"
+              ? `access_token=${jwt}`
+              : `oauth_state=${state}`,
+        },
+      },
+    )
+    if (source === "reauthentication with expired access cookie")
+      request.cookies.set("access_token", accessToken({ exp: 1 }))
+    await GET(request)
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stateCookieKind: source === "access" ? "none" : "reauthentication",
+        stateMatched: source !== "access",
+        hasErrorDescription: true,
+        userId: valid ? "user" : undefined,
+      }),
+    )
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("private-")
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(jwt)
+  },
+)

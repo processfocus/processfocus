@@ -68,6 +68,7 @@ export interface OrganisationDeployManifest {
   readonly orgBundleSha256: string
   readonly organisationTimeZone: string
   readonly hasLongDurationSteps: boolean
+  readonly hasPacedForEach?: boolean
   readonly dockerSteps: DockerStepMetadata[]
   readonly documentStores: DocumentStoreMetadata[]
   readonly cronEntries: CronEntryMetadata[]
@@ -338,6 +339,12 @@ export const parseOrganisationDeployManifest = (
       record["organisationTimeZone"],
       "organisationTimeZone",
     ),
+    ...(record["hasPacedForEach"] !== undefined && {
+      hasPacedForEach: ensureBoolean(
+        record["hasPacedForEach"],
+        "hasPacedForEach",
+      ),
+    }),
     hasLongDurationSteps: ensureBoolean(
       record["hasLongDurationSteps"],
       "hasLongDurationSteps",

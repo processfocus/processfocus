@@ -25,11 +25,7 @@ import {
   CedarPoliciesProvider,
   OrgCedarPoliciesProvider,
 } from "@pf/auth-config"
-import {
-  LocalCedarAuthorizationLive,
-  LocalCedarConfigHotReload,
-  LocalCedarConfigStatic,
-} from "@pf/auth-local-cedar"
+import { LocalCedarAuthorizationLive } from "@pf/auth-local-cedar"
 import { CurrentPrincipal, type ProviderUserPrincipal } from "@pf/auth-policy"
 import { LOCAL_SQLITE_BUSY_TIMEOUT_MS } from "@pf/db-info"
 import { getEffectiveFrontendBaseUrl } from "@pf/frontend-endpoints/port-files"
@@ -50,6 +46,7 @@ import {
   PROCESS_EVENT_QUEUE,
   SYSTEM_STEP_EXECUTION_QUEUE,
   TODO_EVENT_QUEUE,
+  TRIGGER_START_QUEUE,
   executionEventHandler,
   flowExecutionHandler,
   makeNotificationDeliveryConfig,
@@ -58,6 +55,7 @@ import {
   processEventHandler,
   systemStepExecutionHandler,
   todoEventHandler,
+  triggerStartHandler,
 } from "@pf/job-handler"
 import {
   ConditionEvaluator,
@@ -73,6 +71,7 @@ import {
   makeScheduleEvaluator,
   makeSystemStepExecutor,
 } from "@pf/process"
+import { recoverTriggerStarts } from "@pf/process-execution/recovery"
 import { RequestTime } from "@pf/request-time"
 import { TypedSqliteDrizzleLayer } from "@pf/service-drizzle-sqlite"
 import {
@@ -97,6 +96,7 @@ import {
 } from "../services/local-document-store"
 import { LocalQueueServiceLive } from "../services/local-queue-service"
 import { makeLocalSqlClientLayer } from "../services/local-sql-client-layer"
+import { organisationCedarConfig } from "../services/organisation-cedar"
 import { GRAPHQL_PORT_FILE } from "../services/port-file"
 import { createSingleQueuePoller } from "./queue-poller"
 import { jobHandler } from "./types"
@@ -104,31 +104,6 @@ import { startWorkerHeartbeat } from "./worker-protocol"
 
 // This entrypoint also runs directly, without the local runtime supervisor.
 process.env["PF_RUNTIME_MODE"] = "local"
-
-/**
- * Create the authorization layer based on CedarPoliciesProvider configuration.
- * If the org has custom policies via PoliciesConfig, sets up file watching for hot reload.
- * Otherwise uses the default policies.
- */
-const makeAuthorizationLayer = (
-  policyPaths: readonly string[],
-  schemaPaths: readonly string[],
-) => {
-  if (policyPaths.length > 0) {
-    // Use hot reload config - watches custom policies and merges with defaults
-    // Pass "/" as basePath since paths are already absolute
-    const hotReloadConfig = LocalCedarConfigHotReload(
-      "/",
-      policyPaths,
-      schemaPaths,
-    )
-    return Layer.provideMerge(LocalCedarAuthorizationLive, hotReloadConfig)
-  }
-
-  // No custom policies - use static default config (with optional custom schemas)
-  const staticConfig = LocalCedarConfigStatic(undefined, schemaPaths)
-  return Layer.provideMerge(LocalCedarAuthorizationLive, staticConfig)
-}
 
 // CLI argument parsing
 class InvalidUsageError extends Data.TaggedError("InvalidUsageError")<{
@@ -288,7 +263,10 @@ const createAppLayer = <E, R>(
     makeForEachItemsResolver(org),
   )
 
-  const AuthorizationLive = makeAuthorizationLayer(policyPaths, schemaPaths)
+  const AuthorizationLive = Layer.provideMerge(
+    LocalCedarAuthorizationLive,
+    organisationCedarConfig(org, policyPaths, schemaPaths),
+  )
 
   // Document store for server-side file resolution and attachment delivery.
   const internalApiSecret = process.env["INTERNAL_API_SECRET"] ?? "dev-secret"
@@ -414,6 +392,7 @@ if (existsSync(frontendPortFilePath)) {
 }
 
 const queueHandlers = {
+  [TRIGGER_START_QUEUE]: jobHandler(triggerStartHandler),
   [FLOW_EXECUTION_QUEUE]: jobHandler(flowExecutionHandler),
   [TODO_EVENT_QUEUE]: jobHandler(todoEventHandler),
   [PROCESS_EVENT_QUEUE]: jobHandler(processEventHandler),
@@ -437,6 +416,14 @@ const WorkerLive = Layer.effectDiscard(
       `Job worker started, polling ${queueNames} queues with a single dispatcher`,
     )
 
+    yield* recoverTriggerStarts().pipe(
+      Effect.catchCause(() =>
+        Effect.logWarning("Trigger start recovery deferred"),
+      ),
+      Effect.andThen(Effect.sleep("10 seconds")),
+      Effect.forever,
+      Effect.forkScoped,
+    )
     // Run the dispatcher inline so initialization/policy failures end the layer
     // and reach supervision instead of leaving a healthy-looking idle worker.
     return yield* createSingleQueuePoller(queueHandlers, globalSemaphore)
@@ -527,9 +514,13 @@ const main = Effect.gen(function* () {
   })
   const customDbLayerDeps = Layer.mergeAll(
     SqliteFileOperationsLive,
-    makeAuthorizationLayer(
-      cedarPolicies.policyPaths,
-      cedarPolicies.schemaPaths,
+    Layer.provideMerge(
+      LocalCedarAuthorizationLive,
+      organisationCedarConfig(
+        orgProvider.organisation,
+        cedarPolicies.policyPaths,
+        cedarPolicies.schemaPaths,
+      ),
     ),
     CurrentPrincipalLive,
     RequestTimeLive,

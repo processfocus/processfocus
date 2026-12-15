@@ -147,6 +147,10 @@ export abstract class Step<
    */
   readonly isSystemStep: boolean = false
 
+  get canWriteDeferredState(): boolean {
+    return false
+  }
+
   /** One-shot timing, evaluated against state before this activation completes. */
   readonly deadlines: {
     readonly name: string
@@ -185,6 +189,9 @@ export abstract class Step<
    * Overridden to `true` in SystemStep/Form when forEach is configured.
    */
   readonly hasForEach: boolean = false
+
+  /** Static shape of one persisted Todo input, independent of the output. */
+  readonly itemSchema?: Schema.Top
 
   /** Minimum spacing between initial deliveries for a system step's items. */
   readonly forEachIntervalMs: number | undefined = undefined

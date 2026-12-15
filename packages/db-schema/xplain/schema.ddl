@@ -3,6 +3,7 @@ base name (C1024).
 base purpose (T).
 base condition (T).
 base state  (J).
+base state writers (J).
 base org unit level (A64).
 base email (A320). # Email address
 base provider (A128).
@@ -154,7 +155,7 @@ unique index external participant its emailidx = email.
 # started_by_user tracks authenticated internal/service starts.
 # started_by_external_participant tracks embedded-form starts by external people.
 # started_by_role tracks the authorizing role and may coexist with either starter.
-type process state "pst" = process, start_step, state, optional started by_user, optional started by_external participant, optional started by_role.
+type process state "pst" = process, start_step, state, optional state writers, optional started by_user, optional started by_external participant, optional started by_role.
 index process state its processidx = process.
 assert process state its single starter (true) = started by_user == nil or started by_external participant == nil.
 extend process state with is draft = nil process execution per process state.
@@ -362,6 +363,13 @@ base aws role bindings (J). # Explicit pinned AWS identities for direct GraphQL 
 type oauth client "ocl" = client id, client secret hash, audience, optional workload trust, optional aws role bindings.
 unique index oauth client its clientididx = client id.
 
+# Trigger Start Attempt shares the deterministic id of its eventual execution.
+base attempt details (J).
+base attempt revision (I9).
+base next attempt at (D).
+type trigger start attempt "tsa" = attempt details, attempt revision, optional next attempt at.
+index trigger start attempt its due idx = next attempt at.
+
 # Queue jobs for background processing
 base queue (A512). # Type of job (e.g., "send_email", "process_webhook")
 base job payload (J). # JSON payload for job
@@ -464,3 +472,42 @@ default file its upload pending = true.
 # Enables authorization: user can only upload/download if step references the store
 type step document store "sds" = step, document store.
 unique index step document store its stepdocstoreidx = step, document store.
+
+# System field classifications
+classify base email as "Email".
+classify base secret verifier as "Credential".
+classify provider user its name as "PersonName".
+classify process its name as "ProcessName".
+classify process state its state as "ProcessState".
+classify to do its item data as "StepItemData".
+classify audit event its audit details as "AuditDetails".
+
+# Authored model structure and descriptions
+classify org unit its name as "OrganisationName".
+classify role its name as "RoleName".
+classify phase its name as "PhaseName".
+classify step its name as "StepName".
+classify base path as "ModelPath".
+classify base org unit level as "ModelCategory".
+classify base acronym as "OrganisationName".
+classify base timezone as "ModelCategory".
+classify base start day of week as "ModelSetting".
+classify base purpose as "FreeText".
+classify base sla value as "ModelSetting".
+classify base sla unit as "ModelCategory".
+classify base sla warning as "ModelSetting".
+classify base phase order as "ModelOrder".
+classify base responsibility as "FreeText".
+classify base responsibility order as "ModelOrder".
+classify base form fields as "ModelSetting".
+classify base has for each as "ModelSetting".
+classify base embedded as "ModelSetting".
+classify base retry limit as "ModelSetting".
+classify base flow key as "ModelKey".
+classify base condition as "FreeText".
+classify base schedule as "FreeText".
+classify base fallback branch as "ModelSetting".
+classify base error branch as "ModelSetting".
+classify base error tags as "ErrorTags".
+classify base deadline name as "DeadlineName".
+classify base interrupting as "ModelSetting".

@@ -213,6 +213,6 @@ Then(
 When("I open the lifecycle start form", async ({ page }) => {
   await page.goto("/processes/start/lifecycle/Submit")
   await expect(
-    page.getByRole("button", { name: "Submit", exact: true }),
+    page.getByRole("button", { name: "Start", exact: true }),
   ).toBeVisible()
 })

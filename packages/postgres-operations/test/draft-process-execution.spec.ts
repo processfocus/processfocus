@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest"
-import { Cause, DateTime, Effect, Exit, Layer } from "effect"
+import { Cause, DateTime, Effect, Exit, Layer, Result } from "effect"
+import { SqlClient } from "effect/sql"
 import * as schema from "@pf/drizzle-postgres"
 import {
   DraftProcessExecutionQueries,
@@ -164,7 +165,7 @@ it.layer(TestLayer, { timeout: "60 seconds" })(
       }),
     )
 
-    it.effect("should successfully update non-deleted process state", () =>
+    it.effect("allows one new draft after execution", () =>
       Effect.gen(function* () {
         const db = yield* TypedPostgresDrizzle
         const queries = yield* DraftProcessExecutionQueries
@@ -248,6 +249,36 @@ it.layer(TestLayer, { timeout: "60 seconds" })(
 
         expect(updated?.state).toEqual({ data: "updated" })
         expect(updated?._deleted).toBe(false)
+
+        yield* db.insert(schema.processExecution).values({
+          id: "exe-active-test",
+          processStateId,
+        })
+        const sql = yield* SqlClient.SqlClient
+        const ids = ["pst-first", "pst-second"]
+        // Like the push resolver, handle a document conflict inside each
+        // transaction so the losing browser's tombstone is committed.
+        const results = yield* Effect.forEach(
+          ids,
+          (id) =>
+            sql.withTransaction(
+              Effect.result(
+                queries.insertProcessState(
+                  id,
+                  assumedMasterState.processId,
+                  assumedMasterState.startStepPath,
+                  { data: id },
+                ),
+              ),
+            ),
+          { concurrency: "unbounded" },
+        )
+        const drafts = yield* queries.getProcessStates(ids)
+        expect(drafts.filter((row) => !row.deleted)).toHaveLength(1)
+        expect(drafts.filter((row) => row.deleted)).toHaveLength(1)
+        expect(
+          results.filter(Result.isSuccess).map((result) => result.success),
+        ).toEqual(drafts.filter((row) => !row.deleted).map((row) => row.id))
       }),
     )
   },

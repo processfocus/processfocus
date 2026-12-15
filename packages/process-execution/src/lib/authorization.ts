@@ -10,6 +10,7 @@ import {
   ProviderUserPrincipal,
   PublicLinkPrincipal,
   ServiceAccountPrincipal,
+  type TriggerPrincipal,
 } from "@pf/auth-policy"
 import {
   StepCompletionOperations,
@@ -118,6 +119,7 @@ export const checkStepAuthorization = (
   stepPath: string,
   operation: "complete" | "viewEmbeddedForm" = "complete",
   cronStart?: CronStartContext,
+  trigger?: TriggerPrincipal,
 ) =>
   Effect.gen(function* () {
     const auth = yield* AuthorizationService
@@ -126,13 +128,13 @@ export const checkStepAuthorization = (
     const stepRoleInfo =
       yield* stepRoleQueries.queryRolePathsByStepPath(stepPath)
     const processPath = getProcessPathFromStepPath(stepPath)
-    const principal = yield* buildStepPrincipal(context)
-
-    const authorize =
-      operation === "viewEmbeddedForm"
-        ? auth.canViewEmbeddedForm
-        : (actor: typeof principal, step: AuthStep) =>
-            auth.canCompleteStep(actor, step, cronStart)
+    const principal = trigger ?? (yield* buildStepPrincipal(context))
+    const authorize = (step: AuthStep) =>
+      operation === "complete"
+        ? auth.canCompleteStep(principal, step, cronStart)
+        : "triggerId" in principal
+          ? Effect.succeed(false)
+          : auth.canViewEmbeddedForm(principal, step)
 
     const rolePathsToTry = collectRolePathsToTry(stepRoleInfo)
 
@@ -144,7 +146,7 @@ export const checkStepAuthorization = (
         startsProcess: stepRoleInfo.startsProcess,
         embedded: stepRoleInfo.embedded,
       })
-      const canComplete = yield* authorize(principal, resource)
+      const canComplete = yield* authorize(resource)
       if (!canComplete) {
         const action =
           operation === "viewEmbeddedForm"
@@ -169,7 +171,7 @@ export const checkStepAuthorization = (
         startsProcess: stepRoleInfo.startsProcess,
         embedded: stepRoleInfo.embedded,
       })
-      const canComplete = yield* authorize(principal, resource)
+      const canComplete = yield* authorize(resource)
       if (canComplete) {
         return rolePath
       }

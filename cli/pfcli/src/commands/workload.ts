@@ -3,29 +3,34 @@ import { CliError } from "../errors"
 import { readWorkloadCredentials } from "../utils/credentials"
 import { graphqlRequestWithCredentials } from "../utils/graphql-client"
 
-const fields = `clientId name enabled status repository ref workflowRef environment permissions events
+const fields = `clientId targetEnvironmentId name enabled status repository ref workflowRef environment permissions events
   targetIssuer assertionAudience enrollmentAudience repositoryId repositoryOwnerId workflowExample`
 
-export const runWorkloadList = (projectId: string, clientId?: string) =>
+export const runWorkloadList = (
+  projectId: string,
+  targetEnvironmentId: string,
+  clientId?: string,
+) =>
   Effect.gen(function* () {
     const result = yield* graphqlRequestWithCredentials<{
       projectWorkloads: readonly { clientId: string }[]
     }>(
-      `query($projectId: String!) { projectWorkloads(projectId: $projectId) { ${fields} } }`,
-      { projectId },
+      `query($projectId: String!, $targetEnvironmentId: String!) { projectWorkloads(projectId: $projectId, targetEnvironmentId: $targetEnvironmentId) { ${fields} } }`,
+      { projectId, targetEnvironmentId },
     )
     const selected = clientId
       ? result.projectWorkloads.find((item) => item.clientId === clientId)
       : result.projectWorkloads
     if (!selected)
       return yield* new CliError({
-        message: "Federated identity not found in project",
+        message: "Federated identity not found in environment",
       })
     yield* Console.log(JSON.stringify(selected, null, 2))
   })
 
 export const runWorkloadSave = (
   projectId: string,
+  targetEnvironmentId: string,
   clientId: string | undefined,
   input: {
     name: string
@@ -42,19 +47,23 @@ export const runWorkloadSave = (
     const result = yield* graphqlRequestWithCredentials<{
       saveProjectWorkload: unknown
     }>(
-      `mutation($projectId: String!, $clientId: String, $input: ProjectWorkloadInput!) {
-      saveProjectWorkload(projectId: $projectId, clientId: $clientId, input: $input) { ${fields} }
+      `mutation($projectId: String!, $targetEnvironmentId: String!, $clientId: String, $input: ProjectWorkloadInput!) {
+      saveProjectWorkload(projectId: $projectId, targetEnvironmentId: $targetEnvironmentId, clientId: $clientId, input: $input) { ${fields} }
     }`,
-      { projectId, clientId, input },
+      { projectId, targetEnvironmentId, clientId, input },
     )
     yield* Console.log(JSON.stringify(result.saveProjectWorkload, null, 2))
   })
 
-export const runWorkloadRemove = (projectId: string, clientId: string) =>
+export const runWorkloadRemove = (
+  projectId: string,
+  targetEnvironmentId: string,
+  clientId: string,
+) =>
   Effect.gen(function* () {
     yield* graphqlRequestWithCredentials(
-      `mutation($projectId: String!, $clientId: String!) { removeProjectWorkload(projectId: $projectId, clientId: $clientId) }`,
-      { projectId, clientId },
+      `mutation($projectId: String!, $targetEnvironmentId: String!, $clientId: String!) { removeProjectWorkload(projectId: $projectId, targetEnvironmentId: $targetEnvironmentId, clientId: $clientId) }`,
+      { projectId, targetEnvironmentId, clientId },
     )
     yield* Console.log("Federated identity removed.")
   })

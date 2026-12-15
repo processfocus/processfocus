@@ -291,6 +291,14 @@ export class Step implements StepResource {
   }
 }
 
+export class TriggerPrincipal {
+  readonly uid: EntityRef
+
+  constructor(readonly triggerId: string) {
+    this.uid = { type: "PF::Trigger", id: triggerId }
+  }
+}
+
 export interface PublicLinkPrincipalType {
   readonly uid: EntityRef // type: "PF::PublicLink"
   readonly todoId: string

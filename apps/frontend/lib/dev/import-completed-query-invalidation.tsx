@@ -20,6 +20,7 @@ import {
 import { parseListReturnDestination } from "@/app/(protected)/lists/lib/list-refresh"
 import { useSession } from "@/components/auth-provider"
 import { useRuntimeConfig } from "@/components/config-provider"
+import { usePlatformTranslator } from "@/components/platform-locale-context"
 
 const parseImportCompletedPayload = (
   data: string,
@@ -53,6 +54,7 @@ export function DevImportCompletedProvider({
 }: {
   children: ReactNode
 }) {
+  const t = usePlatformTranslator()
   const queryClient = useQueryClient()
   const runtimeConfig = useRuntimeConfig()
   const session = useSession()
@@ -140,9 +142,13 @@ export function DevImportCompletedProvider({
             {importFailure !== null && (
               <div className="border-b border-destructive/30 px-4 py-3 text-sm">
                 <p className="font-semibold text-destructive">
-                  Organisation import failed
+                  {t("Organisation import failed")}
                 </p>
-                <p>The Dashboard is still using the last successful import.</p>
+                <p>
+                  {t(
+                    "The Dashboard is still using the last successful import.",
+                  )}
+                </p>
                 <pre className="mt-1 whitespace-pre-wrap wrap-anywhere">
                   {importFailure}
                 </pre>

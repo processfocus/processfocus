@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest"
 import type { ProcessWorkflowQuery } from "../lib/generated/gql/graphql"
+import { getPlatformTranslator } from "../lib/platform-translations"
 import {
   BRANCH_TRACK_GAP,
   DEFAULT_STEP_GAP,
@@ -13,6 +14,7 @@ import type {
 } from "../lib/workflow/types"
 
 type WorkflowData = NonNullable<ProcessWorkflowQuery["processWorkflow"]>
+const english = getPlatformTranslator({ readerLocale: "en" })
 const MEASURED_STEP_HEIGHT = 80
 
 /**
@@ -58,7 +60,7 @@ function createWorkflowData(
  * Extract swimlane role IDs in their visual order from layout result
  */
 function getSwimlaneOrder(workflowData: WorkflowData): string[] {
-  const { nodes } = createInitialLayout(workflowData)
+  const { nodes } = createInitialLayout(workflowData, english)
   return nodes
     .filter((n) => n.type === "swimlane")
     .sort((a, b) => a.position.y - b.position.y)
@@ -66,7 +68,7 @@ function getSwimlaneOrder(workflowData: WorkflowData): string[] {
 }
 
 function getStepXPositions(workflowData: WorkflowData): Record<string, number> {
-  const { nodes } = createInitialLayout(workflowData)
+  const { nodes } = createInitialLayout(workflowData, english)
   return Object.fromEntries(
     nodes
       .filter((node) => node.type === "workflowStep")
@@ -75,7 +77,7 @@ function getStepXPositions(workflowData: WorkflowData): Record<string, number> {
 }
 
 function getSwimlaneWidths(workflowData: WorkflowData): Record<string, number> {
-  const { nodes } = createInitialLayout(workflowData)
+  const { nodes } = createInitialLayout(workflowData, english)
   return Object.fromEntries(
     nodes
       .filter((node) => node.type === "swimlane")
@@ -86,7 +88,7 @@ function getSwimlaneWidths(workflowData: WorkflowData): Record<string, number> {
 function getMeasuredStepYPositions(
   workflowData: WorkflowData,
 ): Record<string, number> {
-  const { nodes } = createInitialLayout(workflowData)
+  const { nodes } = createInitialLayout(workflowData, english)
   const measuredNodes = nodes.map((node) =>
     node.type === "workflowStep"
       ? { ...node, measured: { width: 280, height: MEASURED_STEP_HEIGHT } }
@@ -132,22 +134,25 @@ test.each([
   ({ deadlineName, expectedEnd }) => {
     const role = { id: "owner", name: "Owner" }
     const workflow = createWorkflowData([role, role], [])
-    const { nodes } = createInitialLayout({
-      ...workflow,
-      flows: [
-        {
-          id: "flow",
-          sourceStepId: "step-1",
-          targetStepId: "step-2",
-          deadlineName,
-          isOnError: false,
-          isElse: false,
-          taggedErrors: null,
-          schedule: null,
-          condition: null,
-        },
-      ],
-    })
+    const { nodes } = createInitialLayout(
+      {
+        ...workflow,
+        flows: [
+          {
+            id: "flow",
+            sourceStepId: "step-1",
+            targetStepId: "step-2",
+            deadlineName,
+            isOnError: false,
+            isElse: false,
+            taggedErrors: null,
+            schedule: null,
+            condition: null,
+          },
+        ],
+      },
+      english,
+    )
     expect(getWorkflowStepData(nodes, "step-1")?.isEndStep).toBe(expectedEnd)
   },
 )
@@ -217,7 +222,7 @@ describe("createInitialLayout swimlane ordering", () => {
       responsibilities: [],
     }
 
-    const { nodes } = createInitialLayout(workflowData)
+    const { nodes } = createInitialLayout(workflowData, english)
 
     expect(nodes).toEqual([])
   })
@@ -287,7 +292,14 @@ describe("createInitialLayout swimlane ordering", () => {
       ],
     }
 
-    const { nodes } = createInitialLayout(workflowData)
+    const { nodes } = createInitialLayout(workflowData, english)
+    const dutch = createInitialLayout(
+      workflowData,
+      getPlatformTranslator({ readerLocale: "nl-BE" }),
+    )
+    expect(
+      dutch.nodes.find((node) => node.id === "step-start")?.ariaLabel,
+    ).toBe("Submit enquiry — Rol: Anoniem / Office Staff")
     const swimlaneNames = nodes
       .filter((node) => node.type === "swimlane")
       .sort((a, b) => a.position.y - b.position.y)
@@ -361,8 +373,12 @@ describe("createInitialLayout swimlane ordering", () => {
       ],
     }
 
-    const { edges } = createInitialLayout(workflowData)
+    const { edges } = createInitialLayout(workflowData, english)
     const positions = getStepXPositions(workflowData)
+    const dutch = getPlatformTranslator({ readerLocale: "nl-BE" })
+    expect(createInitialLayout(workflowData, dutch).edges[0]?.ariaLabel).toBe(
+      "Verbinding van Step 1 naar Step 2: Google Calendar lookup enabled",
+    )
     const edgeData = edges[0]?.data as
       | { gapWidth?: number; labelMaxWidth?: number }
       | undefined
@@ -434,7 +450,7 @@ describe("createInitialLayout swimlane ordering", () => {
 
     const unlabeledPositions = getStepXPositions(unlabeledWorkflowData)
     const shortLabelPositions = getStepXPositions(shortLabelWorkflowData)
-    const { edges } = createInitialLayout(shortLabelWorkflowData)
+    const { edges } = createInitialLayout(shortLabelWorkflowData, english)
     const edgeData = edges[0]?.data as
       | { gapWidth?: number; labelMaxWidth?: number }
       | undefined
@@ -625,7 +641,7 @@ describe("createInitialLayout swimlane ordering", () => {
       ],
     }
 
-    const { nodes, edges } = createInitialLayout(workflowData)
+    const { nodes, edges } = createInitialLayout(workflowData, english)
     const positions = getStepXPositions(workflowData)
     const edgeData = edges[0]?.data as
       | { gapWidth?: number; labelMaxWidth?: number }
@@ -731,7 +747,7 @@ describe("createInitialLayout swimlane ordering", () => {
       ],
     }
 
-    const { edges, nodes } = createInitialLayout(workflowData)
+    const { edges, nodes } = createInitialLayout(workflowData, english)
     const sourceData = getWorkflowStepData(nodes, "source")
     const topTargetData = getWorkflowStepData(nodes, "top-target")
     const bottomTargetData = getWorkflowStepData(nodes, "bottom-target")
@@ -785,7 +801,7 @@ describe("createInitialLayout swimlane ordering", () => {
       },
     ]
 
-    const { edges, nodes } = createInitialLayout(workflowData)
+    const { edges, nodes } = createInitialLayout(workflowData, english)
     const sourceData = getWorkflowStepData(nodes, "step-1")
     const targetData = getWorkflowStepData(nodes, "step-2")
 
@@ -834,7 +850,7 @@ describe("createInitialLayout swimlane ordering", () => {
       }),
     )
 
-    const { edges, nodes } = createInitialLayout(workflowData)
+    const { edges, nodes } = createInitialLayout(workflowData, english)
     const sourceData = getWorkflowStepData(nodes, "step-3")
 
     expect(sourceData?.sourceHandleSlots).toEqual(["top", "bottom"])
@@ -959,7 +975,7 @@ describe("createInitialLayout swimlane ordering", () => {
       ],
     }
 
-    const { edges, nodes } = createInitialLayout(workflowData)
+    const { edges, nodes } = createInitialLayout(workflowData, english)
     const sourceData = getWorkflowStepData(nodes, "source")
 
     expect(sourceData?.sourceHandleSlots).toEqual(["top", "middle", "bottom"])
@@ -996,7 +1012,7 @@ describe("createInitialLayout swimlane ordering", () => {
       },
     ]
 
-    const { edges, nodes } = createInitialLayout(workflowData)
+    const { edges, nodes } = createInitialLayout(workflowData, english)
     const sourceData = getWorkflowStepData(nodes, "step-1")
     const targetData = getWorkflowStepData(nodes, "step-2")
 
@@ -1027,7 +1043,7 @@ describe("createInitialLayout swimlane ordering", () => {
       },
     ]
 
-    const { nodes } = createInitialLayout(workflowData)
+    const { nodes } = createInitialLayout(workflowData, english)
     const sourceData = getWorkflowStepData(nodes, "step-1")
     const targetData = getWorkflowStepData(nodes, "step-2")
 
@@ -1112,7 +1128,7 @@ describe("createInitialLayout swimlane ordering", () => {
       ],
     }
 
-    const { edges, nodes } = createInitialLayout(workflowData)
+    const { edges, nodes } = createInitialLayout(workflowData, english)
     const sourceData = getWorkflowStepData(nodes, "source")
 
     expect(sourceData?.sourceHandleSlots).toEqual(["middle", "bottom"])

@@ -1,4 +1,8 @@
 export { NOTIFICATION_DELIVERY_QUEUE } from "@pf/graphql-db-operations"
+export {
+  TRIGGER_START_QUEUE,
+  triggerStartHandler,
+} from "./handlers/trigger-start"
 // Errors
 
 export {

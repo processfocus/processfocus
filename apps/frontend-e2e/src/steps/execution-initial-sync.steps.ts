@@ -30,10 +30,10 @@ Given(
     )
     await page.locator('input[name="item"]').fill("Initial sync 3245")
     await page.locator('input[name="value"]').fill("500")
-    await page.getByRole("button", { name: "Submit", exact: true }).click()
+    await page.getByRole("button", { name: "Start", exact: true }).click()
     await expect(page).not.toHaveURL(/\/processes\/start\//)
     await page.goto("/processes/start/operations/hello-system-start/Hello")
-    await page.getByRole("button", { name: "Submit", exact: true }).click()
+    await page.getByRole("button", { name: "Start", exact: true }).click()
     await expect(page).not.toHaveURL(/\/processes\/start\//)
     await page.goto("/executions?filter=completed")
     await expect(

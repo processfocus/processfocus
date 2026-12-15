@@ -1,4 +1,6 @@
 import type { Edge, Node, Viewport } from "@xyflow/react"
+import type { TFunction } from "i18next"
+import { edgeLabel } from "../diagram-labels"
 import type {
   WorkflowPhaseInfo,
   WorkflowStepData,
@@ -55,22 +57,22 @@ type FlowDirection = "up" | "straight" | "down"
 type WorkflowHandleSlot = WorkflowStepData["sourceHandleSlots"][number]
 
 const SYSTEM_ROLE_ID = "__system__"
-const SYSTEM_ROLE_NAME = "SYSTEM"
 const ANONYMOUS_SWIMLANE_SUFFIX = "__anonymous__"
-const ANONYMOUS_SWIMLANE_NAME = "Anonymous"
 // Exact same-row flows share a Y; keep this below the 1px same-cell tie-breaker.
 const STRAIGHT_LINE_Y_TOLERANCE_PX = 0.5
 
-function getFlowLabel(flow: WorkflowFlow): string | undefined {
+function getFlowLabel(flow: WorkflowFlow, t: TFunction): string | undefined {
   if (flow.deadlineName)
-    return `Deadline: ${flow.deadlineName} (owner stays open)`
+    return t("Deadline: {{name}} (owner stays open)", {
+      name: flow.deadlineName,
+    })
   if (flow.condition) return flow.condition
   if (flow.isOnError) {
     return flow.taggedErrors && flow.taggedErrors.length > 0
-      ? `onError(${flow.taggedErrors.join(", ")})`
-      : "onError"
+      ? t("onError({{tags}})", { tags: flow.taggedErrors.join(", ") })
+      : t("onError")
   }
-  if (flow.isElse) return "else"
+  if (flow.isElse) return t("else")
   return flow.schedule ?? undefined
 }
 
@@ -242,7 +244,10 @@ function estimateWrappedLabelWidth(label: string): number {
  * Steps are positioned at the top of swimlanes initially.
  * After React Flow measures nodes, use applyMeasuredLayout() to center them.
  */
-export function createInitialLayout(workflowData: WorkflowData): LayoutResult {
+export function createInitialLayout(
+  workflowData: WorkflowData,
+  t: TFunction,
+): LayoutResult {
   if (workflowData.steps.length === 0) {
     return { nodes: [], edges: [], phases: [] }
   }
@@ -333,9 +338,9 @@ export function createInitialLayout(workflowData: WorkflowData): LayoutResult {
       : baseRoleId
     const laneName = step.role
       ? isAnonymousEmbeddedLane
-        ? `${ANONYMOUS_SWIMLANE_NAME} / ${step.role.name}`
+        ? t("Anonymous / {{role}}", { role: step.role.name })
         : step.role.name
-      : SYSTEM_ROLE_NAME
+      : t("SYSTEM")
     stepLaneIdByStepId.set(step.id, laneId)
     const existingLane = lanesById.get(laneId)
 
@@ -399,7 +404,7 @@ export function createInitialLayout(workflowData: WorkflowData): LayoutResult {
   }
 
   for (const flow of workflowData.flows) {
-    const label = getFlowLabel(flow)
+    const label = getFlowLabel(flow, t)
     if (!label) continue
 
     const sourceColumn = stepColumnMap.get(flow.sourceStepId) ?? 1
@@ -504,8 +509,6 @@ export function createInitialLayout(workflowData: WorkflowData): LayoutResult {
         width: swimlaneWidth,
         height: swimlaneHeight,
         isSystem: isSystemSwimlane,
-        anonymousRoleName:
-          lane.id !== lane.baseRoleId ? firstStep.role?.name : undefined,
       },
       draggable: false,
       selectable: false,
@@ -521,7 +524,10 @@ export function createInitialLayout(workflowData: WorkflowData): LayoutResult {
       const stepNode: Node<WorkflowStepData> = {
         id: step.id,
         type: "workflowStep",
-        ariaLabel: `${step.name} — Role: ${roleName}`,
+        ariaLabel: t("{{step}} — Role: {{role}}", {
+          step: step.name,
+          role: roleName,
+        }),
         position: {
           x: stepX,
           y: currentY + SWIMLANE_PADDING,
@@ -645,6 +651,9 @@ export function createInitialLayout(workflowData: WorkflowData): LayoutResult {
   // Track edge index per source for spreading multiple edges in the gap
   const sourceEdgeIndex = new Map<string, number>()
 
+  const stepNames = new Map(
+    workflowData.steps.map((step) => [step.id, step.name]),
+  )
   const edges: Edge[] = workflowData.flows.map((flow) => {
     // Get edge index for spreading multiple edges from same source
     const edgeIdx = sourceEdgeIndex.get(flow.sourceStepId) ?? 0
@@ -666,10 +675,16 @@ export function createInitialLayout(workflowData: WorkflowData): LayoutResult {
       targetColumn > 1
         ? (gapWidthByColumn.get(targetColumn - 1) ?? DEFAULT_STEP_GAP)
         : DEFAULT_STEP_GAP
-    const label = getFlowLabel(flow)
+    const label = getFlowLabel(flow, t)
+    const connection = edgeLabel(
+      t,
+      stepNames.get(flow.sourceStepId) ?? flow.sourceStepId,
+      stepNames.get(flow.targetStepId) ?? flow.targetStepId,
+    )
 
     return {
       id: flow.id,
+      ariaLabel: label ? `${connection}: ${label}` : connection,
       source: flow.sourceStepId,
       target: flow.targetStepId,
       sourceHandle: `source-${sourceHandleSlotByFlowId.get(flow.id) ?? "middle"}`,
@@ -699,12 +714,6 @@ export function createInitialLayout(workflowData: WorkflowData): LayoutResult {
           sourceLaneId !== targetLaneId,
         isOnError: flow.isOnError,
         isDeadline: !!flow.deadlineName,
-        deadlineName: flow.deadlineName,
-        errorLabel:
-          !flow.condition && flow.isOnError
-            ? (flow.taggedErrors?.join(", ") ?? "")
-            : undefined,
-        elseLabel: !flow.condition && flow.isElse,
         isConditional: (!!flow.condition || flow.isElse) && !flow.schedule,
         isScheduled: !!flow.schedule && !flow.condition && !flow.isElse,
         isConditionalAndScheduled:

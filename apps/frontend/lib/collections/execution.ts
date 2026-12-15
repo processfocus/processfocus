@@ -19,6 +19,9 @@ import type {
  */
 const EXECUTION_SYNC_WEEKS = 5
 
+export const executionHistorySince = () =>
+  Date.now() - EXECUTION_SYNC_WEEKS * 7 * 24 * 60 * 60 * 1000
+
 // Derive TypeScript type from Effect Schema (encoded form for JSON storage)
 export type ExecutionDocType = ES.Codec.Encoded<typeof ExecutionSchema>
 
@@ -81,8 +84,7 @@ export const pullQueryBuilder = (
 ) => {
   // Initial sync includes all Running executions plus recent terminal history.
   // Subsequent syncs use the stored checkpoint for incremental updates.
-  const historySince =
-    Date.now() - EXECUTION_SYNC_WEEKS * 7 * 24 * 60 * 60 * 1000
+  const historySince = executionHistorySince()
   const effectiveCheckpoint: PullCheckpoint = checkpoint ?? {
     id: "",
     updatedAt: historySince,

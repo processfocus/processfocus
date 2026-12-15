@@ -13,9 +13,12 @@ export function SessionRetryMessage({
 }: {
   fallback: PlatformLocales
 }) {
-  const { readerLocale, organisationLocale } = useContext(PlatformLocaleContext)
+  const { readerLocale, browserLocales, organisationLocale } = useContext(
+    PlatformLocaleContext,
+  )
   const locales = {
     readerLocale,
+    browserLocales: browserLocales ?? fallback.browserLocales,
     organisationLocale: organisationLocale ?? fallback.organisationLocale,
   }
   const t = getPlatformTranslator(locales)

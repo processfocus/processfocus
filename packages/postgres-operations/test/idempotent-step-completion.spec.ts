@@ -126,21 +126,25 @@ it.layer(TestLayer, { timeout: "60 seconds" })(
           const updated = yield* operations.updateProcessStateIfUnchanged(
             ids.processState,
             originalTime,
-            { nested: { second: true } },
+            { nested: { second: true }, details: { name: "A" } },
+            "/process/second",
           )
           const updatedAgain = yield* operations.updateProcessStateIfUnchanged(
             ids.processState,
             requestTime,
-            { nested: { third: true } },
+            { nested: { third: true }, marker: {}, details: { name: null } },
+            "/process/third",
           )
           const conflict = yield* operations.updateProcessStateIfUnchanged(
             ids.processState,
             requestTime,
             { stale: true },
+            "/process/stale",
           )
           const rows = yield* db
             .select({
               state: schema.processState.state,
+              writers: schema.processState.stateWriters,
               updatedAt: schema.processState.updatedAt,
             })
             .from(schema.processState)
@@ -149,8 +153,15 @@ it.layer(TestLayer, { timeout: "60 seconds" })(
           expect(updated.kind).toBe("updated")
           expect(updatedAgain.kind).toBe("updated")
           expect(conflict).toEqual({ kind: "conflict" })
+          expect(rows[0]?.writers).toMatchObject({
+            nested: { second: "/process/second", third: "/process/third" },
+            marker: { $: "/process/third" },
+            details: { $: "/process/third" },
+          })
           expect(rows[0]?.state).toEqual({
+            details: {},
             nested: { first: true, second: true, third: true },
+            marker: {},
           })
           expect(
             DateTime.toEpochMillis(rows[0]?.updatedAt ?? originalTime),
@@ -227,30 +238,54 @@ it.layer(TestLayer, { timeout: "60 seconds" })(
           const db = yield* TypedPostgresDrizzle
           const operations = yield* StepCompletionOperations
           const ids = yield* seedCompletion("completion-append-cas")
+          yield* operations.updateProcessState(
+            ids.processState,
+            {
+              items: [{ value: -1 }, { value: 0 }],
+              empty: [],
+            },
+            "/process/deferred",
+          )
 
           const appended =
             yield* operations.appendProcessStateArrayItemIfUnchanged(
               ids.processState,
-              originalTime,
+              requestTime,
               "items",
               { value: 1 },
+              "/process/items",
             )
           const conflict =
             yield* operations.appendProcessStateArrayItemIfUnchanged(
               ids.processState,
-              originalTime,
+              requestTime,
               "items",
               { value: 2 },
+              "/process/stale",
             )
+          yield* operations.appendProcessStateArrayItem(
+            ids.processState,
+            "empty",
+            { value: 3 },
+            "/process/empty",
+          )
           const rows = yield* db
-            .select({ state: schema.processState.state })
+            .select({
+              state: schema.processState.state,
+              writers: schema.processState.stateWriters,
+            })
             .from(schema.processState)
             .where(eq(schema.processState.id, ids.processState))
 
           expect(appended.kind).toBe("updated")
           expect(conflict).toEqual({ kind: "conflict" })
+          expect(rows[0]?.writers).toEqual({
+            items: ["/process/deferred", "/process/deferred", "/process/items"],
+            empty: ["/process/empty"],
+          })
           expect(rows[0]?.state).toEqual({
-            items: [{ value: 1 }],
+            items: [{ value: -1 }, { value: 0 }, { value: 1 }],
+            empty: [{ value: 3 }],
             nested: { first: true },
           })
         }),

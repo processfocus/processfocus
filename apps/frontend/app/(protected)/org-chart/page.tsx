@@ -8,6 +8,7 @@ import { fetchOrgChartDataEffect } from "@/lib/graphql/org-chart-operations"
 import { flattenOrgUnits } from "@/lib/org-chart-data"
 import { getDepthConfig } from "@/lib/org-chart-depth-config"
 import { layoutOrgChart } from "@/lib/org-chart-layout"
+import { getRecoveryLocales } from "@/lib/org-identity"
 import { getPlatformTranslator } from "@/lib/platform-translations"
 
 // The authenticated layout can omit this page while checking the session.
@@ -18,7 +19,7 @@ const OrgChartPage = Effect.fn("OrgChartPage")(function* () {
   const t = getPlatformTranslator(
     token
       ? (yield* Effect.promise(() => getDashboardIdentity(token))).locales
-      : {},
+      : yield* Effect.promise(getRecoveryLocales),
   )
   // Fetch data with error handling - return empty state on error
   const data = yield* fetchOrgChartDataEffect().pipe(
@@ -64,7 +65,7 @@ const OrgChartPage = Effect.fn("OrgChartPage")(function* () {
     data.org as Parameters<typeof flattenOrgUnits>[0],
   )
 
-  const { nodes, edges } = layoutOrgChart(flatOrgUnits)
+  const { nodes, edges } = layoutOrgChart(flatOrgUnits, t)
 
   const enrichedNodes = nodes.map((node) => ({
     ...node,

@@ -1,0 +1,1 @@
+ALTER TABLE `pf_process_state` ADD `state_writers` text;

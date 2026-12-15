@@ -52,8 +52,8 @@ export class DraftProcessExecutionQueries extends Context.Service<
     ) => Effect.Effect<DraftProcessExecutionRow[], SqlError, UserDetails>
 
     /**
-     * Insert a new process execution state record with a client supplied id.
-     * Returns processStateId.
+     * Claim the owner's active draft for this process inside a write transaction.
+     * Handle conflicts before committing so a losing ID remains tombstoned.
      */
     readonly insertProcessState: (
       processStateId: string,

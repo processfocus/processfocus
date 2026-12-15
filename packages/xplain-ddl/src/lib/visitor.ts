@@ -1,4 +1,5 @@
 // biome-ignore-all lint/suspicious/noExplicitAny: legacy code
+import type { CstNode, IToken } from "chevrotain"
 import type {
   AssertConstraintNode,
   AssertNode,
@@ -6,6 +7,7 @@ import type {
   AttributeNode,
   BaseDeclaration,
   Cardinality,
+  ClassificationDeclaration,
   DataType,
   ExpressionNode,
   ExtendNode,
@@ -26,6 +28,7 @@ export class XplainVisitor extends BaseCstVisitor {
   }
 
   program(ctx: any): Program {
+    const classifications: ClassificationDeclaration[] = []
     const bases: BaseDeclaration[] = []
     const types: TypeDeclaration[] = []
     const defaults: Array<{
@@ -46,7 +49,9 @@ export class XplainVisitor extends BaseCstVisitor {
     if (ctx.statement) {
       for (const stmtCtx of ctx.statement) {
         const result = this.visit(stmtCtx)
-        if (result.kind === "base") {
+        if (result.kind === "classification") {
+          classifications.push(result)
+        } else if (result.kind === "base") {
           bases.push(result)
         } else if (result.kind === "type") {
           types.push(result)
@@ -161,6 +166,7 @@ export class XplainVisitor extends BaseCstVisitor {
     // Store orphaned extends and indexes in properties we can check during validation
     // For now, we'll just track them in the program metadata
     const program: Program = { bases, types }
+    if (classifications.length) program.classifications = classifications
     if (orphanedExtends.length > 0) {
       program._orphanedExtends = orphanedExtends
     }
@@ -176,8 +182,15 @@ export class XplainVisitor extends BaseCstVisitor {
 
   statement(
     ctx: any,
-  ): BaseDeclaration | TypeDeclaration | AssertNode | { kind: "other" } {
-    if (ctx.baseDeclaration) {
+  ):
+    | ClassificationDeclaration
+    | BaseDeclaration
+    | TypeDeclaration
+    | AssertNode
+    | { kind: "other" } {
+    if (ctx.classificationDeclaration) {
+      return this.visit(ctx.classificationDeclaration)
+    } else if (ctx.baseDeclaration) {
       return this.visit(ctx.baseDeclaration)
     } else if (ctx.typeDeclaration) {
       return this.visit(ctx.typeDeclaration)
@@ -193,6 +206,34 @@ export class XplainVisitor extends BaseCstVisitor {
       return this.visit(ctx.extendDeclaration)
     }
     return { kind: "other" }
+  }
+
+  classificationDeclaration(ctx: {
+    Classify: [IToken]
+    StringLiteral: [IToken]
+    simpleIdentifier?: CstNode[]
+    typeName: CstNode[]
+    attributeName: CstNode[]
+  }): ClassificationDeclaration {
+    const token = ctx.Classify[0]
+    const declaration = {
+      kind: "classification" as const,
+      classification: ctx.StringLiteral[0].image.slice(1, -1),
+      line: token.startLine ?? 0,
+      column: token.startColumn ?? 0,
+    }
+    return ctx.simpleIdentifier
+      ? {
+          ...declaration,
+          target: "base",
+          baseName: this.visit(ctx.simpleIdentifier),
+        }
+      : {
+          ...declaration,
+          target: "attribute",
+          typeName: this.visit(ctx.typeName),
+          attributeName: this.visit(ctx.attributeName),
+        }
   }
 
   baseDeclaration(ctx: any): BaseDeclaration {

@@ -53,7 +53,7 @@ test("endpoint discovery cannot reclaim realtime behavior and the client stays p
     "@pf/frontend-endpoints",
     "@pf/project-accounting",
     "@pf/graphql-api",
-    "../../../cloud/org/auth",
+    "../../../cloud/backend/auth",
   ]) {
     expect(
       validateRealtimeOwnership([
@@ -323,14 +323,14 @@ describe("project boundary policy", () => {
             'const executor = "deploy-project"\nconst action = "cloudformation:DeleteStack"',
         },
         {
-          path: "cloud/org/src/executor-descriptors.ts",
+          path: "cloud/backend/src/executor-descriptors.ts",
           content:
             'const executor = "deploy-project"\nconst action = "cloudformation:DeleteStack"',
         },
       ]),
     ).toEqual([
-      'runtime/aws/src/services/executor-host.ts contains cloud-org executor implementation token "deploy-project". Keep descriptor identity, target policy, and executor-specific configuration in cloud/org/src/executor-descriptors.ts.',
-      "runtime/aws/src/services/executor-host.ts contains cloud-org executor implementation token cloudformation:DeleteStack. Keep descriptor identity, target policy, and executor-specific configuration in cloud/org/src/executor-descriptors.ts.",
+      'runtime/aws/src/services/executor-host.ts contains cloud-org executor implementation token "deploy-project". Keep descriptor identity, target policy, and executor-specific configuration in cloud/backend/src/executor-descriptors.ts.',
+      "runtime/aws/src/services/executor-host.ts contains cloud-org executor implementation token cloudformation:DeleteStack. Keep descriptor identity, target policy, and executor-specific configuration in cloud/backend/src/executor-descriptors.ts.",
     ])
   })
 
@@ -343,7 +343,7 @@ describe("project boundary policy", () => {
         },
       ]),
     ).toEqual([
-      'runtime/aws/src/utils/bundle-organisation.ts contains cloud-org executor implementation token "deploy-project". Keep descriptor identity, target policy, and executor-specific configuration in cloud/org/src/executor-descriptors.ts.',
+      'runtime/aws/src/utils/bundle-organisation.ts contains cloud-org executor implementation token "deploy-project". Keep descriptor identity, target policy, and executor-specific configuration in cloud/backend/src/executor-descriptors.ts.',
     ])
   })
 
@@ -885,7 +885,7 @@ describe("generic Dashboard dependency boundary", () => {
         "visibility:public-source",
         "distribution:workspace-internal",
       ]),
-      "@pf/cloud-org": node("@pf/cloud-org", "cloud/org", [
+      "@pf/cloud-org": node("@pf/cloud-org", "cloud/backend", [
         "visibility:private-source",
         "distribution:workspace-internal",
       ]),
@@ -1189,7 +1189,7 @@ describe("generic Dashboard dependency boundary", () => {
           "build-opennext": {
             inputs: [
               "{workspaceRoot}/apps/frontend/lib/generated/browser-plugins/**/*",
-              "{workspaceRoot}/cloud/org/src/register-environment-usage-costs-client.tsx",
+              "{workspaceRoot}/cloud/backend/src/register-environment-usage-costs-client.tsx",
             ],
           },
         },
@@ -1224,7 +1224,7 @@ describe("generic Dashboard dependency boundary", () => {
     graph.nodes["@pf/cloud-org-console"] = {
       name: "@pf/cloud-org-console",
       type: "app",
-      data: { root: "cloud/org/console" },
+      data: { root: "cloud/console" },
     }
     graph.nodes["@pf/frontend-plugin-host"] = {
       name: "@pf/frontend-plugin-host",

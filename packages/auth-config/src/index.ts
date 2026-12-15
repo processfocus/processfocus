@@ -14,6 +14,7 @@ export {
   StaticCedarPoliciesProvider,
   extractPolicyFiles,
   extractSchemaFiles,
+  processTriggerPolicies,
 } from "./lib/cedar-policies-provider"
 export {
   CustomEntitiesConfig,

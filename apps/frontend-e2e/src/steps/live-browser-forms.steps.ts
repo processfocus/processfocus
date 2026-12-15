@@ -1,5 +1,7 @@
+import { execFileSync } from "node:child_process"
+import { randomUUID } from "node:crypto"
 import { readFileSync, realpathSync, writeFileSync } from "node:fs"
-import { basename, dirname, join } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 import { type Page, expect } from "@playwright/test"
 import { Schema } from "effect"
 import { createBdd } from "playwright-bdd"
@@ -396,5 +398,169 @@ Then(
   "I should see {string} in the purchase orders list",
   async ({ page }, item: string) => {
     await expect(orderCell(page, item)).toBeVisible({ timeout: 30_000 })
+  },
+)
+
+const triggerProbe = `
+import { Form, NodeStep, Process, ProcessTrigger } from "@pf/process"
+const probe = new Process(finance, "trigger-probe", {
+  name: "Trigger Probe", purpose: "Recover failed starts",
+})
+const probeStart = probe.start(new Form(probe, "Start", { role: employee, form: () => ({}) }))
+probeStart.next(new NodeStep(probe, "Finish", {
+  input: () => Effect.succeed({}), output: {}, execute: () => Effect.succeed({}),
+})).end()
+new ProcessTrigger(org, {
+  type: "fixture", name: "orders", start: probeStart,
+  resolve: () => Effect.fail("mapping" as const),
+})
+`
+
+Given("a trigger event has an invalid mapping", async ({ scenarioState }) => {
+  const org = liveOrg(scenarioState)
+  await saveAndWaitForGraphql(org, () => {
+    editSource(
+      org,
+      "cedar/ci.cedar",
+      (source) =>
+        source +
+        `
+permit (principal in PF::Role::"/finance/Manager",
+  action in [PF::Action::"view", PF::Action::"restart"],
+  resource in PF::Process::"/finance/trigger-probe");
+`,
+    )
+    editSource(org, "src/org.ts", (source) => source + triggerProbe)
+  })
+  // Seed only a due event. The local recovery worker performs both attempts.
+  const id = `pex-${randomUUID()}`
+  const details = {
+    triggerId: "fixture:orders",
+    eventReference: id,
+    processPath: "/finance/trigger-probe",
+    source: {
+      subject: "<b>Order</b>",
+      sender: "orders@example.org",
+      thread: "thread-42",
+    },
+    status: "Pending",
+    acceptedAt: new Date().toISOString(),
+    lastAttemptAt: null,
+    retryCount: 0,
+    transientFailures: 0,
+    queuedRevision: 0,
+    error: null,
+    history: [],
+  }
+  execFileSync(
+    "bun",
+    [
+      "-e",
+      `
+    import { Effect } from "effect"
+    import { SqlClient } from "effect/sql/SqlClient"
+    import { makeTursoLive } from "./packages/layer-turso-local/src/index.ts"
+    await Effect.runPromise(Effect.gen(function* () {
+      const db = yield* SqlClient
+      yield* db.unsafe("INSERT INTO pf_trigger_start_attempt (id,attempt_details,attempt_revision,next_attempt_at) VALUES (?,?,0,julianday('now'))", process.argv.slice(1))
+    }).pipe(Effect.provide(makeTursoLive({ busy_timeout: 5000 }))))
+  `,
+      id,
+      JSON.stringify(details),
+    ],
+    {
+      cwd: resolve(__dirname, "../../../.."),
+      env: { ...process.env, SQLITE_DATABASE_PATH: join(org, "db/pf.db") },
+    },
+  )
+  scenarioState.set("triggerId", id)
+})
+
+Given("execution replication is delayed", async ({ page, scenarioState }) => {
+  const gate = Promise.withResolvers<void>()
+  const eventId = String(scenarioState.get("triggerId"))
+  scenarioState.set("releaseExecutionReplication", gate.resolve)
+  await page.route("**/graphql", async (route) => {
+    if (!route.request().postData()?.includes("pullExecution("))
+      return route.continue()
+    const response = await route.fetch()
+    if ((await response.text()).includes(eventId)) await gate.promise
+    await route.fulfill({ response })
+  })
+  await page.routeWebSocket(/\/graphql(?:\?.*)?$/, (socket) => {
+    const server = socket.connectToServer()
+    server.onMessage(async (message) => {
+      if (String(message).includes(eventId)) await gate.promise
+      socket.send(message)
+    })
+  })
+})
+
+Then("I can investigate the failed trigger start", async ({ page }) => {
+  await page
+    .getByRole("button", { name: /fixture:orders.*Failed/ })
+    .click({ timeout: 45000 })
+  await expect(page.getByText("<b>Order</b>", { exact: true })).toBeVisible()
+  await expect(
+    page.getByText("Check the mapping", { exact: false }),
+  ).toBeVisible()
+})
+
+When("I correct the trigger mapping", async ({ scenarioState }) => {
+  const org = liveOrg(scenarioState)
+  await saveAndWaitForGraphql(org, () =>
+    editSource(org, "src/org.ts", (source) =>
+      source.replace('Effect.fail("mapping" as const)', "Effect.succeed({})"),
+    ),
+  )
+})
+
+When("I retry the trigger start", async ({ page }) => {
+  await page.getByRole("button", { name: "Retry trigger start" }).click()
+})
+
+Then(
+  "the started trigger stays visible until replication catches up",
+  async ({ page, scenarioState }) => {
+    const release = scenarioState.get("releaseExecutionReplication")
+    if (typeof release !== "function")
+      throw new Error("Missing replication gate")
+    try {
+      await expect(
+        page.getByRole("button", { name: /fixture:orders.*Started/ }),
+      ).toBeVisible({ timeout: 30000 })
+      await expect(
+        page.getByText("<b>Order</b>", { exact: true }),
+      ).toBeVisible()
+    } finally {
+      release()
+    }
+  },
+)
+
+Then(
+  "one completed execution shows the original trigger history",
+  async ({ page, scenarioState }) => {
+    const rows = page.locator("article").filter({ hasText: "fixture:orders" })
+    await expect(rows.getByText("Completed", { exact: true })).toBeVisible({
+      timeout: 45000,
+    })
+    await expect(rows).toHaveCount(1)
+    await expect(
+      rows.getByRole("heading", { name: "Trigger Probe" }),
+    ).toBeVisible()
+    await expect(
+      page.getByText(String(scenarioState.get("triggerId")), { exact: true }),
+    ).toBeVisible()
+    const history = page.getByRole("listitem")
+    await expect(
+      history
+        .filter({ hasText: "Failed" })
+        .filter({ hasText: "Check the mapping" }),
+    ).toBeVisible()
+    await expect(history.filter({ hasText: "· Started" })).toBeVisible()
+    await expect(
+      page.getByRole("button", { name: "Retry trigger start" }),
+    ).toHaveCount(0)
   },
 )

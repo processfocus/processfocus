@@ -7,39 +7,59 @@ import {
   formatSubmissionIssues,
   submissionValidationFailure,
 } from "@pf/form-submission-schema"
-import { submissionErrors } from "../lib/errors/get-display-error-message"
+import {
+  getDisplayErrorMessage,
+  submissionErrors,
+} from "../lib/errors/get-display-error-message"
 import {
   createPlatformTranslations,
   getPlatformTranslator,
 } from "../lib/platform-translations"
 import { expect, test } from "bun:test"
 
+test("process state translates fetch failures but retains other diagnostics", () => {
+  const t = getPlatformTranslator({ organisationLocale: "nl-BE" })
+  const display = (error: Error) =>
+    getDisplayErrorMessage(error, t("Unknown error"), t, "processState")
+  expect(display(new TypeError("Failed to fetch"))).toBe(
+    "Kan de gegevens niet ophalen. Controleer je verbinding en probeer het opnieuw.",
+  )
+  expect(display(new Error("Request interrupted: 42"))).toBe(
+    "Request interrupted: 42",
+  )
+})
+
 test("falls back per message from a partial reader catalog", () => {
   const getTranslator = createPlatformTranslations({
     fr: { translation: { Submit: "Envoyer" } },
-    nl: { translation: { "Submission options": "Verzendopties" } },
+    nl: { translation: { "Start options": "Startopties" } },
+    de: { translation: { Cancel: "Abbrechen" } },
   })
   const t = getTranslator({
     readerLocale: "fr-CA",
-    organisationLocale: "nl-NL",
+    browserLocales: ["nl-BE"],
+    organisationLocale: "de",
   })
 
   expect(t("Submit")).toBe("Envoyer")
-  expect(t("Submission options")).toBe("Verzendopties")
-  expect(t("Submit without waiting")).toBe("Submit without waiting")
+  expect(t("Start options")).toBe("Startopties")
+  expect(t("Cancel")).toBe("Abbrechen")
+  expect(t("Start without waiting")).toBe("Start without waiting")
 })
 
 test("binds each reader independently and skips missing catalogs", async () => {
   const dutch = getPlatformTranslator({
-    readerLocale: "nl-NL",
+    browserLocales: ["nl-NL"],
     organisationLocale: "en",
   })
   const english = getPlatformTranslator({
     readerLocale: "de",
-    organisationLocale: "en",
+    browserLocales: ["en-GB", "nl"],
+    organisationLocale: "nl",
   })
   const englishReader = getPlatformTranslator({
     readerLocale: "en-US",
+    browserLocales: ["nl-BE"],
     organisationLocale: "nl-NL",
   })
   const organisationDefault = getPlatformTranslator({
@@ -50,15 +70,15 @@ test("binds each reader independently and skips missing catalogs", async () => {
     [dutch, english, organisationDefault, englishReader].map(async (t) => {
       const submit = t("Submit")
       await Promise.resolve()
-      return [submit, t("Submission options")]
+      return [submit, t("Start options")]
     }),
   )
 
   expect(results).toEqual([
-    ["Verzenden", "Verzendopties"],
-    ["Submit", "Submission options"],
-    ["Verzenden", "Verzendopties"],
-    ["Submit", "Submission options"],
+    ["Verzenden", "Startopties"],
+    ["Submit", "Start options"],
+    ["Verzenden", "Startopties"],
+    ["Submit", "Start options"],
   ])
 })
 

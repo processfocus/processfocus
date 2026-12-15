@@ -1,9 +1,17 @@
 import type { ExecutorDescriptor } from "@processfocus/runtime"
 import { Schema } from "effect"
 import { DayOfMonth, type TimeOfDay } from "@pf/business-calendar"
+import { isStep } from "./brands"
+import {
+  MASKING_POLICY_EXTENSION,
+  type MigrationSets,
+  buildFormMaskingPolicy,
+  readFormMaskingPolicy,
+} from "./form-masking-policy"
 import { normalizePath } from "./org-utils"
 import { type Organisation, validateTimeZone } from "./organisation"
 import type { CronWeekday, ProcessCron } from "./process"
+import type { PhysicalColumn } from "./table-masking-policy"
 
 /**
  * Namespaced extension keys for provider- or operation-specific metadata. The
@@ -45,6 +53,7 @@ export interface OrganisationDeployManifest {
   readonly orgBundleSha256: string
   readonly organisationTimeZone: string
   readonly hasLongDurationSteps: boolean
+  readonly hasPacedForEach?: boolean
   readonly dockerSteps: DockerStepMetadata[]
   readonly documentStores: DocumentStoreMetadata[]
   readonly cronEntries: CronEntryMetadata[]
@@ -525,7 +534,13 @@ export const parseOrganisationDeployManifest = (
     extensions[EXECUTOR_DESCRIPTORS_EXTENSION],
   )
 
+  const orgBundleSha256 = ensureSha256Hex(
+    record["orgBundleSha256"],
+    "orgBundleSha256",
+  )
+  const policy = readFormMaskingPolicy({ extensions, orgBundleSha256 })
   const normalizedExtensions: Record<string, unknown> = { ...extensions }
+  if (policy) normalizedExtensions[MASKING_POLICY_EXTENSION] = policy
   // The portable result omits obsolete top-level fields. Strip the obsolete
   // grants from the namespaced extension too, without interpreting them.
   if (awsFunctionNames.length > 0) {
@@ -544,14 +559,17 @@ export const parseOrganisationDeployManifest = (
     format: ORGANISATION_DEPLOY_MANIFEST_FORMAT,
     version,
     ...(producer !== undefined ? { producer } : {}),
-    orgBundleSha256: ensureSha256Hex(
-      record["orgBundleSha256"],
-      "orgBundleSha256",
-    ),
+    orgBundleSha256,
     organisationTimeZone: ensureTimeZone(
       record["organisationTimeZone"],
       "organisationTimeZone",
     ),
+    ...(record["hasPacedForEach"] !== undefined && {
+      hasPacedForEach: ensureBoolean(
+        record["hasPacedForEach"],
+        "hasPacedForEach",
+      ),
+    }),
     hasLongDurationSteps: ensureBoolean(
       record["hasLongDurationSteps"],
       "hasLongDurationSteps",
@@ -580,6 +598,9 @@ export const parseOrganisationDeployManifest = (
 
 export const buildOrganisationDeployManifest = (options: {
   readonly org: Organisation
+  readonly migrations?: MigrationSets | undefined
+  readonly physicalDefinitions?: readonly string[]
+  readonly physicalColumns?: readonly PhysicalColumn[] | undefined
   readonly orgBundleSha256: string
   readonly producer?: ArtifactProducer | undefined
 }): OrganisationDeployManifest => {
@@ -651,6 +672,14 @@ export const buildOrganisationDeployManifest = (options: {
   )
 
   const extensions: Record<string, unknown> = {}
+  if (options.org.maskedDownloads)
+    extensions[MASKING_POLICY_EXTENSION] = buildFormMaskingPolicy(
+      options.org,
+      options.orgBundleSha256,
+      options.migrations,
+      options.physicalColumns,
+      options.physicalDefinitions,
+    )
   if (awsFunctionNames.length > 0) {
     extensions[AWS_RUNTIME_EXTENSION] = { awsFunctionNames }
   }
@@ -664,6 +693,10 @@ export const buildOrganisationDeployManifest = (options: {
     ...(options.producer !== undefined ? { producer: options.producer } : {}),
     orgBundleSha256: options.orgBundleSha256,
     organisationTimeZone: options.org.timeZone,
+    hasPacedForEach: allConstructs.some(
+      (construct) =>
+        isStep(construct) && construct.forEachIntervalMs !== undefined,
+    ),
     hasLongDurationSteps: allConstructs.some((construct) => {
       const casted = construct as unknown as Record<string, unknown>
       return casted["longDuration"] === true

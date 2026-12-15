@@ -35,8 +35,10 @@ import {
 import type { OrgIdentity } from "@/lib/types/org-identity"
 import { cn } from "@/lib/utils"
 
-// Dynamically import TodoCountBadge with SSR disabled - it depends on
-// TodoCollectionProvider which uses RxDB/TanStack DB that crash Lambda during SSR
+// RxDB/TanStack DB collection providers must not run during Lambda SSR.
+const ExecutionCountBadge = dynamic(() => import("./execution-count-badge"), {
+  ssr: false,
+})
 const TodoCountBadge = dynamic(() => import("./todo-count-badge"), {
   ssr: false,
 })
@@ -219,6 +221,11 @@ export function AppSidebar({
                           </p>
                         </div>
                       </div>
+                      {item.id === "executions" && (
+                        <BrowserOnly>
+                          <ExecutionCountBadge />
+                        </BrowserOnly>
+                      )}
                       {item.id === "todos" && (
                         <BrowserOnly>
                           <TodoCountBadge />

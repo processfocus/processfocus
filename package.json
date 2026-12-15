@@ -78,6 +78,7 @@
     "plugins/google-drive",
     "plugins/posthog",
     "plugins/resend",
+    "plugins/resend-inbox",
     "plugins/xero",
     "runtime/local"
   ],

@@ -266,6 +266,14 @@ BEGIN
   UPDATE "pf_oauth_client" SET updated_at = julianday('now') WHERE id = NEW.id;
 END;
 --> statement-breakpoint
+CREATE TRIGGER IF NOT EXISTS pf_trigger_start_attempt_updated_at_trigger
+AFTER UPDATE ON "pf_trigger_start_attempt"
+FOR EACH ROW
+WHEN NEW.updated_at = OLD.updated_at
+BEGIN
+  UPDATE "pf_trigger_start_attempt" SET updated_at = julianday('now') WHERE id = NEW.id;
+END;
+--> statement-breakpoint
 CREATE TRIGGER IF NOT EXISTS pf_job_queue_updated_at_trigger
 AFTER UPDATE ON "pf_job_queue"
 FOR EACH ROW

@@ -16,6 +16,15 @@ Feature: Dashboard local cache freshness
     When I start the "Purchase Request" process
     Then the purchase request item should be "E2E RxDB Refresh Draft"
 
+  Scenario: A competing first edit from an independent browser is reconciled
+    When I start the "Purchase Request" process
+    And I edit the purchase request item to "Prepare" and then "Discard me"
+    And I start the "Purchase Request" process
+    And I discard the saved purchase request
+    And I start the "Purchase Request" process
+    Then the purchase request item should be ""
+    And a competing first edit in another browser should reopen the winning purchase request
+
   @rxdb-multitab
   Scenario: Concurrent tabs coordinate one reset generation and reload peers
     Given another tab is using the same organisation database

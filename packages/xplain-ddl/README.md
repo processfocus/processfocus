@@ -230,3 +230,16 @@ generation belong to downstream tools.
 
 See the [parser](./src/lib/parser.ts) for supported syntax and the
 [schema source](../db-schema/xplain/schema.ddl) for its use in the system.
+
+## Field classifications
+
+```xplain
+classify base email as "Email".
+classify provider user its name as "PersonName".
+classify process its name as "ProcessName".
+```
+
+A base default applies after reference resolution, so `backup_email` inherits
+`Email`. Use the full attribute name in an override, e.g.
+`classify contact its backup_email as "RecoveryEmail".` An override wins over
+the default. Unknown targets and conflicting declarations are errors.

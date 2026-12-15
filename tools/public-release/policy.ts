@@ -13,10 +13,11 @@ export const RELEASE_PACKAGES: readonly string[] = [
   "@processfocus/plugin-google-drive",
   "@processfocus/plugin-posthog",
   "@processfocus/plugin-resend",
+  "@processfocus/plugin-resend-inbox",
   "@processfocus/plugin-xero",
 ]
 
-export const RELEASE_VERSION = "0.2.0"
+export const RELEASE_VERSION = "0.3.0"
 export const stablePattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 export const prereleasePattern =
   /^((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))-next\.(0|[1-9]\d*)$/

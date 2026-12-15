@@ -91,12 +91,7 @@
       "continuous": true
     },
     "typecheck": {
-      "executor": "nx:run-commands",
-      "options": {
-        "cwd": "{projectRoot}",
-        "commands": ["tsgo -p tsconfig.json --noEmit"]
-      },
-      "dependsOn": ["^build", "graphql-codegen"]
+      "executor": "nx:run-commands"
     },
     "test": {
       "executor": "nx:run-commands",

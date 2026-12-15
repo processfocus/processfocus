@@ -9,6 +9,17 @@
  * @packageDocumentation
  */
 
+// Only these fixed descriptions may be included in client callback logs.
+export const revalidationFailureReasons = [
+  "provider_mismatch",
+  "transaction_mismatch",
+  "state_mismatch",
+  "subject_mismatch",
+  "provider_error",
+  "missing_code",
+  "callback_failed",
+] as const
+
 export const OAUTH_INVALID_CLIENT_ERROR = "invalid_client"
 
 /**

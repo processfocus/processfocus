@@ -26,7 +26,7 @@ export class XeroInvoice extends Context.Service<
   }
 >()("@processfocus/plugin-xero/XeroInvoice") {}
 
-export const decodeIssueAuthorisedSalesInvoiceInput = (
+export const validateInvoice = (
   input: unknown,
 ): Effect.Effect<IssueAuthorisedSalesInvoiceInput, XeroInvoiceError> =>
   Schema.decodeUnknownEffect(IssueAuthorisedSalesInvoiceInputSchema)(

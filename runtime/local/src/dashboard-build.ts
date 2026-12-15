@@ -220,6 +220,7 @@ export const stageDashboardSource = (
 export const prepareDashboardInputs = (
   app: string,
   env: NodeJS.ProcessEnv,
+  mode: "development" | "production",
 ): void => {
   const root = env["PF_RUNTIME_ROOT"] ?? process.cwd()
   const orgDist = resolve(env["PF_ORG"] ?? root, "dist")
@@ -249,6 +250,20 @@ export const prepareDashboardInputs = (
   )
   if (prepared.exitCode !== 0)
     throw new Error("Dashboard organisation preparation failed")
+  // Development generates these loaders during import and refreshes them on watch.
+  if (mode === "production") {
+    const forms = Bun.spawnSync(
+      [
+        process.execPath,
+        resolve(distribution(), "generate-organisation-form-loaders.mjs"),
+        orgDist,
+        resolve(app, "lib/generated/organisation-form-loaders.ts"),
+      ],
+      { cwd: root, env, stdout: "ignore", stderr: "inherit" },
+    )
+    if (forms.exitCode !== 0)
+      throw new Error("Dashboard form loader generation failed")
+  }
   prepareDashboardStyles(resolve(app, "../.."))
 }
 export const recordDashboardBuild = async (

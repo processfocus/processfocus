@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { Schema } from "effect"
 import { headers } from "next/headers"
 import { redirect } from "next/navigation"
+import { connection } from "next/server"
 import {
   createDelegation,
   getDelegationIssuanceEligibility,
@@ -15,6 +16,7 @@ import {
 } from "./consent-form"
 import { getSessionWithTokenAndExpiry } from "@/lib/auth/session"
 import { withSessionRetry } from "@/lib/auth/with-session-retry"
+import { getFrontendManifest } from "@/lib/frontend-manifest-store"
 import {
   delegationIssuerRequest,
   isMcpClientId,
@@ -38,8 +40,11 @@ async function Connect({
       return <ConsentError reason="invalid_request" />
     query.set(key, value)
   }
+  await connection()
   const requestId = randomUUID()
+  const requestHeaders = await headers()
   const reject = (reason: ConsentFailure) => {
+    const userId = requestHeaders.get("x-mcp-consent-user-id")
     const clientId = query.get("client_id")
     console.warn(
       JSON.stringify({
@@ -47,13 +52,15 @@ async function Connect({
         reason,
         action: "mcpConsent",
         environment: process.env["PF_ENV"] ?? "local",
+        organisation: getFrontendManifest().organisation.name,
+        userId: userId ? decodeURIComponent(userId) : undefined,
         requestId,
         ...(isMcpClientId(clientId) ? { clientId } : {}),
       }),
     )
     return <ConsentError reason={reason} />
   }
-  const origin = mcpOriginForHost((await headers()).get("host"))
+  const origin = mcpOriginForHost(requestHeaders.get("host"))
   if (!origin) return reject("host_mismatch")
   const authorization = await readAuthorization(query, origin)
   if (authorization.kind === "error") return reject(authorization.reason)

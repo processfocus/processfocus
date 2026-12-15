@@ -23,6 +23,8 @@ namespace PF {
         orgUnit: OrgUnit,
     };
 
+    entity Trigger {};
+
     entity PublicLink {
         todoId: String,
     };
@@ -105,7 +107,7 @@ namespace PF {
     };
 
     action complete appliesTo {
-        principal: [ProviderUser, Delegation, ServiceAccount, PublicLink],
+        principal: [ProviderUser, Delegation, ServiceAccount, PublicLink, Trigger],
         resource: Step,
         context: CompletionContext,
     };

@@ -2,12 +2,23 @@
 
 // Top-level program
 export interface Program {
+  classifications?: ClassificationDeclaration[]
   bases: BaseDeclaration[]
   types: TypeDeclaration[]
   _orphanedExtends?: Array<{ typeName: string; extend: ExtendNode }>
   _orphanedIndexes?: Array<{ typeName: string; index: IndexNode }>
   _orphanedAsserts?: Array<{ typeName: string; assert: AssertConstraintNode }>
 }
+
+export type ClassificationDeclaration = {
+  kind: "classification"
+  classification: string
+  line: number
+  column: number
+} & (
+  | { target: "base"; baseName: string }
+  | { target: "attribute"; typeName: string; attributeName: string }
+)
 
 // Base declaration
 export interface BaseDeclaration {
@@ -47,6 +58,7 @@ export interface TypeDeclaration {
 export interface AttributeNode {
   name: string // e.g. "unit_price"
   baseName: string // e.g. "price" (resolved from name)
+  classification?: string
   optional: boolean
   isSpecialization: boolean // true if attribute is a specialization ([type])
   default?: ExpressionNode

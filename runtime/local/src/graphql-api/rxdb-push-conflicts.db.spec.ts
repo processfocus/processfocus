@@ -176,6 +176,16 @@ const runSuite = <R>(db: GraphqlDbCase<R>) => {
           expect(insertConflict.conflicts).toEqual([current])
           expect(events).toHaveLength(2)
 
+          const competing = { ...initial, id: `other-${suffix}` }
+          const rejected = yield* push(
+            [{ newDocumentState: competing }],
+            schema,
+          )
+          expect(rejected.conflicts).toMatchObject([
+            { id: competing.id, deleted: true },
+          ])
+          expect(events).toHaveLength(2)
+
           const deleted = yield* push(
             [
               {
@@ -187,6 +197,12 @@ const runSuite = <R>(db: GraphqlDbCase<R>) => {
           )
           expect(deleted.conflicts).toEqual([])
           expect(deleted.successful[0]?.deleted).toBe(true)
+          expect(events).toHaveLength(3)
+
+          // Once the winner is discarded, only a committed tombstone can
+          // prevent a delayed retry of the losing insert from reviving it.
+          const replay = yield* push([{ newDocumentState: competing }], schema)
+          expect(replay.conflicts).toEqual(rejected.conflicts)
           expect(events).toHaveLength(3)
 
           const alreadyDeleted = yield* push(

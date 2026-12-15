@@ -120,6 +120,7 @@ export {
   type ScheduleFn,
   type WeeklyProcessCron,
 } from "../../process/src/lib/process.js"
+export { ProcessTrigger } from "../../process/src/lib/process-trigger.js"
 export {
   PublicFormBranding,
   type PublicFormBrandingProps,

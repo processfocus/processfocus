@@ -1,7 +1,7 @@
 import {
   XeroInvoice,
   XeroInvoiceStep,
-  decodeIssueAuthorisedSalesInvoiceInput,
+  validateInvoice,
 } from "@processfocus/plugin-xero"
 import { XeroInvoiceLive } from "@processfocus/plugin-xero/runtime"
 import { makeXeroInvoiceTestPlugin } from "@processfocus/plugin-xero/testing"
@@ -16,7 +16,7 @@ const process = new Process(unit, "Invoice", {
 
 const step = new XeroInvoiceStep(process, "Create Xero Invoice", {
   input: () =>
-    decodeIssueAuthorisedSalesInvoiceInput({
+    validateInvoice({
       customer: { name: "Ada Lovelace", email: "ada@example.com" },
       shippingAddress: {
         line1: "10 Customhouse Quay",

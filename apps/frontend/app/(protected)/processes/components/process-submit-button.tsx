@@ -29,7 +29,7 @@ export function ProcessSubmitButton({
         disabled={isSubmitting}
         className={canSkipScheduleWaits ? "rounded-r-none" : undefined}
       >
-        {isSubmitting ? "..." : t("Submit")}
+        {isSubmitting ? "..." : t("Start")}
       </Button>
       {canSkipScheduleWaits && (
         <>
@@ -45,7 +45,7 @@ export function ProcessSubmitButton({
                 type="button"
                 disabled={isSubmitting}
                 className="rounded-l-none border-l border-primary-foreground/30 px-2"
-                aria-label={t("Submission options")}
+                aria-label={t("Start options")}
               >
                 <ChevronDown className="size-4" />
               </Button>
@@ -57,7 +57,7 @@ export function ProcessSubmitButton({
                   if (button) button.form?.requestSubmit(button)
                 }}
               >
-                {t("Submit")}
+                {t("Start")}
               </DropdownMenuItem>
               <DropdownMenuItem
                 className="flex max-w-80 flex-col items-start gap-1"
@@ -66,7 +66,7 @@ export function ProcessSubmitButton({
                   if (button) button.form?.requestSubmit(button)
                 }}
               >
-                <span>{t("Submit without waiting")}</span>
+                <span>{t("Start without waiting")}</span>
                 <span className="text-xs text-muted-foreground">
                   {t(
                     "Skip scheduled waits for this process run. Tasks and automated actions still run normally.",

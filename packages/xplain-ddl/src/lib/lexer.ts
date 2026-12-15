@@ -98,6 +98,18 @@ export const Identifier = createToken({
   pattern: /[a-z][a-z0-9]*/,
 })
 
+// Contextual keywords remain identifiers in base, type and attribute names.
+export const Classify = createToken({
+  name: "Classify",
+  pattern: /classify\b/,
+  categories: Identifier,
+})
+export const As = createToken({
+  name: "As",
+  pattern: /as\b/,
+  categories: Identifier,
+})
+
 // Comment (skipped)
 const Comment = createToken({
   name: "Comment",
@@ -118,6 +130,8 @@ export const allTokens = [
   WhiteSpace,
   Comment,
   // Keywords before identifiers
+  Classify,
+  As,
   Base,
   Type,
   Index,

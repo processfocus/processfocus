@@ -43,8 +43,9 @@ interface RequestRoleResponse {
   error?: string
 }
 
-// E2E starts one short-lived runtime per process, so these tokens do not need TTL eviction.
+// Role grants and tokens belong to the current runtime and its signing keys.
 const roleAuthCache = new Map<string, AuthResponse>()
+export const clearRoleAuthCache = () => roleAuthCache.clear()
 
 const makeWorkloadSource = () => {
   const assertionAudience = process.env["PF_WORKLOAD_AUDIENCE"]

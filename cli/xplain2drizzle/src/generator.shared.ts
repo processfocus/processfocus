@@ -27,6 +27,64 @@ export const toSnakeCase = (str: string): string =>
 export const toTableName = (name: string, prefix = ""): string =>
   `${prefix}${toSnakeCase(name)}`
 
+export const referenceColumnName = (attr: AttributeNode): string =>
+  toSnakeCase(attr.name) + (attr.baseName === attr.name ? "_id" : "")
+
+export const generateFieldClassifications = (
+  program: Program,
+  typeMap: ReadonlyMap<string, TypeDeclaration>,
+  prefix: string,
+): string[] => {
+  // A dollar prefix cannot collide with an Xplain table identifier.
+  const tables = new Set(program.types.map((type) => toCamelCase(type.name)))
+  const metadataName = (name: string) => (tables.has(name) ? `$${name}` : name)
+  const platform = metadataName("platformFields")
+  const lines = [
+    `const ${platform} = {`,
+    '  id: { kind: "scalar", classification: "RecordId" },',
+    '  created_at: { kind: "scalar", classification: "CreatedAt" },',
+    '  updated_at: { kind: "scalar", classification: "UpdatedAt" },',
+    '  created_by: { kind: "scalar", classification: "CreatedBy" },',
+    '  updated_by: { kind: "scalar", classification: "UpdatedBy" },',
+    '  _deleted: { kind: "scalar", classification: "SoftDelete" },',
+    "} as const",
+    "",
+    `export const ${metadataName("fieldClassifications")} = {`,
+  ]
+  for (const type of program.types) {
+    lines.push(
+      `  ${JSON.stringify(toTableName(type.name, prefix))}: {`,
+      `    ...${platform},`,
+    )
+    for (const attr of type.attributes) {
+      const reference = typeMap.has(attr.baseName)
+      const classification =
+        attr.classification ?? (reference ? "ReferenceKey" : undefined)
+      if (classification === undefined) continue
+
+      const column = reference
+        ? referenceColumnName(attr)
+        : toSnakeCase(attr.name)
+      const structured = [
+        "ProcessState",
+        "StepItemData",
+        "AuditDetails",
+      ].includes(classification)
+      const field = reference
+        ? {
+            kind: "reference",
+            classification,
+            table: toTableName(attr.baseName, prefix),
+          }
+        : { kind: structured ? "structured" : "scalar", classification }
+      lines.push(`    ${JSON.stringify(column)}: ${JSON.stringify(field)},`)
+    }
+    lines.push("  },")
+  }
+  lines.push("} as const", "")
+  return lines
+}
+
 /**
  * Generate a unique index name by prefixing with table name
  * @param tableName - The table name (e.g., "org unit")

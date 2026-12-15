@@ -49,6 +49,38 @@ describe("organisation deploy manifest cron entries", () => {
     },
   )
 
+  it("discovers paced fan-out composed below an organisation unit", () => {
+    const org = new Organisation({ name: "Test" })
+    const unit = new OrgUnit(org, "ops", {
+      name: "Operations",
+      type: "department",
+    })
+    const process = new Process(unit, "batch", {
+      name: "Batch",
+      purpose: "Test",
+    })
+    const manifest = () =>
+      parseOrganisationDeployManifest(
+        buildOrganisationDeployManifest({
+          org,
+          orgBundleSha256: "a".repeat(64),
+        }),
+      )
+    const addStep = (id: string, intervalMs?: number) =>
+      new NodeStep(process, id, {
+        forEach: {
+          items: () => Effect.succeed([]),
+          ...(intervalMs !== undefined && { intervalMs }),
+        },
+        output: {},
+        execute: () => Effect.succeed({}),
+      })
+    addStep("unpaced")
+    expect(manifest().hasPacedForEach).toBe(false)
+    addStep("paced", 3000)
+    expect(manifest().hasPacedForEach).toBe(true)
+  })
+
   it("emits organisation-declared executor descriptors as an opaque extension", () => {
     const org = new Organisation({ name: "Test Org" })
     const unit = new OrgUnit(org, "ops", {

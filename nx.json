@@ -14,17 +14,6 @@
       "!{projectRoot}/tsconfig.spec.json",
       "!{projectRoot}/src/test-setup.[jt]s"
     ],
-    "typecheck-default": [
-      "{workspaceRoot}/tsconfig.base.json",
-      "{projectRoot}/tsconfig.json",
-      "{projectRoot}/tsconfig.*.json",
-      "{projectRoot}/**/*.ts",
-      "{projectRoot}/**/*.tsx",
-      {
-        "dependentTasksOutputFiles": "**/*.(d.ts)",
-        "transitive": true
-      }
-    ],
     "sharedGlobals": [
       "{workspaceRoot}/package.json",
       "{workspaceRoot}/bun.lock",
@@ -38,7 +27,7 @@
     },
     {
       "plugin": "@nx/js/typescript",
-      "exclude": ["fixtures/external-plugins/*/host/**"],
+      "exclude": ["fixtures/**", "cli/pforg/**"],
       "options": {
         "compiler": "tsgo",
         "typecheck": {
@@ -118,9 +107,25 @@
     },
     "typecheck": {
       "cache": true,
-      "dependsOn": ["build", "^build"],
-      "inputs": ["typecheck-default"],
-      "outputs": []
+      "dependsOn": ["graphql-codegen", "^graphql-codegen"],
+      "inputs": [
+        "default",
+        "^default",
+        {
+          "dependentTasksOutputFiles": "**/*.ts"
+        }
+      ],
+      "outputs": [],
+      "options": {
+        "command": "bun check --no-script -b --declaration --emitDeclarationOnly --noEmitOnError false",
+        "cwd": "{projectRoot}"
+      },
+      "metadata": {
+        "description": "Check project references in memory, retaining types on errors to avoid cascading missing declarations.",
+        "help": {
+          "command": "bun check --help"
+        }
+      }
     },
     "@nx/esbuild:esbuild": {
       "cache": true,
@@ -184,6 +189,7 @@
           "@processfocus/plugin-google-drive",
           "@processfocus/plugin-posthog",
           "@processfocus/plugin-resend",
+          "@processfocus/plugin-resend-inbox",
           "@processfocus/plugin-xero"
         ],
         "projectsRelationship": "fixed"

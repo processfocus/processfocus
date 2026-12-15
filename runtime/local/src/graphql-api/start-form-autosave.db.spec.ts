@@ -36,7 +36,7 @@ import { cleanupTempPath } from "../../../../scripts/test-temp.mjs"
 import { DraftProcessEventsLive } from "../services/draft-process-events"
 import { expect, it } from "bun:test"
 
-it("saves successive start-form revisions and discards them on local Turso", async () => {
+it("reconciles concurrent start-form saves after discard on local Turso", async () => {
   const directory = await mkdtemp(join(tmpdir(), "pf-start-form-"))
   const databasePath = join(directory, "pf.db")
   const org = new Organisation({ name: "Start form" })
@@ -130,10 +130,27 @@ it("saves successive start-form revisions and discards them on local Turso", asy
             (row) => row.state,
           ),
         ).toEqual([changed.state])
+        yield* db.insert(dbSchema.user).values({
+          id: "usr-other",
+          provider: "test",
+          sub: "usr-other",
+          createdAt: time,
+        })
         const outsider = Effect.provideService(UserDetails, {
           id: "usr-other",
           by: "usr-other",
         })
+        const independent = {
+          ...created,
+          id: "pst-independent",
+          state: { title: "Private" },
+        }
+        expect(
+          (yield* push([{ newDocumentState: independent }]).pipe(
+            outsider,
+            at(24),
+          )).successful,
+        ).toMatchObject([{ id: independent.id, state: independent.state }])
         // Only an owner-scoped lookup can supply a master document to the
         // push resolver. A guessed ID must not expose data or make a write.
         expect(
@@ -171,6 +188,31 @@ it("saves successive start-form revisions and discards them on local Turso", asy
             (row) => row.deleted,
           ),
         ).toEqual([true])
+
+        // After discard two disconnected browsers both believe this is a first edit.
+        const attempts = ["left", "right"].map((title) => ({
+          ...created,
+          id: `pst-${title}`,
+          state: { title },
+        }))
+        const results = yield* Effect.forEach(
+          attempts,
+          (newDocumentState) => push([{ newDocumentState }]).pipe(at(40)),
+          { concurrency: "unbounded" },
+        )
+        const winners = results.flatMap((result) => result.successful)
+        expect(winners).toHaveLength(1)
+        const loser = attempts.find((attempt) => attempt.id !== winners[0]?.id)
+        expect(results.flatMap((result) => result.conflicts)).toMatchObject([
+          { id: loser?.id, deleted: true },
+        ])
+        const active = (yield* queries.pullDraftProcessExecution(
+          null,
+          10,
+        )).filter((row) => !row.deleted)
+        expect(active).toMatchObject([
+          { id: winners[0]?.id, state: winners[0]?.state },
+        ])
       }).pipe(
         Effect.provideService(UserDetails, { id: owner, by: owner }),
         at(0),

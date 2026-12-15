@@ -50,13 +50,7 @@ export function SwimlaneLabels({ nodes }: { nodes: Node[] }) {
                   aria-hidden
                   className="me-1 inline-block size-4 align-text-bottom"
                 />
-                {data.isSystem
-                  ? t("SYSTEM")
-                  : data.anonymousRoleName !== undefined
-                    ? t("Anonymous / {{role}}", {
-                        role: data.anonymousRoleName,
-                      })
-                    : data.roleName}
+                {data.roleName}
               </p>
               {data.responsibility && (
                 <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">

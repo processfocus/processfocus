@@ -30,7 +30,7 @@ import { Effect } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { createRemoteJWKSet, jwtVerify } from "jose"
 import type { AuthorizationState } from "../endpoints/types"
-import { OauthError } from "../error"
+import { OauthError, type revalidationFailureReasons } from "../error"
 import { generatePKCE } from "../pkce"
 import { getRelativeUrl } from "../request"
 import { errorJson } from "../response"
@@ -338,12 +338,15 @@ export function Oauth2Provider(
   const revalidationFailure = (
     options: ProviderOptions<Oauth2Result | Oauth2Properties>,
     clientCallback: Pick<AuthorizationState, "redirect_uri" | "state">,
-    error: string,
+    error: OauthErrorCode | "interaction_required",
+    reason: typeof revalidationFailureReasons[number],
     cookieToClear: "authorization" | "provider" = "authorization",
   ) =>
     Effect.gen(function* () {
+      yield* Effect.logWarning({ message: "Google revalidation failed", error, reason })
       const target = new URL(clientCallback.redirect_uri)
       target.searchParams.set("error", error)
+      target.searchParams.set("error_description", reason)
       if (clientCallback.state) target.searchParams.set("state", clientCallback.state)
       const unsetCookie = yield* options.deleteCookie(cookieToClear)
       return HttpServerResponse.redirect(target.toString(), { status: 302 }).pipe(
@@ -454,9 +457,9 @@ export function Oauth2Provider(
 
       // Callback state binds the two requests; the signed ID token proves
       // which Google account actually authorized.
-      if (provider.revalidation &&
+      if (revalidation && provider.revalidation &&
         claimsSubject(idTokenPayload) !== provider.revalidation.subject) {
-        return yield* Effect.fail(new OauthError("access_denied", "Unable to complete sign-in"))
+        return yield* revalidationFailure(options, revalidation, "access_denied", "subject_mismatch")
       }
 
       const tokenset: Oauth2Token = {
@@ -534,6 +537,7 @@ export function Oauth2Provider(
               options,
               revalidation,
               error instanceof OauthError ? error.error : "server_error",
+              "callback_failed",
             )
           : oauthCallbackFailureResponse("OAuth2 callback logic", error),
       ),
@@ -631,11 +635,18 @@ export function Oauth2Provider(
             provider?.redirect === callbackUrl)
 
         if (revalidation) {
-          if (!googleMatches || !provider?.revalidation || !provider.nonce ||
-            provider.state !== state ||
-            provider.revalidation.clientCallback.state !== revalidation.state ||
-            provider.revalidation.subject !== revalidation.googleRevalidationSubject) {
-            return yield* revalidationFailure(options, revalidation, "invalid_request")
+          // A missing revalidation record or nonce leaves no provider attempt to match.
+          if (!provider?.revalidation || !provider.nonce) {
+            return yield* revalidationFailure(options, revalidation, "invalid_request", "provider_mismatch")
+          }
+          if (provider.revalidation.subject !== revalidation.googleRevalidationSubject) {
+            return yield* revalidationFailure(options, revalidation, "invalid_request", "subject_mismatch")
+          }
+          if (!googleMatches || provider.revalidation.clientCallback.state !== revalidation.state) {
+            return yield* revalidationFailure(options, revalidation, "invalid_request", "transaction_mismatch")
+          }
+          if (provider.state !== state) {
+            return yield* revalidationFailure(options, revalidation, "invalid_request", "state_mismatch")
           }
           if (error) {
             const needsInteraction =
@@ -643,9 +654,10 @@ export function Oauth2Provider(
               error === "consent_required" || error === "account_selection_required"
             return yield* revalidationFailure(
               options, revalidation, needsInteraction ? "interaction_required" : toOauthErrorCode(error),
+              "provider_error",
             )
           }
-          if (!code) return yield* revalidationFailure(options, revalidation, "invalid_request")
+          if (!code) return yield* revalidationFailure(options, revalidation, "invalid_request", "missing_code")
           return yield* handleCallbackLogic(options, provider, code, revalidation)
         }
 
@@ -655,6 +667,7 @@ export function Oauth2Provider(
             options,
             provider.revalidation.clientCallback,
             "invalid_request",
+            "transaction_mismatch",
             "provider",
           )
         }

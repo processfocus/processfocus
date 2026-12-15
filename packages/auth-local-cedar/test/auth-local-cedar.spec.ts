@@ -2883,7 +2883,7 @@ when {
       ))
   })
 
-  describe("canDownloadFile with forbid policy (cloud/org style)", () => {
+  describe("canDownloadFile with forbid policy (cloud/backend style)", () => {
     // Forbid policy that explicitly denies non-owners
     const forbidDownloadPolicy = `
 // File owners can download their own files.

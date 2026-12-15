@@ -30,6 +30,7 @@ export const PUBLIC_SOURCE_PROJECT_ROOTS = [
   "fixtures/external-plugins/google-drive",
   "fixtures/external-plugins/posthog",
   "fixtures/external-plugins/resend",
+  "fixtures/external-plugins/resend-inbox",
   "fixtures/external-plugins/xero",
   "packages/audit",
   "packages/delegation",
@@ -90,6 +91,7 @@ export const PUBLIC_SOURCE_PROJECT_ROOTS = [
   "plugins/google-drive",
   "plugins/posthog",
   "plugins/resend",
+  "plugins/resend-inbox",
   "plugins/xero",
   "runtime/local",
 ] as const
@@ -101,9 +103,9 @@ export const PRIVATE_SOURCE_PROJECT_ROOTS = [
   "cloud/access-review-management-role",
   "cloud/bootstrap-aws-account",
   "cloud/management-billing-role",
-  "cloud/org",
-  "cloud/org/console",
-  "cloud/org/console-e2e",
+  "cloud/backend",
+  "cloud/console",
+  "cloud/console-e2e",
   "cloud/scripts",
   "examples/school",
   "examples/tbsnz",
@@ -133,6 +135,7 @@ export const PUBLICATION_ALLOWLIST = [
   "@processfocus/plugin-google-drive",
   "@processfocus/plugin-posthog",
   "@processfocus/plugin-resend",
+  "@processfocus/plugin-resend-inbox",
   "@processfocus/plugin-xero",
 ] as const
 
@@ -149,6 +152,7 @@ export const PUBLISHABLE_PROJECTS = {
   "plugins/google-drive": "@processfocus/plugin-google-drive",
   "plugins/posthog": "@processfocus/plugin-posthog",
   "plugins/resend": "@processfocus/plugin-resend",
+  "plugins/resend-inbox": "@processfocus/plugin-resend-inbox",
   "plugins/xero": "@processfocus/plugin-xero",
 } as const satisfies Partial<
   Record<
@@ -339,8 +343,8 @@ export const NON_GRAPH_DEPENDENCIES = [
   },
   {
     kind: "docker-context",
-    source: "cloud/org/src/docker/deploy-project/Dockerfile",
-    targetRoot: "cloud/org",
+    source: "cloud/backend/src/docker/deploy-project/Dockerfile",
+    targetRoot: "cloud/backend",
   },
 ] as const
 

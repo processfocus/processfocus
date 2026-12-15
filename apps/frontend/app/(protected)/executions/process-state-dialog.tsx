@@ -1,6 +1,8 @@
 "use client"
 
 import { useQuery } from "@tanstack/react-query"
+import { Schema } from "effect"
+import { useEffect, useState } from "react"
 import { CopyButton } from "@/components/copy-button"
 import { usePlatformTranslator } from "@/components/platform-locale-context"
 import {
@@ -10,8 +12,55 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { getDisplayErrorMessage } from "@/lib/errors/get-display-error-message"
 import { useGraphqlClient } from "@/lib/graphql/client-provider"
 import { fetchProcessStateForExecution } from "@/lib/graphql/execution-queries"
+
+// The authorised state query supplies bytes, never a public file URL.
+const executionPdf = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("pf.execution-pdf"),
+    status: Schema.Literal("verified"),
+    filename: Schema.String,
+    base64: Schema.String,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("pf.execution-pdf"),
+    status: Schema.Literal("manual"),
+    message: Schema.String,
+  }),
+])
+const isExecutionPdf = Schema.is(executionPdf)
+
+function ExecutionDocument({
+  document,
+}: {
+  document: typeof executionPdf.Type
+}) {
+  const t = usePlatformTranslator()
+  const [url, setUrl] = useState<string>()
+  const base64 = document.status === "verified" ? document.base64 : undefined
+  useEffect(() => {
+    if (!base64) return
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
+    const url = URL.createObjectURL(
+      new Blob([bytes], { type: "application/pdf" }),
+    )
+    setUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [base64])
+  if (document.status === "manual")
+    return <p role="status">{document.message}</p>
+  if (!url) return null
+  return (
+    <div className="mb-4 space-y-2">
+      <a href={url} download={document.filename} className="underline">
+        {t("Download PDF")} · {document.filename}
+      </a>
+      <iframe src={url} title={document.filename} className="h-[48vh] w-full" />
+    </div>
+  )
+}
 
 interface ProcessStateDialogProps {
   executionId: string
@@ -28,12 +77,31 @@ export function ProcessStateDialog({
 
   const client = useGraphqlClient()
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, isFetching, error } = useQuery({
     queryKey: ["processState", executionId],
     queryFn: () => fetchProcessStateForExecution(client, executionId),
     enabled: open,
+    gcTime: 0,
+    refetchOnMount: "always",
   })
-  const processStateJson = data == null ? null : JSON.stringify(data, null, 2)
+  const document =
+    data &&
+    typeof data === "object" &&
+    "executionDocument" in data &&
+    isExecutionPdf(data.executionDocument)
+      ? data.executionDocument
+      : undefined
+  const processStateJson =
+    data == null
+      ? null
+      : JSON.stringify(
+          data,
+          (key, value) =>
+            key === "executionDocument" && value === document
+              ? undefined
+              : value,
+          2,
+        )
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -66,7 +134,12 @@ export function ProcessStateDialog({
             <div className="text-red-600 dark:text-red-400">
               <p className="font-medium">{t("Error loading process state")}</p>
               <p className="text-sm">
-                {error instanceof Error ? error.message : t("Unknown error")}
+                {getDisplayErrorMessage(
+                  error,
+                  t("Unknown error"),
+                  t,
+                  "processState",
+                )}
               </p>
             </div>
           )}
@@ -79,6 +152,9 @@ export function ProcessStateDialog({
 
           {!isLoading && !error && processStateJson != null && (
             <>
+              {open && !isFetching && document && (
+                <ExecutionDocument document={document} />
+              )}
               <CopyButton
                 value={processStateJson}
                 label={t("Copy process state JSON")}

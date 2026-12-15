@@ -31,6 +31,10 @@ const FIXTURES: Record<
     fixture: "fixtures/external-plugins/resend",
     runtime: true,
   },
+  "@processfocus/plugin-resend-inbox": {
+    fixture: "fixtures/external-plugins/resend-inbox",
+    runtime: true,
+  },
   "@processfocus/plugin-xero": {
     fixture: "fixtures/external-plugins/xero",
   },
@@ -54,6 +58,7 @@ const pluginVersion = await packageVersion(
     "@processfocus/plugin-google-drive": "plugins/google-drive",
     "@processfocus/plugin-posthog": "plugins/posthog",
     "@processfocus/plugin-resend": "plugins/resend",
+    "@processfocus/plugin-resend-inbox": "plugins/resend-inbox",
     "@processfocus/plugin-xero": "plugins/xero",
   }[pluginName] ?? "",
 )

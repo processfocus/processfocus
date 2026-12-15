@@ -466,7 +466,7 @@ export const validateRuntimeHostDependencyFiles = (
           packageName,
           root:
             packageName === "@pf/cloud-org"
-              ? "cloud/org"
+              ? "cloud/backend"
               : `plugins/${packageName.slice("@processfocus/plugin-".length)}`,
           remediation:
             "Load implementations from the organisation artifact instead.",
@@ -527,7 +527,7 @@ export const validateExecutorDescriptorOwnership = (
     return CLOUD_ORG_EXECUTOR_IMPLEMENTATION_TOKENS.flatMap((token) =>
       file.content.includes(token)
         ? [
-            `${file.path} contains cloud-org executor implementation token ${token}. Keep descriptor identity, target policy, and executor-specific configuration in cloud/org/src/executor-descriptors.ts.`,
+            `${file.path} contains cloud-org executor implementation token ${token}. Keep descriptor identity, target policy, and executor-specific configuration in cloud/backend/src/executor-descriptors.ts.`,
           ]
         : [],
     )

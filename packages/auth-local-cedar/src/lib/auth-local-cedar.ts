@@ -42,6 +42,7 @@ import {
   SchemaParseError,
   type ServiceAccountPrincipalType,
   type StepResource,
+  type TriggerPrincipal,
   type UserPrincipal,
 } from "@pf/auth-policy"
 import { getRequestTime } from "@pf/request-time"
@@ -409,7 +410,8 @@ const executeAuthorizationCheck = (
   principal:
     | UserPrincipal
     | ServiceAccountPrincipalType
-    | PublicLinkPrincipalType,
+    | PublicLinkPrincipalType
+    | TriggerPrincipal,
 ): Effect.Effect<boolean, AuthorizationError> => {
   // Include the trusted owner entity as well as the Delegation's parent edge.
   // Do not replace an owner resource already supplied by the caller.
@@ -577,7 +579,8 @@ export const LocalCedarAuthorizationLive = Layer.effectContext(
       principal:
         | UserPrincipal
         | ServiceAccountPrincipalType
-        | PublicLinkPrincipalType,
+        | PublicLinkPrincipalType
+        | TriggerPrincipal,
       resource: StepResource,
       action: "complete" | "viewEmbeddedForm" | "publicCompletionCorrection",
       trusted?: CompletionContext | CronStartContext,
@@ -593,11 +596,13 @@ export const LocalCedarAuthorizationLive = Layer.effectContext(
         const inspecting =
           action !== "viewEmbeddedForm" && (yield* InspectingStep)
         const principalEntity =
-          "todoId" in principal
-            ? publicLinkPrincipalToEntity(principal)
-            : isServiceAccountPrincipal(principal)
-              ? serviceAccountPrincipalToEntity(principal)
-              : principalToEntity(principal)
+          "triggerId" in principal
+            ? { uid: principal.uid, attrs: {}, parents: [] }
+            : "todoId" in principal
+              ? publicLinkPrincipalToEntity(principal)
+              : isServiceAccountPrincipal(principal)
+                ? serviceAccountPrincipalToEntity(principal)
+                : principalToEntity(principal)
         return yield* executeAuthorizationCheck(
           {
             principal: principal.uid,

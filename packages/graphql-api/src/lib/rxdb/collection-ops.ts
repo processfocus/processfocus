@@ -95,6 +95,9 @@ export interface RxDbCollectionOps<
    */
   readonly getByIds: (ids: string[]) => Effect.Effect<Row[], Error, UserDetails>
 
+  /** Reserve the SQLite writer before reading state for a push. */
+  readonly requiresImmediateTransaction?: boolean
+
   /** Override checkpoint-based matching for collections with optimistic edits. */
   readonly matchesMaster?: (current: GraphQL, assumed: InsertInput) => boolean
 

@@ -14,14 +14,6 @@
         "{workspaceRoot}/scripts/finalize-sdk-distribution.ts"
       ]
     },
-    "typecheck": {
-      "executor": "nx:run-commands",
-      "options": {
-        "cwd": "{projectRoot}",
-        "command": "tsgo -p tsconfig.lib.json --noEmit"
-      },
-      "outputs": []
-    },
     "pack-check": {
       "executor": "nx:run-commands",
       "dependsOn": ["build"],

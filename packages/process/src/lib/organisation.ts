@@ -1,6 +1,7 @@
 import type { NotificationEmailLayer } from "@processfocus/runtime"
 import type { IConstruct } from "constructs"
 import type { BusinessCalendarConfig } from "@pf/business-calendar"
+import type { MaskingPolicy } from "@pf/form-schema"
 import {
   isDocumentStore,
   isForm,
@@ -17,6 +18,7 @@ import { type OrgUnit, OrgUnit as OrgUnitClass } from "./org-unit"
 import { type Process, Process as ProcessClass } from "./process"
 import type { StatsView } from "./stats-view"
 import type { Step } from "./step"
+import type { TableClassification } from "./table-classification"
 
 /**
  * Set of valid IANA timezone identifiers.
@@ -54,6 +56,10 @@ export interface OrganisationProps {
    * Full name of organisation.
    */
   readonly name: string
+  /** Require a masking policy at build time. Does not grant download access. */
+  readonly maskedDownloads?: boolean
+  readonly tableClassifications?: readonly TableClassification[]
+  readonly maskingPolicy?: MaskingPolicy
 
   /**
    * Shortened form.
@@ -105,6 +111,9 @@ export interface OrganisationProps {
  * ```
  */
 export class Organisation extends OrgUnitClass {
+  readonly maskedDownloads: boolean
+  readonly tableClassifications: readonly TableClassification[]
+  readonly maskingPolicy: MaskingPolicy | undefined
   readonly isOrganisation: true = true
   /**
    * IANA timezone identifier (e.g., "Europe/Amsterdam", "America/New_York").
@@ -139,6 +148,10 @@ export class Organisation extends OrgUnitClass {
       type: "organisation",
       ...(props.acronym !== undefined && { acronym: props.acronym }),
     })
+    this.tableClassifications = props.tableClassifications ?? []
+    this.maskingPolicy = props.maskingPolicy
+    this.maskedDownloads =
+      props.maskedDownloads === true || props.maskingPolicy !== undefined
     this.timeZone = timeZone
     this.platformRef = props.platformRef
     this.platformSource = props.platformSource

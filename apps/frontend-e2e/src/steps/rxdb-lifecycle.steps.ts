@@ -69,6 +69,68 @@ When(
   },
 )
 
+When("I discard the saved purchase request", async ({ page }) => {
+  const response = page.waitForResponse(isDraftPushResponse)
+  await page.getByRole("button", { name: "Discard", exact: true }).click()
+  expect(await (await response).json()).toMatchObject({
+    data: { pushDraftProcessExecution: [] },
+  })
+})
+
+Then(
+  "a competing first edit in another browser should reopen the winning purchase request",
+  async ({ page, browser, baseURL }) => {
+    if (!baseURL) throw new Error("Dashboard origin required")
+    const peer = await browser.newContext({ baseURL })
+    const release = Promise.withResolvers<void>()
+    try {
+      // Share the login only. The second browser has independent RxDB storage.
+      await peer.addCookies(await page.context().cookies())
+      const other = await peer.newPage()
+      const open = async () => {
+        await other.goto("/processes", { waitUntil: "domcontentloaded" })
+        await other
+          .locator("article")
+          .filter({ hasText: "Purchase Request" })
+          .getByRole("link", { name: "Start process" })
+          .first()
+          .click()
+      }
+      await open()
+      const item = other.getByRole("textbox", { name: "Item", exact: true })
+      await expect(item).toHaveValue("")
+      const pending = Promise.withResolvers<void>()
+      await other.route("**/graphql", async (route) => {
+        if (route.request().postData()?.includes("PushDraftProcessExecution")) {
+          pending.resolve()
+          await release.promise
+        }
+        await route.continue()
+      })
+      await item.fill("Competing edit")
+      await pending.promise
+      const winning = page.waitForResponse(isDraftPushResponse)
+      await page
+        .getByRole("textbox", { name: "Item", exact: true })
+        .fill("Winning edit")
+      expect(await (await winning).json()).toMatchObject({
+        data: { pushDraftProcessExecution: [] },
+      })
+      const losing = other.waitForResponse(isDraftPushResponse)
+      release.resolve()
+      expect(await (await losing).json()).toMatchObject({
+        data: { pushDraftProcessExecution: [{ deleted: true }] },
+      })
+      await other.getByRole("button", { name: "Close", exact: true }).click()
+      await open()
+      await expect(item).toHaveValue("Winning edit")
+    } finally {
+      release.resolve()
+      await peer.close()
+    }
+  },
+)
+
 When(
   "I record the current RxDB lifecycle and replication checkpoint",
   async ({ page, scenarioState }) => {

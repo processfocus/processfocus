@@ -13,11 +13,13 @@ import {
   generateCheckConstraintSql,
   generateCountViewBody,
   generateExistsSubquery,
+  generateFieldClassifications,
   generateIndexName,
   generateRelations,
   generateScalarSubquery,
   generateScalarSubqueryWithWhere,
   generateTypeExports,
+  referenceColumnName,
   toCamelCase,
   toSnakeCase,
   toTableName,
@@ -135,10 +137,7 @@ const generateColumn = (
     const referencedType = typeMap.get(attr.baseName)
     if (referencedType) {
       // This is a foreign key - length matches ID column
-      const columnName =
-        attr.baseName === attr.name
-          ? `${toSnakeCase(attr.name)}_id`
-          : `${toSnakeCase(attr.name)}`
+      const columnName = referenceColumnName(attr)
       let columnDef = `text("${columnName}", { length: ${ID_COLUMN_LENGTH} })`
 
       // Self-references must always be nullable (can't insert first row otherwise)
@@ -976,6 +975,7 @@ export const generateDrizzleSchema = (
       lines.push(...extendViews)
     }
 
+    lines.push(...generateFieldClassifications(program, typeMap, prefix))
     lines.push("// Type exports")
     for (const type of program.types) {
       const typeExports = generateTypeExports(type)

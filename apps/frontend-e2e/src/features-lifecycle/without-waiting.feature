@@ -8,4 +8,4 @@ Feature: Participant visibility and recovery of Without Waiting work
     When I repair the action and restart the execution in the browser
     Then the same execution retains its badge and scheduled work becomes ready
     When I open the lifecycle start form
-    Then I see the plain Submit action
+    Then I see the plain Start action

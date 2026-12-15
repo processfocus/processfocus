@@ -6,7 +6,7 @@ export function getDisplayErrorMessage(
   error: unknown,
   fallback: string,
   t: Translate,
-  context: "form" | "submission" = "form",
+  context: "form" | "submission" | "processState" = "form",
 ): string {
   if (error instanceof ClientError) {
     const gqlError = error.response.errors?.[0]
@@ -32,6 +32,7 @@ export function getDisplayErrorMessage(
     )
       return t("Internal server error")
     if (code === "NotAuthorized") {
+      if (context === "processState") return t("Not authorised")
       const message = gqlError?.message ?? ""
       if (message === "Process start is not available")
         return t("Process start is not available")
@@ -126,12 +127,27 @@ export function getDisplayErrorMessage(
       )
     if (code === "UNAUTHENTICATED")
       return t("Your session has expired. Sign in again.")
+    // The raw state inspector is a debugging view. Keep unmapped diagnostics
+    // there, without exposing them as user-facing form or submission errors.
+    if (context === "processState" && gqlError?.message) return gqlError.message
     console.error("GraphQL error shown with fallback message", {
       code,
       message: gqlError?.message,
     })
   }
 
+  if (context === "processState" && error instanceof Error && error.message) {
+    // Fetch has no standard network error code. Match only known browser
+    // messages so unrelated TypeErrors and unfamiliar diagnostics stay intact.
+    if (
+      error instanceof TypeError &&
+      (error.message === "Failed to fetch" ||
+        error.message === "NetworkError when attempting to fetch resource." ||
+        error.message === "Load failed")
+    )
+      return t("Failed to fetch data. Check your connection and try again.")
+    return error.message
+  }
   return fallback
 }
 

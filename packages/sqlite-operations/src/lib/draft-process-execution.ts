@@ -151,6 +151,15 @@ export const SqliteDraftProcessExecutionQueriesLive = Layer.effect(
           const requestTime = yield* getRequestTime()
           const userDetails = yield* getUserDetails()
 
+          const userId = userDetails.id
+          if (!userId) {
+            return yield* new UpdateDeletedDocumentError({
+              processStateId,
+              message:
+                "Draft process execution requires a persisted user owner",
+            })
+          }
+
           // Look up the step by path to get its id
           const stepResult = yield* db
             .select({ id: schema.step.id })
@@ -172,14 +181,31 @@ export const SqliteDraftProcessExecutionQueriesLive = Layer.effect(
             })
           }
 
+          const [active] = yield* db
+            .select({ id: schema.processState.id })
+            .from(schema.processState)
+            .where(
+              and(
+                eq(schema.processState.startedByUserId, userId),
+                eq(schema.processState.processId, processId),
+                eq(schema.processState._deleted, sql`0`),
+                isDraft,
+              ),
+            )
+            .limit(1)
+
+          // RxDB resolves conflicts by document ID. Retire the losing ID so
+          // queued edits also see a tombstone, never a second live document.
+          const lostRace = active !== undefined
           const inserted = yield* db
             .insert(schema.processState)
             .values({
               id: processStateId,
               processId,
               startStepId: stepRow.id,
-              state: state,
-              startedByUserId: userDetails.id,
+              state: lostRace ? {} : state,
+              _deleted: lostRace,
+              startedByUserId: userId,
               createdAt: requestTime,
               updatedAt: requestTime,
               createdBy: userDetails.by,
@@ -188,7 +214,7 @@ export const SqliteDraftProcessExecutionQueriesLive = Layer.effect(
             .onConflictDoNothing({ target: schema.processState.id })
             .returning({ id: schema.processState.id })
 
-          if (inserted.length === 0) {
+          if (lostRace || inserted.length === 0) {
             return yield* new UpdateDeletedDocumentError({
               processStateId,
               message: `Draft process execution already exists: ${processStateId}`,

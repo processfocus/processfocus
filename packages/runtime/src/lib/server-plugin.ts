@@ -51,6 +51,15 @@ export class WebhookCallbackError extends Data.TaggedError(
 export class WebhookCallbackHost extends Context.Service<
   WebhookCallbackHost,
   {
+    /** Accept only a verified event and the actual registered trigger object.
+     * Older v1 hosts without durable intake must not acknowledge delivery. */
+    readonly acceptTriggerEvent?: (
+      registration: { readonly triggerId: string },
+      event: {
+        readonly eventReference: string
+        readonly source: Readonly<Record<string, string>>
+      },
+    ) => Effect.Effect<string, WebhookCallbackError>
     readonly lookupDeferredTodo: (
       todoId: string,
     ) => Effect.Effect<DeferredTodoSnapshot | null, WebhookCallbackError>

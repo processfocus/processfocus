@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { collectSubFields } from "@graphql-tools/utils"
 import {
   type DocumentStoreError,
   DocumentStoreService,
@@ -22,7 +23,7 @@ import {
   Schema,
 } from "effect"
 import { SqlClient } from "effect/sql"
-import type { GraphQLResolveInfo } from "graphql"
+import { type GraphQLResolveInfo, getNamedType, isObjectType } from "graphql"
 import {
   prepareRoleSwitch,
   providerUserAuthorityVersion,
@@ -70,6 +71,7 @@ import {
   OAuthClientQueries,
   OrgQueries,
   type OrgUnitRow,
+  ProcessExecutionOperations,
   ProcessQueries,
   ProviderUserQueries,
   type ProviderUserRow,
@@ -123,12 +125,14 @@ import {
 } from "@pf/process"
 import {
   abandonExecution,
+  attemptResource,
   completeTodoFromChat,
   correctPublicCompletion,
   inspectPublicCompletion,
   inspectTodoForm,
   renewPublicCompletionInvitation,
   restartExecution,
+  retryFailedTrigger,
   submitPublicCompletion,
 } from "@pf/process-execution"
 import { canAbandonAnyStep } from "@pf/process-execution/authorization"
@@ -667,6 +671,29 @@ const validateInvitationMutationInput = (
       }),
     } satisfies InvitationValidationResult
   })
+
+const selectsTriggerHistory = (info: GraphQLResolveInfo) => {
+  const type = getNamedType(info.returnType)
+  if (!isObjectType(type)) return false
+  const { fields, patches } = collectSubFields(
+    info.schema,
+    info.fragments,
+    info.variableValues,
+    type,
+    [...info.fieldNodes],
+  )
+  // Field keys may be aliases. Keep deferred selections available too.
+  return (
+    patches.length > 0 ||
+    Array.from(fields.values()).some((nodes) =>
+      nodes.some(
+        ({ name }) =>
+          name.value === "triggerStarts" ||
+          name.value === "hasMoreTriggerStarts",
+      ),
+    )
+  )
+}
 
 export const systemSchema = Effect.gen(function* () {
   // Load system schema from the graphql-schema package using package exports
@@ -1746,6 +1773,7 @@ export const systemSchema = Effect.gen(function* () {
           readonly status?: string | null
         },
         context: UserContext,
+        info: GraphQLResolveInfo,
       ) =>
         Effect.gen(function* () {
           const executionOps = yield* ExecutionCollectionOps
@@ -1767,6 +1795,65 @@ export const systemSchema = Effect.gen(function* () {
                   : rows.filter((row) => row.execution.status === status),
               ),
           })
+          const attempts = yield* ProcessExecutionOperations
+          const auth = yield* AuthorizationService
+          const starts = selectsTriggerHistory(info)
+            ? yield* queryAuthorizedPage({
+                pagination,
+                queryRows: attempts.listAttempts,
+                authorizeRows: (rows) =>
+                  Effect.gen(function* () {
+                    const candidates = rows.filter(
+                      ({ attemptDetails: d }) =>
+                        d.status !== "Filtered" &&
+                        (!args.processPath ||
+                          d.processPath === args.processPath) &&
+                        (!status || status === d.status),
+                    )
+                    const linked = candidates
+                      .filter((r) => r.attemptDetails.status === "Started")
+                      .map((r) => r.id)
+                    const visible = linked.length
+                      ? yield* filterAuthorizedExecutionRows(
+                          principal,
+                          yield* executionOps.getByIds(linked),
+                        )
+                      : []
+                    return yield* Effect.filter(candidates, (row) =>
+                      row.attemptDetails.status === "Started"
+                        ? Effect.succeed(
+                            visible.some(
+                              (item) => item.execution.id === row.id,
+                            ),
+                          )
+                        : auth.canViewExecution(
+                            principal,
+                            attemptResource(row),
+                          ),
+                    )
+                  }),
+              })
+            : { nodes: [], hasNextPage: false }
+          const triggerStarts = yield* Effect.forEach(starts.nodes, (row) =>
+            Effect.gen(function* () {
+              const d = row.attemptDetails
+              return {
+                ...d,
+                id: row.id,
+                executionId: d.status === "Started" ? row.id : null,
+                nextAttemptAt:
+                  d.status === "Retrying" && row.nextAttemptAt
+                    ? DateTime.formatIso(row.nextAttemptAt)
+                    : null,
+                canRetry:
+                  d.status === "Failed" &&
+                  (yield* auth.canRestartExecution(
+                    principal,
+                    attemptResource(row),
+                  )),
+              }
+            }),
+          )
           const nodes = yield* Effect.all(
             page.nodes.map((row) => executionOps.mapToGraphql(row)),
             { concurrency: "unbounded" },
@@ -1774,6 +1861,8 @@ export const systemSchema = Effect.gen(function* () {
 
           return {
             ...page,
+            triggerStarts,
+            hasMoreTriggerStarts: starts.hasNextPage,
             nodes: nodes.map((execution) => ({
               id: execution.id,
               processPath: execution.processPath,
@@ -4064,6 +4153,11 @@ export const systemSchema = Effect.gen(function* () {
           ),
         ),
 
+      retryTriggerStart: (
+        _parent: unknown,
+        args: { readonly id: string },
+        context: UserContext,
+      ) => retryFailedTrigger(args.id, executionIdentity(context)),
       restartExecution: (
         _parent: unknown,
         args: { executionId: string },

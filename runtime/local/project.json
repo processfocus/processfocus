@@ -187,15 +187,6 @@
         "{workspaceRoot}/cli/pforg/package.json"
       ]
     },
-    "typecheck": {
-      "executor": "nx:run-commands",
-      "options": {
-        "cwd": "{projectRoot}",
-        "commands": ["tsgo -p tsconfig.json --noEmit"]
-      },
-      "inputs": ["typecheck-default"],
-      "dependsOn": ["^build"]
-    },
     "pack-check": {
       "executor": "nx:run-commands",
       "options": {
@@ -215,6 +206,32 @@
         "@processfocus/cli:build",
         "@processfocus/runtime:build"
       ]
+    },
+    "private-consumer": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": [
+        "pack-check",
+        {
+          "projects": [
+            "processfocus",
+            "@processfocus/runtime",
+            "@processfocus/hosting-contract",
+            "@processfocus/cloud-deploy",
+            "@processfocus/cli",
+            "@processfocus/plugin-posthog"
+          ],
+          "target": "pack-check"
+        }
+      ],
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/scripts/verify-local-dashboard.ts"
+      ],
+      "options": {
+        "command": "bun scripts/verify-local-dashboard.ts"
+      }
     },
     "nx-release-publish": {
       "executor": "@nx/js:release-publish",

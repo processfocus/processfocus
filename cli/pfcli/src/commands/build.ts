@@ -19,7 +19,15 @@ import {
   ARTIFACT_INVENTORY_VERSION,
 } from "@processfocus/runtime"
 import { Console, Effect, FileSystem } from "effect"
-import { extractPolicyFiles, extractSchemaFiles } from "@pf/auth-config"
+import {
+  extractPolicyFiles,
+  extractSchemaFiles,
+  processTriggerPolicies,
+} from "@pf/auth-config"
+import {
+  SYSTEM_MASKING_EXTENSION,
+  buildSystemMaskingPolicy,
+} from "@pf/drizzle-sqlite/system-masking"
 import {
   BROWSER_PLUGIN_ARTIFACT_MANIFEST_FILE,
   BROWSER_PLUGIN_ARTIFACT_MANIFEST_FORMAT,
@@ -27,6 +35,7 @@ import {
   type BrowserPluginArtifactEntry,
   type BrowserPluginArtifactManifest,
   type CustomGraphqlSchemaDefinition,
+  FormPolicyError,
   ORGANISATION_DEPLOY_MANIFEST_FILE,
   ORGANISATION_DEPLOY_MANIFEST_FORMAT,
   ORGANISATION_DEPLOY_MANIFEST_VERSION,
@@ -43,8 +52,10 @@ import {
 } from "@pf/process"
 import { BuildError, GraphqlSchemaError, PolicyFileError } from "../errors"
 import { CLI_PRODUCER } from "../producer"
+import { customTableSchema } from "../utils/custom-table-schema"
 import { validateFlows } from "../utils/validate-flows"
 import { buildBrowserForms } from "./build-browser-forms"
+import { PFCLI_SYSTEM_MIGRATIONS_FOLDER } from "./migrate"
 
 declare const PFCLI_DISTRIBUTION_BUILD: boolean
 
@@ -688,15 +699,39 @@ export const runBuild = (orgPath: string, outputDir = "dist") =>
     )
 
     const deployManifest = yield* Effect.try({
-      try: () =>
-        buildOrganisationDeployManifest({
+      try: () => {
+        const system = org.maskedDownloads
+          ? buildSystemMaskingPolicy(
+              orgBundleSha256,
+              absoluteOrgPath,
+              PFCLI_SYSTEM_MIGRATIONS_FOLDER,
+            )
+          : undefined
+        const manifest = buildOrganisationDeployManifest({
           org,
           orgBundleSha256,
+          migrations: system?.migrations,
+          ...(system?.migrations.organisation
+            ? customTableSchema(absoluteOrgPath, PFCLI_SYSTEM_MIGRATIONS_FOLDER)
+            : { physicalColumns: [] }),
           producer: CLI_PRODUCER,
-        }),
+        })
+        return system
+          ? {
+              ...manifest,
+              extensions: {
+                ...manifest.extensions,
+                [SYSTEM_MASKING_EXTENSION]: system,
+              },
+            }
+          : manifest
+      },
       catch: (error) =>
         new BuildError({
-          message: "Failed to generate deploy manifest",
+          message:
+            error instanceof FormPolicyError
+              ? error.message
+              : "Failed to generate deploy manifest",
           cause: error,
         }),
     })
@@ -935,7 +970,8 @@ export const runBuild = (orgPath: string, outputDir = "dist") =>
 
     const bundledOrgModule = yield* Effect.tryPromise({
       try: async (): Promise<unknown> =>
-        import(`${pathToFileURL(bundledPath).href}?sha256=${orgBundleSha256}`),
+        // Bun drops query keys on file: URLs; use the absolute path to reload changed bundles.
+        import(`${bundledPath}?sha256=${orgBundleSha256}`),
       catch: (error) =>
         new GraphqlSchemaError({
           message: "Failed to load bundled organisation schema generator",
@@ -996,13 +1032,38 @@ export const runBuild = (orgPath: string, outputDir = "dist") =>
     const defaultPoliciesPath = path.join(cedarPath, "policies.cedar")
     const defaultSchemaPath = path.join(cedarPath, "schema.cedarschema")
 
+    // Resolve all Cedar inputs from the same revision. Repeated builds can
+    // retain a cached source module even after the bundled model changes.
+    if (
+      typeof bundledOrgModule !== "object" ||
+      !bundledOrgModule ||
+      !("org" in bundledOrgModule) ||
+      !isOrganisation(bundledOrgModule.org)
+    )
+      return yield* new BuildError({ message: "Missing bundled Organisation" })
+    const cedarOrg = bundledOrgModule.org
+    const grants = yield* Effect.try({
+      try: () => processTriggerPolicies(cedarOrg),
+      catch: (cause) =>
+        new BuildError({
+          message: `Invalid Process Trigger configuration: ${cause}`,
+          cause,
+        }),
+    })
+    const withTriggerGrants = (content: string) =>
+      [content, ...grants].join("\n\n")
+
     // Copy default policies (atomic via temp+rename)
     const defaultPoliciesExist = yield* fs.exists(defaultPoliciesPath)
+    let packagedPolicies = defaultPoliciesExist
     if (defaultPoliciesExist) {
       const policiesContent = yield* fs.readFileString(defaultPoliciesPath)
       const policiesTargetPath = path.join(cedarOutputDir, "policies.cedar")
       const policiesTmpPath = path.join(cedarOutputDir, "policies.cedar.tmp")
-      yield* fs.writeFileString(policiesTmpPath, policiesContent)
+      yield* fs.writeFileString(
+        policiesTmpPath,
+        withTriggerGrants(policiesContent),
+      )
       yield* fs.rename(policiesTmpPath, policiesTargetPath)
       yield* Console.log(`✅ Copied: policies.cedar`)
     } else {
@@ -1025,7 +1086,7 @@ export const runBuild = (orgPath: string, outputDir = "dist") =>
     }
 
     // Copy custom policy files from organisation's PoliciesConfig
-    const customPolicyFiles = extractPolicyFiles(org)
+    const customPolicyFiles = extractPolicyFiles(cedarOrg)
     if (customPolicyFiles.length > 0) {
       yield* Console.log(
         `Found ${customPolicyFiles.length} custom policy file(s) in organisation`,
@@ -1055,14 +1116,26 @@ export const runBuild = (orgPath: string, outputDir = "dist") =>
         const fileName = path.basename(policyFile)
         const targetPath = path.join(cedarOutputDir, fileName)
         const tmpPath = path.join(cedarOutputDir, `${fileName}.tmp`)
-        yield* fs.writeFileString(tmpPath, policyContent)
+        // Hosted policies.cedar replaces the defaults. Keep only its own
+        // rules and the grants from the current registrations.
+        const content =
+          fileName === "policies.cedar"
+            ? withTriggerGrants(policyContent)
+            : policyContent
+        yield* fs.writeFileString(tmpPath, content)
         yield* fs.rename(tmpPath, targetPath)
+        if (fileName === "policies.cedar") packagedPolicies = true
         yield* Console.log(`✅ Copied custom policy: ${fileName}`)
       }
     }
+    if (grants.length > 0 && !packagedPolicies)
+      return yield* new BuildError({
+        message:
+          "Cannot package Process Trigger grants: restore the default policies.cedar or configure a custom policies.cedar",
+      })
 
     // Copy custom schema files from organisation's CustomEntitiesConfig
-    const customSchemaFiles = extractSchemaFiles(org)
+    const customSchemaFiles = extractSchemaFiles(cedarOrg)
     if (customSchemaFiles.length > 0) {
       yield* Console.log(
         `Found ${customSchemaFiles.length} custom schema file(s) in organisation`,

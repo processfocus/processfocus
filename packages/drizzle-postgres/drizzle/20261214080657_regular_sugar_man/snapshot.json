@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "5c1c4781-fe6e-4027-ab40-75372f5dbc5c",
+  "prevIds": [
+    "4255608c-703a-42c6-acb6-245ccebd4fdb"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "pf_process_state",
+        "state_writers"
+      ],
+      "writes": [
+        "s|col|public.pf_process_state.state_writers",
+        "n|col|public.pf_process_state.state_writers",
+        "e|col|public.pf_process_state.state_writers"
+      ],
+      "reads": [
+        "n|tbl|public.pf_process_state",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pf_process_state",
+        "name": "state_writers",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

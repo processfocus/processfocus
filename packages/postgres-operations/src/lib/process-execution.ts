@@ -1,11 +1,13 @@
-import { and, eq } from "drizzle-orm"
+import { and, desc, eq, lte } from "drizzle-orm"
 import { Effect, Layer } from "effect"
 import * as schema from "@pf/drizzle-postgres"
 import {
   ProcessExecutionOperations,
   StepNotFoundError,
+  decodeTriggerAttempt,
   getUserDetails,
   returnedRow,
+  stateWriterPatch,
 } from "@pf/graphql-db-operations"
 import { getRequestTime } from "@pf/request-time"
 import { TypedPostgresDrizzle } from "@pf/service-drizzle-postgres"
@@ -18,7 +20,56 @@ export const PostgresProcessExecutionOperationsLive = Layer.effect(
   Effect.gen(function* () {
     const db = yield* TypedPostgresDrizzle
 
+    const attempts = schema.triggerStartAttempt
+    const active = eq(attempts._deleted, false)
     return {
+      insertAttempt: (row) =>
+        db
+          .insert(attempts)
+          .values(row)
+          .onConflictDoNothing()
+          .returning({ id: attempts.id })
+          .pipe(Effect.map((rows) => rows.length === 1)),
+      updateAttempt: ({ id, attemptRevision, attemptDetails, nextAttemptAt }) =>
+        db
+          .update(attempts)
+          .set({
+            attemptRevision: attemptRevision + 1,
+            attemptDetails,
+            nextAttemptAt,
+          })
+          .where(
+            and(
+              active,
+              eq(attempts.id, id),
+              eq(attempts.attemptRevision, attemptRevision),
+            ),
+          )
+          .returning({ id: attempts.id })
+          .pipe(Effect.map((rows) => rows.length === 1)),
+      getAttempt: (id) =>
+        db
+          .select()
+          .from(attempts)
+          .where(and(active, eq(attempts.id, id)))
+          .pipe(Effect.map(([row]) => row && decodeTriggerAttempt(row))),
+      dueAttempts: (now) =>
+        db
+          .select()
+          .from(attempts)
+          .where(and(active, lte(attempts.nextAttemptAt, now)))
+          .orderBy(attempts.nextAttemptAt)
+          .limit(100)
+          .pipe(Effect.map((rows) => rows.map(decodeTriggerAttempt))),
+      listAttempts: ({ offset, limit }) =>
+        db
+          .select()
+          .from(attempts)
+          .where(active)
+          .orderBy(desc(attempts.createdAt), attempts.id)
+          .limit(limit)
+          .offset(offset)
+          .pipe(Effect.map((rows) => rows.map(decodeTriggerAttempt))),
       insertProcessState: (
         processId: string,
         startStepPath: string,
@@ -32,7 +83,7 @@ export const PostgresProcessExecutionOperationsLive = Layer.effect(
 
           // Look up the step by path to get its id
           const stepResult = yield* db
-            .select({ id: schema.step.id })
+            .select({ id: schema.step.id, roleId: schema.step.roleId })
             .from(schema.step)
             .where(
               and(
@@ -55,6 +106,10 @@ export const PostgresProcessExecutionOperationsLive = Layer.effect(
             .values({
               processId,
               startStepId: stepRow.id,
+              // Starting a System Step supplies input, not its output.
+              stateWriters: stepRow.roleId
+                ? stateWriterPatch(state, startStepPath)
+                : null,
               state,
               startedByUserId:
                 startedByExternalParticipantId === undefined

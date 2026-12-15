@@ -301,7 +301,7 @@ export const startLocalRuntime = async (
 
     if (options.build) {
       const app = stageDashboardSource(runtimeRoot, "production")
-      prepareDashboardInputs(app, env)
+      prepareDashboardInputs(app, env, "production")
       const build = spawn({
         command: dashboardNext(),
         args: ["build"],
@@ -321,7 +321,7 @@ export const startLocalRuntime = async (
     }
 
     if (devApp) {
-      prepareDashboardInputs(devApp, env)
+      prepareDashboardInputs(devApp, env, "development")
       const dashboard = spawn({
         command: dashboardNext(),
         args: [

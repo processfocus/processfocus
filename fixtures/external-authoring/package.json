@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.drizzle.json",
     "build": "bun build src/organisation.ts --outdir dist --target bun --external processfocus --external constructs --external effect --external validator",
     "validate": "bun dist/organisation.js",
     "cross-copy": "bun src/cross-copy.ts"
@@ -13,6 +13,7 @@
     "@processfocus/plugin-posthog": "0.1.0-next.0",
     "@processfocus/runtime": "0.1.0-next.0",
     "processfocus": "0.1.0-next.0",
+    "drizzle-orm": "1.0.0-rc.6",
     "constructs": "^10.8.1",
     "effect": "4.1.7",
     "react": "^19.2.7",

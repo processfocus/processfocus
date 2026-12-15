@@ -1,10 +1,7 @@
 import { Effect, Logger, Result, Schema } from "effect"
 import { CurrentStepJobContext } from "@pf/process"
 import { IssueAuthorisedSalesInvoiceInput } from "./identities"
-import {
-  XeroInvoice,
-  decodeIssueAuthorisedSalesInvoiceInput,
-} from "./xero-invoice"
+import { XeroInvoice, validateInvoice } from "./xero-invoice"
 import { makeXeroInvoiceTestPlugin } from "./xero-invoice-test"
 import { describe, expect, it } from "bun:test"
 
@@ -287,7 +284,7 @@ describe("XeroInvoice test Layer", () => {
       taxPercent: 15,
     })
     const input = await Effect.runPromise(
-      decodeIssueAuthorisedSalesInvoiceInput({
+      validateInvoice({
         customer: sampleInput.customer,
         shippingAddress: sampleInput.shippingAddress,
         currency: "NZD",
@@ -358,7 +355,7 @@ describe("XeroInvoice test Layer", () => {
         })
       }
       const input = await Effect.runPromise(
-        decodeIssueAuthorisedSalesInvoiceInput({
+        validateInvoice({
           customer: sampleInput.customer,
           shippingAddress: sampleInput.shippingAddress,
           currency: "NZD",
@@ -678,7 +675,7 @@ describe("XeroInvoice test Layer", () => {
 
     const first = await Effect.runPromise(issue(plugin.layer))
     const secondInput = await Effect.runPromise(
-      decodeIssueAuthorisedSalesInvoiceInput({
+      validateInvoice({
         ...sampleInput,
         reference: "ORD-1002",
         customer: {

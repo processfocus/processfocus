@@ -1,13 +1,20 @@
 import { createHash } from "node:crypto"
 import { Effect, type Schema } from "effect"
+import { CurrentPrincipal, TriggerPrincipal } from "@pf/auth-policy"
 import {
   ProcessQueries,
   type ProcessState,
   StepCompletionOperations,
   UserDetails,
 } from "@pf/graphql-db-operations"
-import { NotAuthorized } from "@pf/graphql-schema/errors"
-import { OrganisationProvider, isForm, normalizePath } from "@pf/process"
+import { InputValidationError, NotAuthorized } from "@pf/graphql-schema/errors"
+import {
+  OrganisationProvider,
+  type ProcessTrigger,
+  isForm,
+  normalizePath,
+  processTriggers,
+} from "@pf/process"
 import {
   checkScheduleModeAuthorization,
   checkStepAuthorization,
@@ -18,6 +25,7 @@ import {
   processStartTriggerForSession,
 } from "./lib/identity"
 import {
+  type TriggerAdmission,
   completeStep,
   startProcessExecution,
   startProcess as submitStartForm,
@@ -64,7 +72,74 @@ const resolveStart = (processPath: string) =>
     }
   })
 
-export const startProcess = (command: StartProcessCommand) =>
+export const startProcess = (command: StartProcessCommand) => runStart(command)
+
+/** Trusted adapter boundary. Event data is only ever submitted as process input. */
+export const startTriggeredProcess = <TInput extends object>(
+  registration: ProcessTrigger<TInput>,
+  input: NoInfer<TInput> & ProcessState,
+  eventReference: string,
+  admission?: TriggerAdmission,
+) =>
+  Effect.gen(function* () {
+    const { organisation } = yield* OrganisationProvider
+    const registrations = yield* Effect.try({
+      try: () => processTriggers(organisation),
+      catch: () =>
+        new NotAuthorized({
+          action: "start",
+          resource: "Process Trigger",
+          message: "Invalid Process Trigger configuration",
+        }),
+    })
+    const trigger = registrations.find(
+      (candidate) => candidate === registration,
+    )
+    if (!trigger)
+      return yield* new NotAuthorized({
+        action: "start",
+        resource: "Process Trigger",
+        message: "Process Trigger is not registered",
+      })
+    if (
+      typeof eventReference !== "string" ||
+      eventReference.length > 1024 ||
+      !eventReference.trim()
+    )
+      return yield* new InputValidationError({
+        errors: [
+          {
+            field: "eventReference",
+            message:
+              "Provide a non-blank event reference of at most 1024 UTF-16 code units",
+          },
+        ],
+      })
+    const principal = new TriggerPrincipal(trigger.triggerId)
+    const origin = { triggerId: trigger.triggerId, eventReference }
+    const result = yield* runStart(
+      {
+        processPath: trigger.start.process.node.path,
+        identity: { session: undefined, userId: undefined },
+        input,
+      },
+      principal,
+      admission,
+    ).pipe(
+      Effect.provideService(UserDetails, {
+        by: `pf:trigger:${JSON.stringify(origin)}`,
+        id: null,
+      }),
+      Effect.provideService(CurrentPrincipal, null),
+    )
+    return { ...result, origin }
+  })
+
+const runStart = (
+  command: StartProcessCommand,
+  trigger?: TriggerPrincipal,
+  admission?: TriggerAdmission,
+) =>
   Effect.gen(function* () {
     const { process, step, path, stepPath, cronStart } = yield* resolveStart(
       command.processPath,
@@ -73,7 +148,8 @@ export const startProcess = (command: StartProcessCommand) =>
       command.identity,
       stepPath,
       "complete",
-      cronStart ? { cronStart: true } : undefined,
+      cronStart && !trigger ? { cronStart: true } : undefined,
+      trigger,
     )
     yield* checkScheduleModeAuthorization(
       command.identity,
@@ -81,11 +157,17 @@ export const startProcess = (command: StartProcessCommand) =>
       command.withoutWaiting ?? false,
     )
     const options = {
+      ...(admission ? { admission, executionId: admission.attempt.id } : {}),
       ...(command.executionId === undefined
         ? {}
         : { executionId: command.executionId }),
       withoutWaiting: command.withoutWaiting ?? false,
-      ...(rolePath ? { completingRolePath: rolePath } : {}),
+      // For a Trigger the tested role describes the Step, not the actor.
+      ...(trigger
+        ? { triggerOrigin: trigger.triggerId }
+        : rolePath
+          ? { completingRolePath: rolePath }
+          : {}),
       trigger: processStartTriggerForSession(command.identity.session),
     }
     // GraphQL no-input starts omit input; the runner explicitly submits even {}.

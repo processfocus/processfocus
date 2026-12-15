@@ -1,5 +1,10 @@
+import * as crypto from "node:crypto"
 import { renderToStaticMarkup } from "react-dom/server"
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import {
+  SessionAuthorityThrottled,
+  sessionAuthorityRetryMessage,
+} from "@/lib/auth/session-authority-throttled"
 
 const host = "v4471.example.test"
 const origin = `https://${host}`
@@ -19,7 +24,7 @@ const query = {
 const registration = { client_name: "Test app", redirect_uris: [callback] }
 
 let requestHost: string
-let signedIn: boolean
+let sessionState: "signedIn" | "missing" | "throttled"
 const fetchIssuer = mock(async () => Response.json(registration))
 const human = {
   userId: "owner",
@@ -28,14 +33,36 @@ const human = {
   accessToken: "private-session-token",
 }
 mock.module("server-only", () => ({}))
+const connection = mock(async () => {})
+mock.module("next/server", () => ({ connection }))
+mock.module("@/lib/frontend-manifest-store", () => ({
+  getFrontendManifest: () => ({ organisation: { name: "Example Org" } }),
+}))
 mock.module("next/headers", () => ({
   headers: async () =>
-    new Headers({ host: requestHost, cookie: "private-cookie" }),
+    new Headers({
+      host: requestHost,
+      cookie: "private-cookie",
+      ...(sessionState !== "missing"
+        ? { "x-mcp-consent-user-id": human.userId }
+        : {}),
+    }),
 }))
-mock.module("@/lib/auth/session", () => ({
-  getSessionWithTokenAndExpiry: async () => (signedIn ? human : null),
+const getSessionWithTokenAndExpiry = mock(async () => {
+  if (sessionState === "throttled")
+    throw new SessionAuthorityThrottled({
+      message: sessionAuthorityRetryMessage,
+      retryAfter: "1",
+    })
+  return sessionState === "signedIn" ? human : null
+})
+mock.module("@/lib/auth/session", () => ({ getSessionWithTokenAndExpiry }))
+mock.module("@/lib/org-identity", () => ({
+  getOrgIdentity: mock(),
+  getRecoveryLocales: async () => ({ organisationLocale: "en" }),
 }))
 mock.module("@/lib/auth/issuer", () => ({
+  validateFrontendJwtIssuer: mock(),
   getIssuerUrl: () => origin,
   getFrontendAuthClientConfig: () => ({
     issuer: origin,
@@ -65,7 +92,8 @@ const originalEnvironment = new Map(
 beforeEach(() => {
   Object.assign(process.env, environment)
   requestHost = host
-  signedIn = true
+  sessionState = "signedIn"
+  getSessionWithTokenAndExpiry.mockClear()
   fetchIssuer.mockClear()
   fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(fetchIssuer, { preconnect: globalThis.fetch.preconnect }),
@@ -101,6 +129,8 @@ function expectWarning(
     message: "MCP OAuth request rejected",
     action: "mcpConsent",
     environment: "v4471",
+    organisation: "Example Org",
+    ...(sessionState !== "missing" ? { userId: human.userId } : {}),
     reason,
     requestId: expect.stringMatching(/^[a-f0-9-]{36}$/),
     ...(expectedId === "invalid" ? {} : { clientId: expectedId }),
@@ -112,6 +142,14 @@ test("consent rejects a different host before querying the issuer", async () => 
   expect(await render()).toContain("must be opened on the organisation")
   expect(fetchIssuer).not.toHaveBeenCalled()
   expectWarning("host_mismatch")
+})
+
+test("session throttling preserves OAuth rejection and only retries valid requests", async () => {
+  sessionState = "throttled"
+  expect(await render({ scope: "invalid" })).toContain("an invalid scope.")
+  expect(getSessionWithTokenAndExpiry).not.toHaveBeenCalled()
+  expectWarning("invalid_param:scope")
+  expect(await render()).toContain(sessionAuthorityRetryMessage)
 })
 
 test.each([
@@ -164,7 +202,7 @@ test("consent explains a failed connection to the issuer without logging the err
 })
 
 test("consent asks for sign-in when the session is missing", async () => {
-  signedIn = false
+  sessionState = "missing"
   expect(await render()).toContain(
     "Sign in with your own account to connect this app.",
   )
@@ -184,4 +222,16 @@ test("a signed-in user with a registered app reaches the Connect form", async ()
   expect(html).toContain("<form")
   expect(html).not.toContain(human.accessToken)
   expect(warning).not.toHaveBeenCalled()
+})
+
+test("consent does not generate a UUID when prerendering stops at connection", async () => {
+  const interruption = new Error("prerender interrupted")
+  connection.mockRejectedValueOnce(interruption)
+  const uuid = spyOn(crypto, "randomUUID")
+  try {
+    await expect(render()).rejects.toBe(interruption)
+    expect(uuid).not.toHaveBeenCalled()
+  } finally {
+    uuid.mockRestore()
+  }
 })
