@@ -35,7 +35,8 @@ jobs:
         "@processfocus/cli", "@processfocus/pforg", "@processfocus/hosting-contract", "@processfocus/cloud-deploy",
         "@processfocus/plugin-aws-lambda", "@processfocus/plugin-docker",
         "@processfocus/plugin-google-drive", "@processfocus/plugin-posthog",
-        "@processfocus/plugin-resend", "@processfocus/plugin-xero"]
+        "@processfocus/plugin-resend", "@processfocus/plugin-resend-inbox",
+        "@processfocus/plugin-xero"]
     steps:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

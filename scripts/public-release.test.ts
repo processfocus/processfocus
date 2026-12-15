@@ -41,6 +41,7 @@ test("the fixed group contains the publication packages", () => {
     "@processfocus/plugin-google-drive",
     "@processfocus/plugin-posthog",
     "@processfocus/plugin-resend",
+    "@processfocus/plugin-resend-inbox",
     "@processfocus/plugin-xero",
   ])
   expect(Object.keys(releaseConfiguration.groups)).toEqual(["public"])
