@@ -179,6 +179,11 @@ BEFORE UPDATE ON "pf_oauth_client"
 FOR EACH ROW
 EXECUTE FUNCTION update_updated_at_column();
 --> statement-breakpoint
+CREATE TRIGGER pf_trigger_start_attempt_updated_at_trigger
+BEFORE UPDATE ON "pf_trigger_start_attempt"
+FOR EACH ROW
+EXECUTE FUNCTION update_updated_at_column();
+--> statement-breakpoint
 CREATE TRIGGER pf_job_queue_updated_at_trigger
 BEFORE UPDATE ON "pf_job_queue"
 FOR EACH ROW

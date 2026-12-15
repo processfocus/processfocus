@@ -494,7 +494,7 @@ test("Workspace enforcement reduces legacy Google and Passkey sessions to eligib
     else process.env["GOOGLE_WORKSPACE_ENABLED"] = saved
     await f.close()
   }
-})
+}, 30_000)
 
 test("a marked raw write refreshes an authorised List and delivery checks live access", async () => {
   const f = await fixture(

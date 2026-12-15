@@ -5,6 +5,7 @@ import { StrictMode, act } from "react"
 import { createRoot } from "react-dom/client"
 import { PlatformLocaleContext } from "../components/platform-locale-context"
 import type { ProcessWorkflowQuery } from "../lib/generated/gql/graphql"
+import { getPlatformTranslator } from "../lib/platform-translations"
 import { createInitialLayout } from "../lib/workflow/layout"
 import { expect, mock, test } from "bun:test"
 
@@ -133,7 +134,10 @@ async function withWorkflowCanvas(
   const root = createRoot(container)
   try {
     async function renderWorkflow(readerLocale = "en") {
-      const { nodes, edges } = createInitialLayout(workflow)
+      const { nodes, edges } = createInitialLayout(
+        workflow,
+        getPlatformTranslator({ readerLocale }),
+      )
       await act(async () => {
         root.render(
           <StrictMode>

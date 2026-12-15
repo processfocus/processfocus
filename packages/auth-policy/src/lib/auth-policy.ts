@@ -19,6 +19,7 @@ import type {
   ServiceAccountPrincipal,
   ServiceAccountPrincipalType,
   StepResource,
+  TriggerPrincipal,
   UserPrincipal,
 } from "./types"
 
@@ -63,7 +64,8 @@ export class AuthorizationService extends Context.Service<
       principal:
         | UserPrincipal
         | ServiceAccountPrincipal
-        | PublicLinkPrincipalType,
+        | PublicLinkPrincipalType
+        | TriggerPrincipal,
       resource: StepResource,
       context?: CompletionContext | CronStartContext,
     ) => Effect.Effect<boolean, AuthorizationError, RequestTime>

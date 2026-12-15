@@ -3,6 +3,7 @@ import dutchMessages from "./platform-translations.nl.json"
 
 export interface PlatformLocales {
   readonly readerLocale?: string | null | undefined
+  readonly browserLocales?: readonly string[] | undefined
   readonly organisationLocale?: string | null | undefined
 }
 
@@ -16,6 +17,31 @@ function localeHierarchy(locale: string | null | undefined): string[] {
   } catch {
     return []
   }
+}
+
+function resolveLocales(
+  { readerLocale, browserLocales = [], organisationLocale }: PlatformLocales,
+  resources: Resource,
+) {
+  const languages: string[] = []
+  let locale: string | undefined
+  for (const preference of [
+    readerLocale,
+    ...browserLocales,
+    organisationLocale,
+  ]) {
+    const hierarchy = localeHierarchy(preference)
+    const supported = hierarchy.filter(
+      (language) => language === "en" || Object.hasOwn(resources, language),
+    )
+    if (!supported.length) continue
+    // Keep the first supported regional locale for Intl formatting.
+    locale ??= hierarchy[0]
+    languages.push(...supported)
+    // English source keys are complete, so never search lower preferences.
+    if (supported.includes("en")) break
+  }
+  return { languages, locale: locale ?? "en" }
 }
 
 export function createPlatformTranslations(
@@ -36,23 +62,9 @@ export function createPlatformTranslations(
   })
 
   // Bind the lookup order to the reader without changing the shared instance.
-  return ({ readerLocale, organisationLocale }) => {
-    const reader = localeHierarchy(readerLocale)
-    const organisation = localeHierarchy(organisationLocale)
-    // English source keys are complete; a regional reader uses the base
-    // language catalog but keeps the full locale for Intl formatting.
-    const languages = reader.includes("en")
-      ? reader
-      : [...reader, ...organisation]
-    const supported = [reader, organisation].find((hierarchy) =>
-      hierarchy.some(
-        (language) =>
-          language === "en" || i18n.hasResourceBundle(language, "translation"),
-      ),
-    )
-    return Object.assign(i18n.getFixedT(languages), {
-      locale: supported?.[0] ?? "en",
-    })
+  return (locales) => {
+    const { languages, locale } = resolveLocales(locales, resources)
+    return Object.assign(i18n.getFixedT(languages), { locale })
   }
 }
 
@@ -60,16 +72,6 @@ const catalogs = { nl: { translation: dutchMessages } }
 
 export const getPlatformTranslator = createPlatformTranslations(catalogs)
 
-export function platformLanguage({
-  readerLocale,
-  organisationLocale,
-}: PlatformLocales) {
-  return (
-    [
-      ...localeHierarchy(readerLocale),
-      ...localeHierarchy(organisationLocale),
-    ].find(
-      (language) => language === "en" || Object.hasOwn(catalogs, language),
-    ) ?? "en"
-  )
+export function platformLanguage(locales: PlatformLocales) {
+  return resolveLocales(locales, catalogs).languages[0] ?? "en"
 }

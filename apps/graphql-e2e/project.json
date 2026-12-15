@@ -2,6 +2,9 @@
   "name": "@pf/graphql-e2e",
   "tags": ["graphql-api"],
   "targets": {
+    "typecheck": {
+      "dependsOn": ["codegen", "@pf/graphql-schema:graphql-codegen"]
+    },
     "browser": {
       "executor": "nx:run-commands",
       "options": {

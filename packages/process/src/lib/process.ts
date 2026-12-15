@@ -219,6 +219,14 @@ export type InferFormSchemaType<T extends Schema.Struct.Fields | undefined> =
       : object
     : object
 
+// Start submissions are decoded by the execution command, before they become state.
+type FormStartInput<T extends Schema.Struct.Fields | undefined> =
+  T extends Schema.Struct.Fields
+    ? FlattenFields<T> extends infer F extends Schema.Struct.Fields
+      ? Schema.Struct.Encoded<F>
+      : object
+    : object
+
 // Resolve the correct state contribution type based on whether step is a Form.
 // Form steps use flattened submission types (wrappers removed from state).
 // Non-form steps use the raw schema type as-is.
@@ -296,7 +304,12 @@ export class Process extends Construct implements IProcessHolder {
     TIsForm extends true
       ? { [K in CamelCase<TId>]: FormStepMeta }
       : { [K in CamelCase<TId>]: StepMeta }
-  > {
+  > & {
+    /** A System Step consumes initial state before it produces the FlowPath state. */
+    readonly __startInput?: TIsForm extends true
+      ? FormStartInput<TOutput>
+      : TInitialState
+  } {
     if (initialStep.props.sla !== undefined) {
       throw new Error(
         `Start step "${initialStep.node.path}" in process "${this.node.path}" cannot have an SLA`,

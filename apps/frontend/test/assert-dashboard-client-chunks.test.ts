@@ -34,7 +34,7 @@ describe("Dashboard client chunk guard", () => {
     )
     writeFileSync(
       join(tempDir, ".open-next/assets/backend.js"),
-      'export const path = "cloud/org/src/schema/schema.ts"\n',
+      'export const path = "cloud/backend/src/schema/schema.ts"\n',
     )
     writeFileSync(
       join(tempDir, ".next/static/chunks/worker.js"),

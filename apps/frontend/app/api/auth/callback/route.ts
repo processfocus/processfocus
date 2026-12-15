@@ -12,6 +12,7 @@ import {
   requiresGoogleWorkspace,
   subjects,
 } from "@pf/auth-session"
+import { revalidationFailureReasons } from "@pf/openauth/error"
 import {
   getDummyBypassUserForAuthCallback,
   getLoginErrorForAuthCallback,
@@ -36,13 +37,37 @@ const constantTimeEqual = (a: string, b: string): boolean => {
   return first.length === second.length && timingSafeEqual(first, second)
 }
 
+const clientErrors = new Set([
+  "invalid_request",
+  "access_denied",
+  "interaction_required",
+  "login_required",
+  "consent_required",
+  "account_selection_required",
+])
+
+async function verifiedUserId(accessToken: string | undefined) {
+  if (!accessToken) return undefined
+  try {
+    const verified = await getAuthClient().verify(
+      subjects,
+      accessToken,
+      undefined,
+    )
+    return verified.err ? undefined : verified.subject.properties.userId
+  } catch {
+    // Diagnostics must not prevent the login redirect.
+    return undefined
+  }
+}
+
 export const GET = async (request: NextRequest) => {
   const searchParams = request.nextUrl.searchParams
   const code = searchParams.get("code")
   const error = searchParams.get("error")
   const errorDescription = searchParams.get("error_description")
   const returnedState = searchParams.get("state")
-  const { oauthState: OS } = getCookieNamesFromHost(
+  const { oauthState: OS, accessToken: AT } = getCookieNamesFromHost(
     request.headers.get("host") ?? "",
   )
   const stateCookie = request.cookies.get(OS)?.value
@@ -75,18 +100,46 @@ export const GET = async (request: NextRequest) => {
   }
 
   if (error || !code) {
+    // With no OAuth error, this branch means the callback omitted the code.
+    const clientError = !error || clientErrors.has(error)
+    const context = {
+      path: request.nextUrl.pathname,
+      projectId: process.env["PF_PROJECT_BALANCE_PROJECT_ID"],
+      error:
+        clientError ||
+        error === "server_error" ||
+        error === "temporarily_unavailable"
+          ? error
+          : "unknown",
+      hasErrorDescription: errorDescription !== null,
+      reason: revalidationFailureReasons.find(
+        (reason) => reason === errorDescription,
+      ),
+      stateCookieKind:
+        googleAttempt === null
+          ? "google-expired-invalid"
+          : googleAttempt
+            ? "google-valid"
+            : reauthentication
+              ? "reauthentication"
+              : stateCookie
+                ? "plain"
+                : "none",
+      stateMatched: Boolean(validState),
+      userId:
+        (await verifiedUserId(request.cookies.get(AT)?.value)) ??
+        (await verifiedUserId(reauthentication?.accessToken)),
+    }
+    if (clientError)
+      console.warn({ message: "Authentication failed", ...context })
+    else console.error({ message: "Authentication failed", ...context })
+
     if (googleAttempt) {
       if (!validState) return returnToLogin("invalid_state")
       return returnToLogin(
         error === "interaction_required" ? undefined : "auth_failed",
       )
     }
-    console.error({
-      message: "Authentication failed",
-      error,
-      errorDescription,
-      code,
-    })
     const loginError = getLoginErrorForAuthCallback(error)
     if (requiresGoogleWorkspace()) return returnToLogin(loginError)
     const loginUrl = new URL("/login", request.url)

@@ -1,5 +1,4 @@
 import { BaseEdge, EdgeLabelRenderer, type EdgeProps } from "@xyflow/react"
-import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { getWorkflowEdgeRoute } from "@/lib/workflow/edge-routing"
 
 type EdgeState =
@@ -57,9 +56,6 @@ interface WorkflowEdgeData {
   isHighlighted?: boolean
   isOnError?: boolean
   isDeadline?: boolean
-  deadlineName?: string
-  errorLabel?: string
-  elseLabel?: boolean
   isConditional?: boolean
   isScheduled?: boolean
   isConditionalAndScheduled?: boolean
@@ -85,7 +81,6 @@ export function WorkflowEdge({
   markerEnd,
   data,
 }: EdgeProps) {
-  const t = usePlatformTranslator()
   const edgeData = data as WorkflowEdgeData | undefined
   const edgeIndex = edgeData?.edgeIndex ?? 0
   const totalEdges = edgeData?.totalEdges ?? 1
@@ -173,17 +168,7 @@ export function WorkflowEdge({
             }}
             className="nodrag nopan"
           >
-            {edgeData?.deadlineName
-              ? t("Deadline: {{name}} (owner stays open)", {
-                  name: edgeData.deadlineName,
-                })
-              : edgeData?.errorLabel !== undefined
-                ? edgeData.errorLabel
-                  ? t("onError({{tags}})", { tags: edgeData.errorLabel })
-                  : t("onError")
-                : edgeData?.elseLabel
-                  ? t("else")
-                  : label}
+            {label}
           </div>
         </EdgeLabelRenderer>
       )}

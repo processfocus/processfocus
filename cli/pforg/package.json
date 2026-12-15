@@ -1,6 +1,6 @@
 {
   "name": "@processfocus/pforg",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "license": "SEE LICENSE IN LICENSE.md",
   "repository": {
     "type": "git",
@@ -12,6 +12,8 @@
     "pforg": "./dist/main.mjs"
   },
   "exports": {
+    "./command-reference.md": "./dist/command-reference.md",
+    "./pforg.usage.kdl": "./dist/pforg.usage.kdl",
     "./package.json": "./package.json"
   },
   "files": [

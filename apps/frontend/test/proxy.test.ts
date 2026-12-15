@@ -128,6 +128,31 @@ describe("proxy", () => {
     }
   })
 
+  test("consent diagnostics use the verified identity instead of a supplied header", async () => {
+    vi.spyOn(authClient, "getAuthClient").mockReturnValue(
+      createClient({
+        clientID: "proxy-test",
+        issuer,
+        jwksUri: "https://issuer.example.com/jwks",
+        fetch: async () => Response.json({ keys: [jwk] }),
+      }),
+    )
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json({ data: { __typename: "Query" } }),
+    )
+    const response = await proxy(
+      new NextRequest("https://example.com/act-on-behalf/connect", {
+        headers: {
+          cookie: `access_token=${accessJwt()}`,
+          "x-mcp-consent-user-id": "spoofed",
+        },
+      }),
+    )
+    expect(
+      response.headers.get("x-middleware-request-x-mcp-consent-user-id"),
+    ).toBe("user-123")
+  })
+
   test("preserves the session when a newly rotated key cannot be fetched until the cooldown ends", async () => {
     const jwksUri = "https://same-colour.example.test/.well-known/jwks.json"
     const keys = [jwk]

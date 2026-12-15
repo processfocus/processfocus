@@ -9,9 +9,6 @@ import {
 export const PlatformLocaleContext = createContext<PlatformLocales>({})
 
 export function usePlatformTranslator() {
-  const { readerLocale, organisationLocale } = useContext(PlatformLocaleContext)
-  return useMemo(
-    () => getPlatformTranslator({ readerLocale, organisationLocale }),
-    [readerLocale, organisationLocale],
-  )
+  const locales = useContext(PlatformLocaleContext)
+  return useMemo(() => getPlatformTranslator(locales), [locales])
 }

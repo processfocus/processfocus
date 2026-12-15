@@ -34,15 +34,7 @@
       "dependsOn": []
     },
     "typecheck": {
-      "executor": "nx:run-commands",
-      "options": {
-        "cwd": "{projectRoot}",
-        "command": "tsgo --build --emitDeclarationOnly"
-      },
-      "dependsOn": [
-        "@pf/frontend-endpoints:build",
-        "@pf/graphql-schema:graphql-codegen"
-      ]
+      "dependsOn": ["@pf/graphql-schema:graphql-codegen"]
     },
     "e2e": {
       "dependsOn": ["build", "@pf/graphql-schema:graphql-codegen"],

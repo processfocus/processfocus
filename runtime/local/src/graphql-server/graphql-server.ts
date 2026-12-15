@@ -28,11 +28,7 @@ import {
   CedarPoliciesProvider,
   OrgCedarPoliciesProvider,
 } from "@pf/auth-config"
-import {
-  LocalCedarAuthorizationLive,
-  LocalCedarConfigHotReload,
-  LocalCedarConfigStatic,
-} from "@pf/auth-local-cedar"
+import { LocalCedarAuthorizationLive } from "@pf/auth-local-cedar"
 import { CurrentPrincipal, type ProviderUserPrincipal } from "@pf/auth-policy"
 import { LOCAL_SQLITE_BUSY_TIMEOUT_MS } from "@pf/db-info"
 import { DelegationSessionServiceIsolated } from "@pf/delegation/authorization"
@@ -90,6 +86,7 @@ import {
 } from "../services/local-document-store"
 import { LocalQueueServiceLive } from "../services/local-queue-service"
 import { makeLocalSqlClientLayer } from "../services/local-sql-client-layer"
+import { organisationCedarConfig } from "../services/organisation-cedar"
 import { LocalPolicyRevisionPublisherLive } from "../services/policy-revision"
 import { DEFAULT_GRAPHQL_PORT, GRAPHQL_PORT_FILE } from "../services/port-file"
 import { ProcessEventsLive } from "../services/process-events"
@@ -103,37 +100,6 @@ import {
 
 // This entrypoint also runs directly, without the local runtime supervisor.
 process.env["PF_RUNTIME_MODE"] = "local"
-
-/**
- * Create the authorization layer based on CedarPoliciesProvider configuration.
- * If the org has custom policies via PoliciesConfig, sets up file watching for hot reload.
- * Otherwise uses the default policies.
- */
-const makeAuthorizationLayer = (
-  policyPaths: readonly string[],
-  schemaPaths: readonly string[],
-) => {
-  if (policyPaths.length > 0) {
-    // Use hot reload config - watches custom policies and merges with defaults
-    // Pass "/" as basePath since paths are already absolute
-    const hotReloadConfig = LocalCedarConfigHotReload(
-      "/",
-      policyPaths,
-      schemaPaths,
-    )
-    return LocalCedarAuthorizationLive.pipe(
-      Layer.provide(LocalPolicyRevisionPublisherLive),
-      Layer.provideMerge(hotReloadConfig),
-    )
-  }
-
-  // No custom policies - use static default config (with optional custom schemas)
-  const staticConfig = LocalCedarConfigStatic(undefined, schemaPaths)
-  return LocalCedarAuthorizationLive.pipe(
-    Layer.provide(LocalPolicyRevisionPublisherLive),
-    Layer.provideMerge(staticConfig),
-  )
-}
 
 /**
  * CLI configuration service for local development.
@@ -325,9 +291,15 @@ const main = Effect.gen(function* () {
     maxFileSize: 100 * 1024 * 1024,
   })
 
-  const AuthorizationLive = makeAuthorizationLayer(
-    cedarPolicies.policyPaths,
-    cedarPolicies.schemaPaths,
+  const AuthorizationLive = LocalCedarAuthorizationLive.pipe(
+    Layer.provide(LocalPolicyRevisionPublisherLive),
+    Layer.provideMerge(
+      organisationCedarConfig(
+        orgProvider.organisation,
+        cedarPolicies.policyPaths,
+        cedarPolicies.schemaPaths,
+      ),
+    ),
   )
 
   // TodoSummaryComputationLive needs SqliteGraphqlDbOperationsLive and OrganisationProvider

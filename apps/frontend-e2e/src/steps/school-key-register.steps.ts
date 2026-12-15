@@ -141,7 +141,7 @@ When(
       await actor
         .getByRole("textbox", { name: "Reason", exact: true })
         .fill(reason)
-      await actor.getByRole("button", { name: "Submit", exact: true }).click()
+      await actor.getByRole("button", { name: "Start", exact: true }).click()
       await expect(actor).toHaveURL(/\/executions\/|\/processes$/, {
         timeout: 15_000,
       })

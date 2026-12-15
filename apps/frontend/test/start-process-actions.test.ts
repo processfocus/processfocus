@@ -9,10 +9,10 @@ describe("getNoSchemaStartActionLabels", () => {
     })
   })
 
-  test("keeps the existing labels when fields are present", () => {
+  test("uses Start and Discard when fields are present", () => {
     expect(getNoSchemaStartActionLabels(2)).toEqual({
       cancelLabel: "Discard",
-      submitLabel: "Done",
+      submitLabel: "Start",
     })
   })
 })

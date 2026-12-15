@@ -5,6 +5,7 @@ import {
   ProjectWorkloadPermissionSchema,
   ProjectWorkloadSchema,
   WorkloadTrustConfigSchema,
+  isProjectOwnedTrust,
 } from "@pf/auth-config/runtime"
 import { type ServiceAccountSession, subjects } from "@pf/auth-session"
 import {
@@ -244,7 +245,11 @@ export const makeWorkloadExchange: Effect.Effect<
         )
           return yield* rejected()
         if (purpose !== undefined) {
-          if (!registration.permissions.includes(purpose))
+          if (
+            !registration.permissions.some(
+              (permission) => permission === purpose,
+            )
+          )
             return yield* rejected()
           const userId = yield* db.upsertM2MUser(client.clientId, now)
           const expiresAt = DateTime.toEpochMillis(now) + 15 * 60_000
@@ -283,14 +288,8 @@ export const makeWorkloadExchange: Effect.Effect<
       const matches = []
       for (const client of clients) {
         if (client.workloadTrust == null || client.secretHash !== "") continue
-        if (
-          Option.isSome(
-            Schema.decodeUnknownOption(ProjectWorkloadSchema)(
-              client.workloadTrust,
-            ),
-          )
-        )
-          continue
+        // Legacy project-wide registrations are invalid, not configured clients.
+        if (isProjectOwnedTrust(client.workloadTrust)) continue
         const config = yield* Schema.decodeUnknownEffect(
           WorkloadTrustConfigSchema,
         )(client.workloadTrust)

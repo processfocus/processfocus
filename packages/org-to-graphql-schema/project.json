@@ -13,12 +13,8 @@
     "typecheck": {
       "executor": "nx:run-commands",
       "options": {
-        "cwd": "{projectRoot}",
-        "commands": ["tsgo -p tsconfig.spec.json --noEmit"]
-      },
-      "outputs": [],
-      "dependsOn": ["build"],
-      "cache": true
+        "args": "tsconfig.spec.json"
+      }
     },
     "test": {
       "executor": "nx:run-commands",

@@ -2270,7 +2270,7 @@ try {
           "input[name=request]",
           `${width} genuine delegated browser submission`,
         ],
-        ["find", "role", "button", "click", "--name", "Submit", "--exact"],
+        ["find", "role", "button", "click", "--name", "Start", "--exact"],
         ["wait", "--url", "**/processes"],
       )
       record(

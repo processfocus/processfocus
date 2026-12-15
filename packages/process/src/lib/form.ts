@@ -894,6 +894,8 @@ export class Form<
     | ((state: TState, ctx: FlowContext<TSteps>, item: TItem) => AssigneeResult)
     | undefined
 
+  declare readonly itemSchema?: Schema.Top
+
   /**
    * The forEach items function, stored for runtime execution.
    * Undefined when no forEach is configured.
@@ -1163,6 +1165,7 @@ export class Form<
     }
 
     if (props.forEach) {
+      if (props.forEach.itemSchema) this.itemSchema = props.forEach.itemSchema
       this._forEachItemsFn = props.forEach.items
       // Override brand property for cross-bundle detection
       ;(this as { hasForEach: boolean }).hasForEach = true

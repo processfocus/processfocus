@@ -1,5 +1,6 @@
 import { Schema } from "effect"
 import isEmail from "validator/lib/isEmail"
+import { DataClass, Sensitivity } from "./classification"
 import { FormEmailInput, FormPlatformMessage } from "./form-annotations"
 import { type FieldOptions, applyFieldAnnotations } from "./form-schema"
 
@@ -49,4 +50,10 @@ export const EmailField = (
   applyFieldAnnotations(Email, {
     autoComplete: options?.autoComplete ?? "email",
     ...options,
+    classification: options?.classification ?? DataClass.Email,
+    sensitivity:
+      options?.sensitivity ??
+      (typeof options?.classification === "object"
+        ? options.classification.sensitivity
+        : Sensitivity.Personal),
   })

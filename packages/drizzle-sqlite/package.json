@@ -10,6 +10,7 @@
       "import": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./system-masking": "./src/system-masking.ts",
     "./migrations-path": {
       "types": "./src/migrations-path.ts",
       "import": "./src/migrations-path.ts",
@@ -29,6 +30,7 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
+    "@pf/process": "workspace:*",
     "drizzle-orm": "^1.0.0-rc.6",
     "effect": "4.1.7",
     "ulidx": "^2.4.1"

@@ -63,6 +63,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   // without providers — crashing client components that depend on them.
   // With the header the layout can redirect to /login instead.
   const requestHeaders = new Headers(request.headers)
+  requestHeaders.delete("x-mcp-consent-user-id")
   requestHeaders.set("x-pathname", pathname)
   requestHeaders.set("x-dashboard-return-to", dashboardReturnTo(request))
 
@@ -166,6 +167,13 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
       ))
     )
       return rejected(tokens !== undefined)
+    if (pathname === "/act-on-behalf/connect") {
+      // Forward the admitted identity for diagnostics only.
+      requestHeaders.set(
+        "x-mcp-consent-user-id",
+        encodeURIComponent(verified.subject.properties.userId),
+      )
+    }
   } catch (error) {
     let response: NextResponse
     if (isOAuthUnavailableError(error))

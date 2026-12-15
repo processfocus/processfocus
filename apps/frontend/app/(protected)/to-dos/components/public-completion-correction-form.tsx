@@ -231,7 +231,12 @@ export function PublicCompletionCorrectionForm({
       <EffectSchemaForm
         schema={publicCompletionCorrectionForm}
         requestData={{
-          presentation: { correctedEmail: { label: t("Corrected email") } },
+          presentation: {
+            correctedEmail: {
+              label: t("Corrected email"),
+              description: t("A valid email address"),
+            },
+          },
           originalValues: {},
           inaccessible: [],
         }}

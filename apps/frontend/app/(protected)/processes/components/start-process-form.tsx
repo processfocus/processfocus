@@ -3,7 +3,14 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec"
 import type { Collection } from "@tanstack/db"
 import { Schema } from "effect"
-import { Suspense, use, useCallback, useRef } from "react"
+import {
+  Suspense,
+  use,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react"
 import type { FieldError, FormActionsContext } from "@pf/form"
 import { EffectSchemaForm } from "@pf/form/effect-schema-form"
 import type { FormRequestData } from "@pf/form-schema"
@@ -249,6 +256,13 @@ export function StartProcessForm(props: StartProcessFormProps) {
 function StartProcessWithDraft(props: StartProcessFormProps) {
   const t = usePlatformTranslator()
 
+  // Next can hide this route instead of unmounting it. Reopen from saved
+  // values rather than retaining the previous inputs and discard/submit flags.
+  const [opening, setOpening] = useState(0)
+  useLayoutEffect(() => {
+    return () => setOpening((previous) => previous + 1)
+  }, [])
+
   const { collectionPromise, db, initialSync, retryInitialSync } =
     useDraftProcessCollection()
   const draftCollection = use(collectionPromise)
@@ -266,6 +280,7 @@ function StartProcessWithDraft(props: StartProcessFormProps) {
   const draft = findProcessDraft(draftCollection, props.processId)
   return (
     <StartProcessFormInner
+      key={opening}
       {...props}
       draftCollection={draftCollection}
       storageKey={

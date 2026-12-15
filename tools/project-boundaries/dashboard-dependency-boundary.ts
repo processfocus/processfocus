@@ -16,7 +16,7 @@ type BoundaryNode = Pick<ProjectGraphProjectNode, "name"> & {
 const isConcreteDashboardDependency = (
   node: ProjectGraphProjectNode,
 ): boolean =>
-  node.data.root === "cloud/org" || node.data.root.startsWith("plugins/")
+  node.data.root === "cloud/backend" || node.data.root.startsWith("plugins/")
 
 export const validateDashboardDependencyGraph = (
   graph: ProjectGraph,
@@ -32,7 +32,7 @@ export const validateDashboardDependencyGraph = (
 
 const isConsolePluginDependency = (node: ProjectGraphProjectNode): boolean =>
   node.data.root === "apps/frontend" ||
-  node.data.root === "cloud/org" ||
+  node.data.root === "cloud/backend" ||
   node.data.root === "packages/frontend-manifest" ||
   node.data.root === "packages/frontend-plugin-host" ||
   node.data.root.startsWith("plugins/")
@@ -54,9 +54,9 @@ const REQUIRED_COMPOSED_BUILD_INPUTS = [
 ] as const
 
 const FORBIDDEN_PRIVATE_COMPOSED_BUILD_INPUTS = [
-  "{workspaceRoot}/cloud/org/frontend-plugins",
-  "{workspaceRoot}/cloud/org/src/register-environment-usage-costs-client.tsx",
-  "{workspaceRoot}/cloud/org/src/register-access-review-evidence-client.tsx",
+  "{workspaceRoot}/cloud/backend/frontend-plugins",
+  "{workspaceRoot}/cloud/backend/src/register-environment-usage-costs-client.tsx",
+  "{workspaceRoot}/cloud/backend/src/register-access-review-evidence-client.tsx",
 ] as const
 
 export const validateComposedDashboardBuildInputs = (

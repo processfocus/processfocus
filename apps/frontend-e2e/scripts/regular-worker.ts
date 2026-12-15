@@ -5,6 +5,7 @@ import { cp, mkdtemp, symlink, writeFile } from "node:fs/promises"
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { createInterface } from "node:readline"
 import { setTimeout as delay } from "node:timers/promises"
 import { promisify } from "node:util"
 import { cleanupTempPath } from "../../../scripts/test-temp.mjs"
@@ -28,6 +29,7 @@ export async function withRegularRuntime(
   use: (url: string) => Promise<void>,
 ): Promise<void> {
   const org = await mkdtemp(join(tmpdir(), "pf-temp-org-demo-"))
+  let consentPrerenderError: string | undefined
   const services = new Map<
     string,
     { child: ReturnType<typeof spawn>; closed: Promise<void> }
@@ -97,8 +99,22 @@ export async function withRegularRuntime(
       const child = spawn(cmd, args, {
         cwd: org,
         env: { ...env, ...extra },
-        stdio: "ignore",
+        stdio: name === "Dashboard" ? ["ignore", "ignore", "pipe"] : "ignore",
       })
+      if (child.stderr) {
+        let consentRoute = false
+        createInterface({ input: child.stderr }).on("line", (line) => {
+          if (line.includes('Route "')) {
+            consentRoute = line.includes('Route "/act-on-behalf/connect"')
+          }
+          if (consentRoute && line.includes("Learn more:")) {
+            consentPrerenderError ??= line.match(
+              /blocking-prerender-[\w-]+/,
+            )?.[0]
+            consentRoute = false
+          }
+        })
+      }
       const closed = new Promise<void>((done) =>
         child.once("close", () => done()),
       )
@@ -186,4 +202,8 @@ export async function withRegularRuntime(
       await cleanupTempPath(org)
     }
   }
+  if (consentPrerenderError)
+    throw new Error(
+      `Next.js reported ${consentPrerenderError} for /act-on-behalf/connect`,
+    )
 }

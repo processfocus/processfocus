@@ -13,6 +13,6 @@ export const getNoSchemaStartActionLabels = (
 
   return {
     cancelLabel: t("Discard"),
-    submitLabel: t("Done"),
+    submitLabel: t("Start"),
   }
 }

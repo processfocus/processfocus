@@ -18,10 +18,7 @@ import {
   type IssueAuthorisedSalesInvoiceInput,
   IssuedSalesInvoiceLine,
 } from "./identities"
-import {
-  XeroInvoice,
-  decodeIssueAuthorisedSalesInvoiceInput,
-} from "./xero-invoice"
+import { XeroInvoice, validateInvoice } from "./xero-invoice"
 
 export const xeroInvoiceOutput = {
   invoiceId: Schema.String,
@@ -90,7 +87,7 @@ export class XeroInvoiceStep<
     XeroInvoice | CurrentStepJobContext
   > {
     return Effect.gen({ self: this }, function* () {
-      const decoded = yield* decodeIssueAuthorisedSalesInvoiceInput(input)
+      const decoded = yield* validateInvoice(input)
       const xero = yield* XeroInvoice
       return yield* xero.issueAuthorisedSalesInvoice(decoded)
     })

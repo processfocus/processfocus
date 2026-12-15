@@ -30,13 +30,8 @@
     "typecheck": {
       "executor": "nx:run-commands",
       "options": {
-        "cwd": "{projectRoot}",
-        "commands": [
-          "tsgo -p tsconfig.app.json --noEmit",
-          "tsgo -p tsconfig.fixtures.json --noEmit"
-        ]
-      },
-      "dependsOn": ["^build"]
+        "command": "bun check --no-script -b --emitDeclarationOnly --noEmitOnError false && bun check --no-script -b --emitDeclarationOnly --noEmitOnError false tsconfig.fixtures.json"
+      }
     },
     "drizzle-generate": {
       "executor": "nx:run-commands",

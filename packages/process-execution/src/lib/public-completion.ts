@@ -597,6 +597,7 @@ export const correctPublicCompletion = ({
       yield* stepCompletionOps.updateProcessState(
         processStateData.processStateId,
         patch,
+        todo.targetStepPath,
       )
       yield* clearCorrectionRequired
       yield* reissueInvitation
@@ -610,6 +611,7 @@ export const correctPublicCompletion = ({
       yield* stepCompletionOps.updateProcessState(
         processStateData.processStateId,
         patch,
+        todo.targetStepPath,
       )
       // Without transactional queueing, enqueue before clearing the correction
       // so a failed enqueue leaves the provider-facing correction flow intact.

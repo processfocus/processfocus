@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto"
-import { Effect, Option } from "effect"
+import { Effect, Option, Schema } from "effect"
+import {
+  ProjectWorkloadSchema,
+  isProjectOwnedTrust,
+} from "@pf/auth-config/runtime"
 import type { ServiceAccountSession } from "@pf/auth-session"
 import {
   AuthenticationDatabase,
@@ -36,6 +40,8 @@ export const checkWorkloadDeploymentAuthority = (
       Option.isSome(client) &&
       client.value.secretHash === "" &&
       client.value.workloadTrust !== undefined &&
+      (!isProjectOwnedTrust(client.value.workloadTrust) ||
+        Schema.is(ProjectWorkloadSchema)(client.value.workloadTrust)) &&
       version === workloadDeploymentAuthorityVersion(client.value.workloadTrust)
     )
   })

@@ -1,0 +1,19 @@
+{
+  "name": "external-processfocus-plugin-resend-inbox-fixture",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "exercise": "bun src/exercise.ts"
+  },
+  "dependencies": {
+    "@processfocus/plugin-resend-inbox": "0.1.0-next.0",
+    "@processfocus/runtime": "0.1.0-next.1",
+    "effect": "4.1.7",
+    "processfocus": "0.1.0-next.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  },
+  "license": "SEE LICENSE IN LICENSE.md"
+}

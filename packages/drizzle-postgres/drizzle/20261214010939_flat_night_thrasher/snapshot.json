@@ -1,0 +1,292 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "4255608c-703a-42c6-acb6-245ccebd4fdb",
+  "prevIds": [
+    "25fead8d-d193-44c5-937f-126c7282526e"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "pf_trigger_start_attempt"
+      ],
+      "writes": [
+        "s|tbl|public.pf_trigger_start_attempt",
+        "n|tbl|public.pf_trigger_start_attempt",
+        "e|tbl|public.pf_trigger_start_attempt",
+        "n|rel|public.pf_trigger_start_attempt",
+        "n|type|public.pf_trigger_start_attempt",
+        "n|rel|public.pf_trigger_start_attempt_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "pf_trigger_start_attempt",
+        "pf_trigger_start_attempt_due_idx_idx"
+      ],
+      "writes": [
+        "s|idx|public.pf_trigger_start_attempt_due_idx_idx",
+        "n|idx|public.pf_trigger_start_attempt_due_idx_idx",
+        "e|idx|public.pf_trigger_start_attempt_due_idx_idx",
+        "n|rel|public.pf_trigger_start_attempt_due_idx_idx"
+      ],
+      "reads": [
+        "n|tbl|public.pf_trigger_start_attempt",
+        "n|sch|public",
+        "n|col|public.pf_trigger_start_attempt.next_attempt_at"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "pf_trigger_start_attempt",
+        "pf_trigger_start_attempt_updated_at_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.pf_trigger_start_attempt_updated_at_id_idx",
+        "n|idx|public.pf_trigger_start_attempt_updated_at_id_idx",
+        "e|idx|public.pf_trigger_start_attempt_updated_at_id_idx",
+        "n|rel|public.pf_trigger_start_attempt_updated_at_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.pf_trigger_start_attempt",
+        "n|sch|public",
+        "n|col|public.pf_trigger_start_attempt.updated_at",
+        "n|col|public.pf_trigger_start_attempt.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "pf_trigger_start_attempt",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pf_trigger_start_attempt",
+        "name": "id",
+        "type": "varchar(41)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pf_trigger_start_attempt",
+        "name": "attempt_details",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pf_trigger_start_attempt",
+        "name": "attempt_revision",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pf_trigger_start_attempt",
+        "name": "next_attempt_at",
+        "type": "timestamp without time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pf_trigger_start_attempt",
+        "name": "created_at",
+        "type": "timestamp without time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pf_trigger_start_attempt",
+        "name": "updated_at",
+        "type": "timestamp without time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pf_trigger_start_attempt",
+        "name": "created_by",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'SYSTEM'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pf_trigger_start_attempt",
+        "name": "updated_by",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'SYSTEM'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pf_trigger_start_attempt",
+        "name": "_deleted",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pf_trigger_start_attempt",
+        "name": "pf_trigger_start_attempt_due_idx_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "next_attempt_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "_deleted = false",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pf_trigger_start_attempt",
+        "name": "pf_trigger_start_attempt_updated_at_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "updated_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "pf_trigger_start_attempt",
+        "name": "pf_trigger_start_attempt_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

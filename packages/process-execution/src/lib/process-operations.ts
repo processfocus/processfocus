@@ -68,6 +68,7 @@ import {
   TODO_EVENT_QUEUE,
   type TodoForCompletion,
   TodoNotFoundError,
+  type TriggerAttempt,
   buildCalendarConfig,
   getStartedSystemStepCompletedJobId,
   getUserDetails,
@@ -286,6 +287,9 @@ const recoverExternalCompletionDispatches = (dispatchIds: readonly string[]) =>
     )
   })
 
+export const recoverTriggerDispatch = (id: string) =>
+  recoverExternalCompletionDispatches(["trigger-start:" + id])
+
 export const recoverExternalCompletionEnqueue = (todoId: string) =>
   recoverExternalCompletionDispatches([externalCompletionDispatchId(todoId)])
 
@@ -309,6 +313,11 @@ export const recoverPendingExternalCompletionBatch = (
 export const recoverPendingExternalCompletionEnqueues =
   recoverPendingExternalCompletionBatch()
 
+export type TriggerAdmission = {
+  readonly attempt: TriggerAttempt
+  readonly dispatch: FlowExecutionOperations["Service"]
+}
+
 interface StartProcessExecutionOptions {
   readonly onSubmit?: Effect.Effect<void, InputValidationError>
   readonly validateActivation?: ProcessProps["validateActivation"]
@@ -317,6 +326,8 @@ interface StartProcessExecutionOptions {
   readonly enqueueStartSystemStep?: boolean
   readonly externalParticipantEmail?: string
   readonly trigger?: ProcessStartTrigger
+  readonly triggerOrigin?: string
+  readonly admission?: TriggerAdmission
   /** Role path that authorized this step completion (resolved to role ID for completed_by_role) */
   readonly completingRolePath?: string
 }
@@ -1025,8 +1036,9 @@ export const startProcessExecution = (
     const stepRoleQueries = yield* StepRoleQueries
     const requestTime = yield* getRequestTime()
     const enqueueStartSystemStep = options.enqueueStartSystemStep ?? false
-    const trigger =
-      options.externalParticipantEmail !== undefined
+    const trigger = options.triggerOrigin
+      ? "automated"
+      : options.externalParticipantEmail !== undefined
         ? "human"
         : (options.trigger ?? "automated")
     const callerExecutionId =
@@ -1213,6 +1225,15 @@ export const startProcessExecution = (
         : Effect.void
 
     const start = Effect.gen(function* () {
+      // Fence a stale worker before callbacks. The link and execution commit together.
+      if (
+        options.admission &&
+        !(yield* processExecutionOps.updateAttempt(options.admission.attempt))
+      ) {
+        return yield* new ExecutionIdConflictError({
+          executionId: options.admission.attempt.id,
+        })
+      }
       // Insert process state and get the step ID
       const { processStateId, stepId } =
         yield* processExecutionOps.insertProcessState(
@@ -1239,6 +1260,37 @@ export const startProcessExecution = (
             ...(completedByRoleId !== undefined ? { completedByRoleId } : {}),
           })
 
+      // An external queue cannot participate in admission. Reuse the scheduled
+      // completion outbox so even a crash immediately after commit is recoverable.
+      if (options.admission && !queueService.queueInTransaction) {
+        const dispatchId = "trigger-start:" + executionId
+        const jobs = [
+          enqueueStartSystemStep
+            ? {
+                queue: SYSTEM_STEP_EXECUTION_QUEUE,
+                payload: {
+                  startsProcess: true,
+                  processExecutionId: executionId,
+                  stepId,
+                  stepPath: startStepPath,
+                },
+              }
+            : { queue: FLOW_EXECUTION_QUEUE, payload: { scheduledFlowId } },
+          { queue: EXECUTION_EVENT_QUEUE, payload: { executionId } },
+        ]
+        yield* options.admission.dispatch.insertFlowDispatchJobs(
+          jobs.map((job, sequence) => ({
+            ...job,
+            sequence,
+            logicalJobId: job.queue + ":" + executionId,
+            processExecutionId: executionId,
+            sourceScheduledFlowId: dispatchId,
+            storageQueue: EXTERNAL_COMPLETION_OUTBOX_QUEUE,
+            retryLimit: null,
+            scheduledAt: null,
+          })),
+        )
+      }
       // For DB-backed queues, enqueue all jobs inside transaction to avoid lock contention
       if (queueService.queueInTransaction) {
         yield* enqueueJobs({
@@ -1267,7 +1319,10 @@ export const startProcessExecution = (
             // back cleanly before we compare the existing execution.
             Effect.catchTag("SqlError", (sqlError) =>
               Effect.gen(function* () {
-                if (!isProcessExecutionIdConflictSqlError(sqlError)) {
+                if (
+                  options.admission ||
+                  !isProcessExecutionIdConflictSqlError(sqlError)
+                ) {
                   return yield* sqlError
                 }
 
@@ -1322,7 +1377,7 @@ export const startProcessExecution = (
 
     // For external queues (SQS), enqueue jobs after transaction commits
     // This ensures the data is visible in the database before handlers run
-    if (!queueService.queueInTransaction) {
+    if (!queueService.queueInTransaction && !options.admission) {
       if (startResult.deduplicated) {
         yield* enqueueRecoveredExternalQueueJobs({
           executionId: startResult.executionId,
@@ -1507,9 +1562,8 @@ export const startProcess = <
         validateActivation: step.process.props.validateActivation,
         trigger:
           options?.trigger ?? processStartTriggerForSession(context.session),
-        // Upsert still normalizes defensively because public completions and
-        // direct callers may not have gone through this embedded-form boundary.
-        ...(normalizedExternalParticipantEmail
+        // A mapped email is still validated, but the Trigger started the execution.
+        ...(normalizedExternalParticipantEmail && !options?.triggerOrigin
           ? { externalParticipantEmail: normalizedExternalParticipantEmail }
           : {}),
       },
@@ -1954,6 +2008,7 @@ export const completeStep = <
                 todoInfo.processStateId,
                 processStateData.updatedAt,
                 statePatch,
+                stepPath,
               )
             if (stateUpdate.kind === "conflict") {
               return yield* new RetryStepCompletion({
@@ -2001,6 +2056,7 @@ export const completeStep = <
                 processStateData.updatedAt,
                 forEachStepKey,
                 persistedCompletionInput,
+                stepPath,
               )
             if (append.kind === "conflict") {
               return yield* new RetryStepCompletion({
@@ -2013,6 +2069,7 @@ export const completeStep = <
                   todoInfo.processStateId,
                   append.updatedAt,
                   completionIdentityPatch,
+                  stepPath,
                 )
               if (identityUpdate.kind === "conflict") {
                 return yield* new RetryStepCompletion({

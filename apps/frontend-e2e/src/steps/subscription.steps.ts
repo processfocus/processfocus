@@ -71,7 +71,7 @@ When("I start the {string} process", async ({ page }, processName: string) => {
   const dialog = appDialog(page)
   const form = page
     .locator("form")
-    .filter({ has: page.getByRole("button", { name: "Submit" }) })
+    .filter({ has: page.getByRole("button", { name: "Start", exact: true }) })
 
   await expect
     .poll(
@@ -100,7 +100,7 @@ When(
 )
 
 When("I submit the process form", async ({ page }) => {
-  await page.getByRole("button", { name: "Submit" }).click()
+  await page.getByRole("button", { name: "Start", exact: true }).click()
 
   // Wait for either dialog to close OR navigation away from the form
   await expect

@@ -79,7 +79,9 @@ const role = new Role(org, "Operator", { name: "Operator" })
 new AuthenticationConfig(org, "auth", { inviteOnly: true, passkey: { rpName: "Consumer Dashboard", rpID: "localhost", origin: "http://localhost:13000" } })
 new Invitation(org, "tester", { email: "consumer@example.com", roles: [role] })
 const process = new Process(org, "Request", { name: "Consumer request", purpose: "Verify the installed Dashboard" })
-const submit = new Form(process, "Submit", { name: "Submit request", role, form: submitForm, browser: { entrypoint: "src/forms.ts", exportName: "submitForm" } })
+const submit = new Form(process, "Submit", { name: "Submit request", role, form: submitForm, browser: { entrypoint: "src/forms.ts", exportName: "submitForm" },
+  embed: { externalParticipantEmailField: "email", sites: ["http://localhost:9227"], thankYou: "Request received." },
+})
 const review = new Form(process, "Review", { name: "Review request", role, form: reviewForm, browser: { entrypoint: "src/forms.ts", exportName: "reviewForm" } })
 process.start(submit).next(review).end()
 new PostHog(org, "analytics", { enabled: true, apiKey: "phc_local_fixture", host: "http://localhost:14080" })
@@ -88,7 +90,7 @@ new PostHog(org, "analytics", { enabled: true, apiKey: "phc_local_fixture", host
   writeFileSync(
     join(root, "src/forms.ts"),
     `import { Schema } from "effect"
-export const submitForm = Schema.Struct({ description: Schema.String })
+export const submitForm = Schema.Struct({ email: Schema.String, description: Schema.String })
 export const reviewForm = Schema.Struct({ approved: Schema.Boolean })
 `,
   )
@@ -201,6 +203,31 @@ export const reviewForm = Schema.Struct({ approved: Schema.Boolean })
       (key) => createHash("sha256").update(key).digest("hex"),
     )
   }
+  const checkEmbeddedForm = async (log: string): Promise<void> => {
+    const response = await fetch("http://127.0.0.1:13000/embed/Request", {
+      signal: AbortSignal.timeout(5000),
+    })
+    // A failed server render can stream an error template with HTTP 200.
+    // Check the controls in the SSR output before any client hydration.
+    const missing = new Set([
+      'input[name="email"]',
+      'input[name="description"]',
+      'button[type="submit"]',
+    ])
+    const parser = new HTMLRewriter()
+    for (const selector of missing)
+      parser.on(selector, {
+        element() {
+          missing.delete(selector)
+        },
+      })
+    await parser.transform(response).text()
+    if (!response.ok || missing.size)
+      throw await failureWithLog(
+        `Embedded form (HTTP ${response.status}) missing: ${[...missing].join(", ")}`,
+        log,
+      )
+  }
   const checkStart = async (): Promise<void> => {
     const log = "start.log"
     const fd = openSync(join(root, log), "w")
@@ -214,17 +241,20 @@ export const reviewForm = Schema.Struct({ approved: Schema.Boolean })
       for (let attempt = 0; attempt < 300; attempt++) {
         if (child.exitCode !== null)
           throw await failureWithLog(`Start failed (${child.exitCode})`, log)
+        let ready = false
         try {
           const response = await fetch("http://127.0.0.1:13000/login", {
             signal: AbortSignal.timeout(1000),
           })
-          if (
+          ready =
             response.ok &&
             (await response.text()).includes("Consumer Dashboard")
-          )
-            return
         } catch {
           /* Wait for bootstrap/readiness. */
+        }
+        if (ready) {
+          await checkEmbeddedForm(log)
+          return
         }
         await Bun.sleep(100)
       }

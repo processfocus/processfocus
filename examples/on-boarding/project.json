@@ -28,13 +28,6 @@
           "bun run cli/pfcli/src/main.ts import examples/on-boarding"
         ]
       }
-    },
-    "typecheck": {
-      "executor": "nx:run-commands",
-      "options": {
-        "cwd": "{projectRoot}",
-        "commands": ["tsgo -p tsconfig.app.json --noEmit"]
-      }
     }
   }
 }

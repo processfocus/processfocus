@@ -238,6 +238,7 @@ export const processState = pgTable("pf_process_state", {
   processId: varchar("process_id", { length: 41 }).notNull().references(() => process.id),
   startStepId: varchar("start_step", { length: 41 }).notNull().references(() => step.id),
   state: jsonb("state").$type<Record<string, unknown> | unknown[]>().notNull(),
+  stateWriters: jsonb("state_writers").$type<Record<string, unknown> | unknown[]>(),
   startedByUserId: varchar("started_by_user", { length: 41 }).references(() => user.id),
   startedByExternalParticipantId: varchar("started_by_external_participant", { length: 41 }).references(() => externalParticipant.id),
   startedByRoleId: varchar("started_by_role", { length: 41 }).references(() => role.id),
@@ -650,6 +651,21 @@ export const oauthClient = pgTable("pf_oauth_client", {
   updatedAtIdIdx: index("pf_oauth_client_updated_at_id_idx").on(table.updatedAt, table.id),
 }))
 
+export const triggerStartAttempt = pgTable("pf_trigger_start_attempt", {
+  id: varchar("id", { length: 41 }).primaryKey().$defaultFn(() => `tsa-${ulid()}`),
+  attemptDetails: jsonb("attempt_details").$type<Record<string, unknown> | unknown[]>().notNull(),
+  attemptRevision: integer("attempt_revision").notNull(),
+  nextAttemptAt: effectDateTime("next_attempt_at"),
+  createdAt: effectDateTime("created_at").notNull().default(sql`now()`),
+  updatedAt: effectDateTime("updated_at").notNull().default(sql`now()`),
+  createdBy: text("created_by").notNull().default("SYSTEM"),
+  updatedBy: text("updated_by").notNull().default("SYSTEM"),
+  _deleted: boolean("_deleted").notNull().default(false),
+}, (table) => ({
+  dueIdxIdx: index("pf_trigger_start_attempt_due_idx_idx").on(table.nextAttemptAt).where(sql`_deleted = false`),
+  updatedAtIdIdx: index("pf_trigger_start_attempt_updated_at_id_idx").on(table.updatedAt, table.id),
+}))
+
 export const jobQueue = pgTable("pf_job_queue", {
   id: varchar("id", { length: 41 }).primaryKey().$defaultFn(() => `qjob-${ulid()}`),
   queue: varchar("queue", { length: 512 }).notNull(),
@@ -898,6 +914,265 @@ export const processStateItsIsDraft = pgView("pf_process_state_its_is_draft", {
   from pf_process_state
 `)
 
+const platformFields = {
+  id: { kind: "scalar", classification: "RecordId" },
+  created_at: { kind: "scalar", classification: "CreatedAt" },
+  updated_at: { kind: "scalar", classification: "UpdatedAt" },
+  created_by: { kind: "scalar", classification: "CreatedBy" },
+  updated_by: { kind: "scalar", classification: "UpdatedBy" },
+  _deleted: { kind: "scalar", classification: "SoftDelete" },
+} as const
+
+export const fieldClassifications = {
+  "pf_audit_event": {
+    ...platformFields,
+    "audit_details": {"kind":"structured","classification":"AuditDetails"},
+  },
+  "pf_org_unit": {
+    ...platformFields,
+    "name": {"kind":"scalar","classification":"OrganisationName"},
+    "org_unit_level": {"kind":"scalar","classification":"ModelCategory"},
+    "parent_org_unit": {"kind":"reference","classification":"ReferenceKey","table":"pf_org_unit"},
+    "path": {"kind":"scalar","classification":"ModelPath"},
+    "acronym": {"kind":"scalar","classification":"OrganisationName"},
+    "timezone": {"kind":"scalar","classification":"ModelCategory"},
+    "start_day_of_week": {"kind":"scalar","classification":"ModelSetting"},
+  },
+  "pf_process": {
+    ...platformFields,
+    "org_unit_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_org_unit"},
+    "name": {"kind":"scalar","classification":"ProcessName"},
+    "path": {"kind":"scalar","classification":"ModelPath"},
+    "purpose": {"kind":"scalar","classification":"FreeText"},
+    "sla_value": {"kind":"scalar","classification":"ModelSetting"},
+    "sla_unit": {"kind":"scalar","classification":"ModelCategory"},
+    "sla_warning": {"kind":"scalar","classification":"ModelSetting"},
+  },
+  "pf_process_visibility": {
+    ...platformFields,
+    "process_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_process"},
+  },
+  "pf_role": {
+    ...platformFields,
+    "org_unit_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_org_unit"},
+    "name": {"kind":"scalar","classification":"RoleName"},
+    "path": {"kind":"scalar","classification":"ModelPath"},
+  },
+  "pf_phase": {
+    ...platformFields,
+    "process_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_process"},
+    "name": {"kind":"scalar","classification":"PhaseName"},
+    "path": {"kind":"scalar","classification":"ModelPath"},
+    "phase_order": {"kind":"scalar","classification":"ModelOrder"},
+  },
+  "pf_role_responsibility": {
+    ...platformFields,
+    "process_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_process"},
+    "role_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_role"},
+    "responsibility": {"kind":"scalar","classification":"FreeText"},
+    "responsibility_order": {"kind":"scalar","classification":"ModelOrder"},
+  },
+  "pf_step": {
+    ...platformFields,
+    "name": {"kind":"scalar","classification":"StepName"},
+    "path": {"kind":"scalar","classification":"ModelPath"},
+    "purpose": {"kind":"scalar","classification":"FreeText"},
+    "process_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_process"},
+    "role_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_role"},
+    "form_fields": {"kind":"scalar","classification":"ModelSetting"},
+    "phase_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_phase"},
+    "sla_value": {"kind":"scalar","classification":"ModelSetting"},
+    "sla_unit": {"kind":"scalar","classification":"ModelCategory"},
+    "sla_warning": {"kind":"scalar","classification":"ModelSetting"},
+    "has_for_each": {"kind":"scalar","classification":"ModelSetting"},
+    "embedded": {"kind":"scalar","classification":"ModelSetting"},
+    "retry_limit": {"kind":"scalar","classification":"ModelSetting"},
+  },
+  "pf_step_supporting_role": {
+    ...platformFields,
+    "step_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_step"},
+    "role_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_role"},
+  },
+  "pf_flow": {
+    ...platformFields,
+    "flow_key": {"kind":"scalar","classification":"ModelKey"},
+    "source_step": {"kind":"reference","classification":"ReferenceKey","table":"pf_step"},
+    "target_step": {"kind":"reference","classification":"ReferenceKey","table":"pf_step"},
+    "condition": {"kind":"scalar","classification":"FreeText"},
+    "schedule": {"kind":"scalar","classification":"FreeText"},
+    "fallback_branch": {"kind":"scalar","classification":"ModelSetting"},
+    "error_branch": {"kind":"scalar","classification":"ModelSetting"},
+    "error_tags": {"kind":"scalar","classification":"ErrorTags"},
+    "deadline_name": {"kind":"scalar","classification":"DeadlineName"},
+    "interrupting": {"kind":"scalar","classification":"ModelSetting"},
+  },
+  "pf_external_participant": {
+    ...platformFields,
+    "email": {"kind":"scalar","classification":"Email"},
+  },
+  "pf_process_state": {
+    ...platformFields,
+    "process_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_process"},
+    "start_step": {"kind":"reference","classification":"ReferenceKey","table":"pf_step"},
+    "state": {"kind":"structured","classification":"ProcessState"},
+    "started_by_user": {"kind":"reference","classification":"ReferenceKey","table":"pf_user"},
+    "started_by_external_participant": {"kind":"reference","classification":"ReferenceKey","table":"pf_external_participant"},
+    "started_by_role": {"kind":"reference","classification":"ReferenceKey","table":"pf_role"},
+  },
+  "pf_process_execution": {
+    ...platformFields,
+    "process_state_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_process_state"},
+  },
+  "pf_to_do": {
+    ...platformFields,
+    "process_execution_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_process_execution"},
+    "flow_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_flow"},
+    "completed_by_user": {"kind":"reference","classification":"ReferenceKey","table":"pf_user"},
+    "completed_by_external_participant": {"kind":"reference","classification":"ReferenceKey","table":"pf_external_participant"},
+    "assigned_to_provider_user": {"kind":"reference","classification":"ReferenceKey","table":"pf_provider_user"},
+    "item_data": {"kind":"structured","classification":"StepItemData"},
+    "completed_by_role": {"kind":"reference","classification":"ReferenceKey","table":"pf_role"},
+  },
+  "pf_public_completion_invitation_attempt": {
+    ...platformFields,
+    "to_do_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_to_do"},
+    "email": {"kind":"scalar","classification":"Email"},
+  },
+  "pf_scheduled_flow": {
+    ...platformFields,
+    "process_execution_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_process_execution"},
+    "source_step": {"kind":"reference","classification":"ReferenceKey","table":"pf_step"},
+    "target_step": {"kind":"reference","classification":"ReferenceKey","table":"pf_step"},
+    "completed_by_role": {"kind":"reference","classification":"ReferenceKey","table":"pf_role"},
+  },
+  "pf_task_deadline": {
+    ...platformFields,
+    "owner_to_do": {"kind":"reference","classification":"ReferenceKey","table":"pf_to_do"},
+    "flow_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_flow"},
+    "deadline_name": {"kind":"scalar","classification":"DeadlineName"},
+    "interrupting": {"kind":"scalar","classification":"ModelSetting"},
+  },
+  "pf_user": {
+    ...platformFields,
+  },
+  "pf_passkey_credential": {
+    ...platformFields,
+    "user_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_user"},
+  },
+  "pf_provider_user": {
+    ...platformFields,
+    "user_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_user"},
+    "email": {"kind":"scalar","classification":"Email"},
+    "name": {"kind":"scalar","classification":"PersonName"},
+    "org_unit_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_org_unit"},
+  },
+  "pf_delegation": {
+    ...platformFields,
+    "owner_provider_user": {"kind":"reference","classification":"ReferenceKey","table":"pf_provider_user"},
+  },
+  "pf_secret_generation": {
+    ...platformFields,
+    "delegation_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_delegation"},
+    "secret_verifier": {"kind":"scalar","classification":"Credential"},
+    "parent_secret_generation": {"kind":"reference","classification":"ReferenceKey","table":"pf_secret_generation"},
+  },
+  "pf_delegation_history": {
+    ...platformFields,
+    "delegation_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_delegation"},
+    "secret_generation_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_secret_generation"},
+    "actor_provider_user": {"kind":"reference","classification":"ReferenceKey","table":"pf_provider_user"},
+    "actor_delegation": {"kind":"reference","classification":"ReferenceKey","table":"pf_delegation"},
+    "actor_secret_generation": {"kind":"reference","classification":"ReferenceKey","table":"pf_secret_generation"},
+  },
+  "pf_provider_user_role": {
+    ...platformFields,
+    "provider_user_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_provider_user"},
+    "role_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_role"},
+  },
+  "pf_user_settings": {
+    ...platformFields,
+    "user_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_user"},
+  },
+  "pf_permitted_role": {
+    ...platformFields,
+    "provider_user_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_provider_user"},
+    "role_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_role"},
+  },
+  "pf_permitted_client_role": {
+    ...platformFields,
+    "oauth_client_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_oauth_client"},
+    "role_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_role"},
+  },
+  "pf_invitation": {
+    ...platformFields,
+    "email": {"kind":"scalar","classification":"Email"},
+    "accepted_by_provider_user": {"kind":"reference","classification":"ReferenceKey","table":"pf_provider_user"},
+  },
+  "pf_registration_session": {
+    ...platformFields,
+    "invitation_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_invitation"},
+  },
+  "pf_invitation_role": {
+    ...platformFields,
+    "invitation_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_invitation"},
+    "role_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_role"},
+  },
+  "pf_oauth_storage": {
+    ...platformFields,
+  },
+  "pf_oauth_provider": {
+    ...platformFields,
+  },
+  "pf_oauth_client": {
+    ...platformFields,
+  },
+  "pf_trigger_start_attempt": {
+    ...platformFields,
+  },
+  "pf_job_queue": {
+    ...platformFields,
+  },
+  "pf_completed_job": {
+    ...platformFields,
+  },
+  "pf_not_started_job": {
+    ...platformFields,
+  },
+  "pf_queue_job_lifecycle": {
+    ...platformFields,
+  },
+  "pf_weekly_schedule": {
+    ...platformFields,
+    "org_unit_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_org_unit"},
+  },
+  "pf_calendar_period": {
+    ...platformFields,
+    "org_unit_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_org_unit"},
+  },
+  "pf_date_exception": {
+    ...platformFields,
+    "org_unit_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_org_unit"},
+  },
+  "pf_holiday_instance": {
+    ...platformFields,
+    "org_unit_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_org_unit"},
+  },
+  "pf_document_store": {
+    ...platformFields,
+    "org_unit_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_org_unit"},
+    "path": {"kind":"scalar","classification":"ModelPath"},
+  },
+  "pf_file": {
+    ...platformFields,
+    "document_store_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_document_store"},
+  },
+  "pf_step_document_store": {
+    ...platformFields,
+    "step_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_step"},
+    "document_store_id": {"kind":"reference","classification":"ReferenceKey","table":"pf_document_store"},
+  },
+} as const
+
 // Type exports
 export type AuditEvent = typeof auditEvent.$inferSelect
 export type NewAuditEvent = typeof auditEvent.$inferInsert
@@ -965,6 +1240,8 @@ export type OauthProvider = typeof oauthProvider.$inferSelect
 export type NewOauthProvider = typeof oauthProvider.$inferInsert
 export type OauthClient = typeof oauthClient.$inferSelect
 export type NewOauthClient = typeof oauthClient.$inferInsert
+export type TriggerStartAttempt = typeof triggerStartAttempt.$inferSelect
+export type NewTriggerStartAttempt = typeof triggerStartAttempt.$inferInsert
 export type JobQueue = typeof jobQueue.$inferSelect
 export type NewJobQueue = typeof jobQueue.$inferInsert
 export type CompletedJob = typeof completedJob.$inferSelect
@@ -1023,6 +1300,7 @@ export const schemaRelations = defineRelations({
   oauthStorage,
   oauthProvider,
   oauthClient,
+  triggerStartAttempt,
   jobQueue,
   completedJob,
   notStartedJob,

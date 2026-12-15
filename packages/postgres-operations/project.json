@@ -9,14 +9,6 @@
       },
       "inputs": ["default"],
       "outputs": ["{projectRoot}/out-tsc/lib"]
-    },
-    "typecheck": {
-      "executor": "nx:run-commands",
-      "options": {
-        "cwd": "{projectRoot}",
-        "commands": ["tsgo -p tsconfig.spec.json --noEmit"]
-      },
-      "dependsOn": ["build"]
     }
   }
 }

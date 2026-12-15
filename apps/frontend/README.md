@@ -1,7 +1,7 @@
 # About
 
 Generic Process Focus **Dashboard**. This app is not the customer-facing
-**Console** (`cloud/org/console`) and not the private **Backend** deployment
+**Console** (`cloud/console`) and not the private **Backend** deployment
 of this same Dashboard.
 
 See [Dashboard distributions](../../docs/frontend/dashboard-distributions.md)

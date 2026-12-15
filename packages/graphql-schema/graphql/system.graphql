@@ -468,7 +468,27 @@ type ExecutionListItem {
   failureReason: String
 }
 
+type TriggerStartAttempt {
+  id: ID!
+  triggerId: String!
+  eventReference: String!
+  source: JSON!
+  processPath: String!
+  status: String!
+  acceptedAt: DateTimeISO!
+  lastAttemptAt: DateTimeISO
+  nextAttemptAt: DateTimeISO
+  retryCount: Int!
+  error: String
+  history: JSON!
+  executionId: ID
+  canRetry: Boolean!
+}
+
 type ExecutionListPage {
+  "Independently paged trigger history, including links to admitted executions."
+  triggerStarts: [TriggerStartAttempt!]!
+  hasMoreTriggerStarts: Boolean!
   nodes: [ExecutionListItem!]!
   page: Int!
   limit: Int!
@@ -1336,6 +1356,8 @@ type Mutation {
   """
   revokeRegistrationLink(invitationId: ID!): SaveInvitationResult!
     @auth(action: "administerUsers")
+  "Queue a failed trigger again with current mapping and policy. Requires execution view and restart access."
+  retryTriggerStart(id: ID!): Boolean!
   """
   Restart a failed execution by clearing failure reasons and re-enqueueing system steps.
   Requires a custom Cedar permit for the restart action.

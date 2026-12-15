@@ -7,6 +7,45 @@ import type { TodoRow } from "./todo-queries"
 import type { UserDetails } from "./user-details"
 
 /**
+ * Mirror a merge patch, never the resulting state: a partial update cannot
+ * vouch for untouched siblings. Arrays replace as a unit; a forEach append
+ * records one path per item in the same SQL update. An unattributed patch
+ * invalidates prior evidence for the values it changes.
+ */
+export const stateWriterPatch = (
+  data: Record<string, unknown>,
+  writerPath?: string,
+): Record<string, unknown> => {
+  const writer = writerPath
+    ? writerPath.startsWith("/")
+      ? writerPath
+      : `/${writerPath}`
+    : ""
+  const visit = (object: object): Record<string, unknown> => {
+    const entries = Object.entries(object).filter(
+      ([, value]) => value !== undefined,
+    )
+    // An empty object merges without replacing existing children. Record its
+    // writer separately so it can never attest to an untouched child.
+    const evidence = Object.fromEntries(
+      entries.map(([key, value]) => [
+        object !== data && key.startsWith("$") ? `$${key}` : key,
+        value !== null && typeof value === "object" && !Array.isArray(value)
+          ? visit(value)
+          : writer,
+      ]),
+    )
+    // Nulls keep their writer even if the merge deletes the key. Export walks
+    // only surviving state, so deletion evidence cannot resurrect a value.
+    // A merge patch containing only deletions can also leave an empty object.
+    if (object !== data && entries.every(([, value]) => value === null))
+      evidence["$"] = writer
+    return evidence
+  }
+  return visit(data)
+}
+
+/**
  * Tagged error for when a todo is not found by ID
  */
 export class TodoNotFoundError extends Data.TaggedError("TodoNotFoundError")<{
@@ -316,6 +355,7 @@ export class StepCompletionOperations extends Context.Service<
     readonly updateProcessState: (
       processStateId: string,
       data: Record<string, unknown>,
+      writerPath?: string,
     ) => Effect.Effect<void, SqlError, RequestTime | UserDetails>
 
     /**
@@ -326,6 +366,7 @@ export class StepCompletionOperations extends Context.Service<
       processStateId: string,
       expectedUpdatedAt: DateTime.Utc,
       data: Record<string, unknown>,
+      writerPath?: string,
     ) => Effect.Effect<
       ProcessStateCasResult,
       SqlError,
@@ -341,6 +382,7 @@ export class StepCompletionOperations extends Context.Service<
       processStateId: string,
       stateKey: string,
       item: unknown,
+      writerPath?: string,
     ) => Effect.Effect<void, SqlError, RequestTime | UserDetails>
 
     /** Append only when the process-state snapshot is still current. */
@@ -349,6 +391,7 @@ export class StepCompletionOperations extends Context.Service<
       expectedUpdatedAt: DateTime.Utc,
       stateKey: string,
       item: unknown,
+      writerPath?: string,
     ) => Effect.Effect<
       ProcessStateCasResult,
       SqlError,

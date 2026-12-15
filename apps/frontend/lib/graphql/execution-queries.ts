@@ -1,3 +1,4 @@
+import { Schema } from "effect"
 import type { GraphQLClient } from "graphql-request"
 import { graphql } from "@/lib/generated/gql"
 
@@ -68,3 +69,74 @@ export const abandonExecution = async (
   })
   return data.abandonExecution
 }
+
+const triggerStartsQuery = graphql(`
+  query ExecutionTriggerStarts($page: Int!) {
+    executions(page: $page, limit: 100) {
+      hasMoreTriggerStarts
+      triggerStarts {
+        id
+        triggerId
+        eventReference
+        processPath
+        status
+        acceptedAt
+        nextAttemptAt
+        source
+        history
+        error
+        canRetry
+        executionId
+      }
+    }
+  }
+`)
+
+const decodeSource = Schema.decodeUnknownSync(
+  Schema.Record(Schema.String, Schema.String),
+)
+const decodeHistory = Schema.decodeUnknownSync(
+  Schema.Array(
+    Schema.Struct({
+      at: Schema.String,
+      status: Schema.String,
+      error: Schema.NullOr(Schema.String),
+    }),
+  ),
+)
+
+export async function fetchTriggerStarts(
+  client: GraphQLClient,
+  signal: AbortSignal,
+) {
+  const starts = []
+  for (let page = 1; ; page++) {
+    const { executions } = await client.request({
+      document: triggerStartsQuery,
+      variables: { page },
+      signal,
+    })
+    for (const start of executions.triggerStarts) {
+      starts.push({
+        ...start,
+        source: decodeSource(start.source),
+        // History is append-only; two attempts can share a timestamp and status.
+        history: decodeHistory(start.history).map((entry, index) => ({
+          ...entry,
+          attemptNumber: index + 1,
+        })),
+      })
+    }
+    if (!executions.hasMoreTriggerStarts) return starts
+  }
+}
+
+export type TriggerStart = Awaited<
+  ReturnType<typeof fetchTriggerStarts>
+>[number]
+
+export const retryTriggerStartMutation = graphql(`
+  mutation RetryTriggerStart($id: ID!) {
+    retryTriggerStart(id: $id)
+  }
+`)

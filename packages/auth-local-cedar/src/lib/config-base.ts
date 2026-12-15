@@ -217,6 +217,7 @@ export const LocalCedarConfigFromEnvDir = Layer.provide(
 export const LocalCedarConfigStatic = (
   customPolicyPaths?: readonly string[],
   customSchemaPaths?: readonly string[],
+  generatedPolicies: readonly string[] = [],
 ) =>
   Layer.provide(
     Layer.effect(
@@ -282,7 +283,11 @@ export const LocalCedarConfigStatic = (
         )
 
         return {
-          policiesText: [defaultPoliciesText, ...customPoliciesText],
+          policiesText: [
+            defaultPoliciesText,
+            ...customPoliciesText,
+            ...generatedPolicies,
+          ],
           schemaText,
         }
       }),
@@ -308,6 +313,7 @@ export const LocalCedarConfigHotReload = (
   basePath: string,
   customPolicyFiles: readonly string[],
   customSchemaFiles?: readonly string[],
+  generatedPolicies: readonly string[] = [],
 ) =>
   Layer.unwrap(
     Effect.gen(function* () {
@@ -327,7 +333,11 @@ export const LocalCedarConfigHotReload = (
 
       // Create watcher for all policy files (default + custom)
       // Pass "/" as basePath since paths are already absolute
-      const policyWatcherLayer = makePolicyWatcherLayer("/", allPolicyPaths)
+      const policyWatcherLayer = makePolicyWatcherLayer(
+        "/",
+        allPolicyPaths,
+        generatedPolicies,
+      )
 
       // Create config layer that gets policies from watcher and loads schema
       const configLayer = Layer.effect(

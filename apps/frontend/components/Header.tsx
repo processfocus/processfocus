@@ -287,7 +287,9 @@ export function Header({
       <div className="ml-auto flex min-w-0 items-center gap-2 md:flex-wrap md:justify-end xl:gap-4">
         {shellPolicy.header.showGlobalSearch && (
           <div className="hidden items-center gap-3 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm text-slate-500 shadow-sm md:flex dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400">
-            <span className="text-slate-400 dark:text-slate-500">⌘K</span>
+            <kbd className="font-sans text-slate-400 dark:text-slate-500">
+              ⌘K
+            </kbd>
             {t("Global search")}
           </div>
         )}

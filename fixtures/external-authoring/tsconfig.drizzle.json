@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  // Drizzle RC declarations refer to missing database builder types.
+  "compilerOptions": { "skipLibCheck": true },
+  "include": [
+    "src/masked-orders.ts",
+    "src/masked-school.ts",
+    "src/order-types.ts"
+  ],
+  "exclude": []
+}

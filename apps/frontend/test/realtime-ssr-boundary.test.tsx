@@ -39,6 +39,8 @@ function Wrapper({ children }: { children: ReactNode }) {
   return children
 }
 
+const headers = mock(async () => new Headers({ "accept-language": "en-US" }))
+mock.module("next/headers", () => ({ headers }))
 mock.module("server-only", () => ({}))
 const nextServer = await import("next/server")
 mock.module("next/server", () => ({
@@ -57,9 +59,10 @@ mock.module("@/lib/org-identity", () => ({
   getOrgIdentity,
   getRecoveryLocales,
 }))
-mock.module("@/lib/current-provider-user", () => ({
-  getCurrentProviderUser: async () => ({ locale: "nl-NL" }),
-}))
+const getCurrentProviderUser = mock(
+  async (): Promise<{ locale: string | null }> => ({ locale: "nl-NL" }),
+)
+mock.module("@/lib/current-provider-user", () => ({ getCurrentProviderUser }))
 mock.module("@/lib/effect/services", () => ({
   getFeaturePermissions: async () => ({}),
   hasAnySettingsPermission: () => false,
@@ -116,6 +119,33 @@ test("stale signed roles/name mount only reissuance; matching reissued JWT permi
   expect(fresh).not.toContain("Je sessie wordt vernieuwd")
   expect(getOrgIdentity).toHaveBeenCalledTimes(1)
 })
+
+test.each([
+  ["de, en;q=0.5, nl-BE;q=0.9", "nl", "Dashboard laden..."],
+  ["nl-NL, en", "nl", "Dashboard laden..."],
+  ["en-GB, nl", "en", "Loading dashboard..."],
+  ["nl;q=0, *", "en", "Loading dashboard..."],
+  ["", "en", "Loading dashboard..."],
+])(
+  "without a saved locale SSR uses the request preferences %s",
+  async (header, language, message) => {
+    const previous = accessToken
+    accessToken = tokenFor(current)
+    headers.mockResolvedValueOnce(
+      new Headers(header ? { "accept-language": header } : {}),
+    )
+    getCurrentProviderUser.mockResolvedValueOnce({ locale: null })
+    try {
+      const page = renderToStaticMarkup(
+        await ProtectedLayout({ children: <DashboardSkeleton /> }),
+      )
+      expect(page).toContain(`lang="${language}"`)
+      expect(page).toContain(message)
+    } finally {
+      accessToken = previous
+    }
+  },
+)
 
 test("throttling during SSR offers retry without rendering protected content", async () => {
   throttled = true

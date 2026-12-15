@@ -139,9 +139,7 @@ Then(
       await delegate
         .getByRole("textbox", { name: "Value", exact: true })
         .fill("750")
-      await delegate
-        .getByRole("button", { name: "Submit", exact: true })
-        .click()
+      await delegate.getByRole("button", { name: "Start", exact: true }).click()
       await expect(delegate).toHaveURL(/\/processes$/)
       await delegate.goto("/to-dos")
       const card = delegate

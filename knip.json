@@ -47,7 +47,13 @@
   "workspaces": {
     "fixtures/external-authoring": {
       "entry": [
+        "drizzle.config.ts",
         "src/index.ts",
+        "src/masked-orders.ts",
+        "src/masked-school.ts",
+        "src/order-form.ts",
+        "src/order-tables.ts",
+        "src/order-types.ts",
         "src/cross-copy.ts",
         "src/custom-field-client.tsx",
         "src/exercise-artifact.mjs"

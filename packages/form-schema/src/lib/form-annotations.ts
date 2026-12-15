@@ -3,6 +3,11 @@ import type { OrganisationFrontendManifestFormComponentPluginDeclaration } from 
 export type FormComponentPluginTypeDeclaration =
   OrganisationFrontendManifestFormComponentPluginDeclaration
 
+export const FormClassification = Symbol.for(
+  "pf/form/annotation/Classification",
+)
+export const FormSensitivity = Symbol.for("pf/form/annotation/Sensitivity")
+
 export const FormLabel = Symbol.for("pf/form/annotation/Label")
 
 export const FormDescription = Symbol.for("pf/form/annotation/Description")

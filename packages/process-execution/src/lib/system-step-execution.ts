@@ -867,6 +867,7 @@ const handleTodoSystemStepExecution = (job: Job<SystemStepTodoPayload>) =>
               yield* stepCompletionOps.updateProcessState(
                 todoInfo.processStateId,
                 result.stateUpdate,
+                stepPath,
               )
             }
             yield* completedJobOps.markJobCompleted(
@@ -942,7 +943,11 @@ const completeStartedSystemStep = (params: {
       Effect.gen(function* () {
         if (!(yield* isJobAttemptCurrent)) return undefined
         if (Object.keys(output).length > 0) {
-          yield* stepCompletionOps.updateProcessState(processStateId, output)
+          yield* stepCompletionOps.updateProcessState(
+            processStateId,
+            output,
+            params.stepPath,
+          )
         }
 
         const scheduledFlowId = yield* scheduledFlowOps.insertScheduledFlow(

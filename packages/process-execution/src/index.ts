@@ -8,3 +8,8 @@ export {
   renewPublicCompletionInvitation,
   submitPublicCompletion,
 } from "./lib/public-completion"
+export {
+  acceptTriggerEvent,
+  attemptResource,
+  retryFailedTrigger,
+} from "./lib/trigger-start"

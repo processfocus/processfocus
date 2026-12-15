@@ -13,6 +13,7 @@ import {
   useViewportStore,
 } from "@xyflow/react"
 import { usePlatformTranslator } from "@/components/platform-locale-context"
+import { diagramLabels } from "@/lib/diagram-labels"
 import "@xyflow/react/dist/style.css"
 import type { Edge, Node } from "@xyflow/react"
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react"
@@ -219,14 +220,8 @@ function WorkflowFlowInner({
       <SwimlaneLabels nodes={nodes} />
       <div className="min-w-0 flex-1">
         <ReactFlow
-          ariaLabelConfig={{
-            "controls.ariaLabel": t("Control Panel"),
-            "controls.zoomIn.ariaLabel": t("Zoom In"),
-            "controls.zoomOut.ariaLabel": t("Zoom Out"),
-            "controls.fitView.ariaLabel": t("Fit View"),
-            "controls.interactive.ariaLabel": t("Toggle Interactivity"),
-            "minimap.ariaLabel": t("Mini Map"),
-          }}
+          ariaLabelConfig={diagramLabels(t)}
+          deleteKeyCode={null}
           nodes={nodes}
           edges={highlightedEdges}
           forceColorMode={colorMode}
@@ -317,9 +312,10 @@ function WorkflowFlowWithAutoRefresh({
     initialWorkflowData,
   )
 
+  const t = usePlatformTranslator()
   const { nodes: currentNodes, edges: currentEdges } = useMemo(
-    () => createInitialLayout(workflowData),
-    [workflowData],
+    () => createInitialLayout(workflowData, t),
+    [workflowData, t],
   )
 
   // Use server-provided layout for initial render, auto-refresh layout after

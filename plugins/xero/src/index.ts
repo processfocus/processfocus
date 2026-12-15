@@ -25,7 +25,7 @@ export {
 export {
   XeroInvoice,
   XeroInvoiceError,
-  decodeIssueAuthorisedSalesInvoiceInput,
+  validateInvoice,
 } from "./lib/xero-invoice"
 export {
   CancelSalesInvoiceInput,

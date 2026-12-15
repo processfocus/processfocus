@@ -1982,6 +1982,7 @@ describe("System Step Execution Handler", () => {
         return Effect.succeed({
           _tag: "Deferred" as const,
           stateUpdate: {
+            sku: "PRIVATE-original",
             _internal: {
               resend: {
                 emailId: "re_123",
@@ -2054,13 +2055,18 @@ describe("System Step Execution Handler", () => {
 
       // Process state should contain the deferred metadata
       const states = yield* db
-        .select({ state: schema.processState.state })
+        .select({
+          state: schema.processState.state,
+          writers: schema.processState.stateWriters,
+        })
         .from(schema.processState)
         .where(eq(schema.processState.id, "pst-test-system-001"))
         .limit(1)
 
       const state = states[0]?.state
-      expect(state).toBeDefined()
+      // Even without masked downloads enabled, retain the actual deferred writer.
+      expect(state).toMatchObject({ sku: "PRIVATE-original" })
+      expect(states[0]?.writers).toMatchObject({ sku: stepPath })
       const internal = (state as Record<string, unknown>)["_internal"]
       expect(internal).toBeDefined()
       const resend = (internal as Record<string, unknown>)["resend"]
@@ -2127,11 +2133,17 @@ describe("System Step Execution Handler", () => {
       expect(rows[0]?.failureReason).toBe(null)
 
       const states = yield* db
-        .select({ state: schema.processState.state })
+        .select({
+          state: schema.processState.state,
+          writers: schema.processState.stateWriters,
+        })
         .from(schema.processState)
         .where(eq(schema.processState.id, todoInfo.processStateId))
         .limit(1)
 
+      expect(states[0]?.writers).toEqual({
+        emailId: "/system-step-process/system",
+      })
       expect(states[0]?.state).toEqual({ emailId: "re_email_123" })
       expect(
         enqueuedJobs.filter((job) => job.queue === FLOW_EXECUTION_QUEUE),
@@ -2715,11 +2727,20 @@ describe("System Step Execution Handler", () => {
 
       const db = yield* TypedSqliteDrizzle
       const states = yield* db
-        .select({ state: schema.processState.state })
+        .select({
+          state: schema.processState.state,
+          writers: schema.processState.stateWriters,
+        })
         .from(schema.processState)
         .where(eq(schema.processState.id, processStateId))
         .limit(1)
 
+      expect(states[0]?.writers).toEqual({
+        sendbatch: [
+          "/for-each-system-step-process/sendBatch",
+          "/for-each-system-step-process/sendBatch",
+        ],
+      })
       expect(states[0]?.state).toEqual({
         sendbatch: [
           { recipient: "first@example.com" },
@@ -2913,11 +2934,17 @@ describe("System Step Execution Handler", () => {
 
         const db = yield* TypedSqliteDrizzle
         const states = yield* db
-          .select({ state: schema.processState.state })
+          .select({
+            state: schema.processState.state,
+            writers: schema.processState.stateWriters,
+          })
           .from(schema.processState)
           .where(eq(schema.processState.id, "pst-test-start-system-001"))
           .limit(1)
 
+        expect(states[0]?.writers).toEqual(
+          rollback ? null : { greeting: stepPath },
+        )
         expect(states[0]?.state).toEqual(rollback ? {} : { greeting: "hello" })
 
         const scheduledFlows = yield* db

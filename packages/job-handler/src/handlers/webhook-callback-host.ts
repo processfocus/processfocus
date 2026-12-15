@@ -10,6 +10,7 @@ import {
   UserDetails,
 } from "@pf/graphql-db-operations"
 import { OrganisationProvider } from "@pf/process"
+import { acceptTriggerEvent } from "@pf/process-execution"
 import {
   applyPublicCompletionDeliveryCallback,
   completeAsyncSystemStep,
@@ -18,6 +19,7 @@ import {
 import { RequestTime } from "@pf/request-time"
 
 type ExecutionRequirements = Effect.Services<
+  | ReturnType<typeof acceptTriggerEvent>
   | ReturnType<typeof completeAsyncSystemStep>
   | ReturnType<typeof failAsyncSystemStep>
   | ReturnType<typeof applyPublicCompletionDeliveryCallback>
@@ -44,6 +46,8 @@ export const makeWebhookCallbackHost = Effect.gen(function* () {
   const outcome = (applied: boolean): WebhookCallbackResult =>
     applied ? { _tag: "Applied" } : { _tag: "Ignored" }
   return {
+    acceptTriggerEvent: (...args: Parameters<typeof acceptTriggerEvent>) =>
+      run("Could not persist trigger event", acceptTriggerEvent(...args)),
     lookupDeferredTodo: (todoId: string) =>
       run(
         `Failed to look up deferred Todo ${todoId}`,

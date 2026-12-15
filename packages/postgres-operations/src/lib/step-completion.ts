@@ -13,9 +13,32 @@ import {
   deepMerge,
   getUserDetails,
   returnedRow,
+  stateWriterPatch,
 } from "@pf/graphql-db-operations"
 import { getRequestTime } from "@pf/request-time"
 import { TypedPostgresDrizzle } from "@pf/service-drizzle-postgres"
+
+// A merge attributes the entire array to one writer. On the first append,
+// expand that path once per existing item, never attributing it to the new writer.
+const appendWriters = (key: string, writerPath?: string) => {
+  const { state, stateWriters } = schema.processState
+  const prior = sql`${stateWriters} -> ${key}`
+  return sql`jsonb_set(COALESCE(${stateWriters}, '{}'::jsonb), ARRAY[${key}],
+    CASE jsonb_typeof(${prior})
+      WHEN 'string' THEN to_jsonb(array_fill(${prior}, ARRAY[COALESCE(jsonb_array_length(${state} -> ${key}), 0)]))
+      ELSE COALESCE(${prior}, '[]'::jsonb)
+    END || jsonb_build_array(${writerPath ?? ""}::text), true)`
+}
+
+const mergeWriters = (
+  current: Record<string, unknown> | unknown[] | null | undefined,
+  data: Record<string, unknown>,
+  path?: string,
+) =>
+  deepMerge(
+    current && !Array.isArray(current) ? current : {},
+    stateWriterPatch(data, path),
+  )
 
 const epochMillisToDateTime = (epochMillis: number | string) => {
   const millis = Number(epochMillis)
@@ -643,6 +666,7 @@ export const PostgresStepCompletionOperationsLive = Layer.effect(
       updateProcessState: (
         processStateId: string,
         data: Record<string, unknown>,
+        writerPath?: string,
       ) =>
         Effect.gen(function* () {
           const requestTime = yield* getRequestTime()
@@ -656,7 +680,10 @@ export const PostgresStepCompletionOperationsLive = Layer.effect(
           // Use FOR UPDATE to lock the row during read-modify-write cycle.
           // This prevents concurrent updates from overwriting each other's changes.
           const currentState = yield* db
-            .select({ state: schema.processState.state })
+            .select({
+              state: schema.processState.state,
+              writers: schema.processState.stateWriters,
+            })
             .from(schema.processState)
             .where(eq(schema.processState.id, processStateId))
             .limit(1)
@@ -670,6 +697,11 @@ export const PostgresStepCompletionOperationsLive = Layer.effect(
             .update(schema.processState)
             .set({
               state: mergedState,
+              stateWriters: mergeWriters(
+                currentState[0]?.writers,
+                data,
+                writerPath,
+              ),
               updatedAt: requestTime,
               updatedBy: userDetails.by,
             })
@@ -680,6 +712,7 @@ export const PostgresStepCompletionOperationsLive = Layer.effect(
         processStateId: string,
         expectedUpdatedAt: DateTime.Utc,
         data: Record<string, unknown>,
+        writerPath?: string,
       ) =>
         Effect.gen(function* () {
           const requestTime = yield* getRequestTime()
@@ -690,7 +723,10 @@ export const PostgresStepCompletionOperationsLive = Layer.effect(
               ? requestTime
               : DateTime.add(expectedUpdatedAt, { milliseconds: 1 })
           const currentState = yield* db
-            .select({ state: schema.processState.state })
+            .select({
+              state: schema.processState.state,
+              writers: schema.processState.stateWriters,
+            })
             .from(schema.processState)
             .where(
               and(
@@ -709,6 +745,7 @@ export const PostgresStepCompletionOperationsLive = Layer.effect(
             .update(schema.processState)
             .set({
               state: deepMerge(existingState, data),
+              stateWriters: mergeWriters(current.writers, data, writerPath),
               updatedAt,
               updatedBy: userDetails.by,
             })
@@ -730,6 +767,7 @@ export const PostgresStepCompletionOperationsLive = Layer.effect(
         processStateId: string,
         stateKey: string,
         item: unknown,
+        writerPath?: string,
       ) =>
         Effect.gen(function* () {
           const requestTime = yield* getRequestTime()
@@ -740,6 +778,7 @@ export const PostgresStepCompletionOperationsLive = Layer.effect(
             .update(schema.processState)
             .set({
               state: sql`jsonb_set(COALESCE(${schema.processState.state}, '{}'::jsonb), ARRAY[${stateKey}], COALESCE(${schema.processState.state} -> ${stateKey}, '[]'::jsonb) || jsonb_build_array(${itemJson}::jsonb), true)`,
+              stateWriters: appendWriters(stateKey, writerPath),
               updatedAt: requestTime,
               updatedBy: userDetails.by,
             })
@@ -751,6 +790,7 @@ export const PostgresStepCompletionOperationsLive = Layer.effect(
         expectedUpdatedAt: DateTime.Utc,
         stateKey: string,
         item: unknown,
+        writerPath?: string,
       ) =>
         Effect.gen(function* () {
           const requestTime = yield* getRequestTime()
@@ -765,6 +805,7 @@ export const PostgresStepCompletionOperationsLive = Layer.effect(
             .update(schema.processState)
             .set({
               state: sql`jsonb_set(COALESCE(${schema.processState.state}, '{}'::jsonb), ARRAY[${stateKey}], COALESCE(${schema.processState.state} -> ${stateKey}, '[]'::jsonb) || jsonb_build_array(${itemJson}::jsonb), true)`,
+              stateWriters: appendWriters(stateKey, writerPath),
               updatedAt,
               updatedBy: userDetails.by,
             })

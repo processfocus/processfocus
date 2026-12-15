@@ -12,9 +12,23 @@ import {
   calculateFormComplexity,
   getUserDetails,
   returnedRow,
+  stateWriterPatch,
 } from "@pf/graphql-db-operations"
 import { getRequestTime } from "@pf/request-time"
 import { TypedSqliteDrizzle } from "@pf/service-drizzle-sqlite"
+
+// A merge attributes the entire array to one writer. On the first append,
+// expand that path once per existing item, never attributing it to the new writer.
+const appendWriters = (path: string, writerPath?: string) => {
+  const { state, stateWriters } = schema.processState
+  return sql`json_set(COALESCE(${stateWriters}, '{}'), ${path}, json_insert(
+    CASE json_type(${stateWriters}, ${path})
+      WHEN 'text' THEN (SELECT json_group_array(writer) FROM (
+        SELECT json_extract(${stateWriters}, ${path}) AS writer FROM json_each(${state}, ${path})
+      ))
+      ELSE COALESCE(json_extract(${stateWriters}, ${path}), '[]')
+    END, '$[#]', ${writerPath ?? ""}))`
+}
 
 /**
  * Live implementation of StepCompletionOperations service for SQLite.
@@ -636,6 +650,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
       updateProcessState: (
         processStateId: string,
         data: Record<string, unknown>,
+        writerPath?: string,
       ) =>
         Effect.gen(function* () {
           const requestTime = yield* getRequestTime()
@@ -648,6 +663,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
             .update(schema.processState)
             .set({
               state: sql`json_patch(${schema.processState.state}, ${globalThis.JSON.stringify(data)})`,
+              stateWriters: sql`json_patch(COALESCE(${schema.processState.stateWriters}, '{}'), ${JSON.stringify(stateWriterPatch(data, writerPath))})`,
               updatedAt: requestTime,
               updatedBy: userDetails.by,
             })
@@ -658,6 +674,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
         processStateId: string,
         expectedUpdatedAt: DateTime.Utc,
         data: Record<string, unknown>,
+        writerPath?: string,
       ) =>
         Effect.gen(function* () {
           const requestTime = yield* getRequestTime()
@@ -671,6 +688,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
             .update(schema.processState)
             .set({
               state: sql`json_patch(${schema.processState.state}, ${globalThis.JSON.stringify(data)})`,
+              stateWriters: sql`json_patch(COALESCE(${schema.processState.stateWriters}, '{}'), ${JSON.stringify(stateWriterPatch(data, writerPath))})`,
               updatedAt,
               updatedBy: userDetails.by,
             })
@@ -697,6 +715,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
         processStateId: string,
         stateKey: string,
         item: unknown,
+        writerPath?: string,
       ) =>
         Effect.gen(function* () {
           const requestTime = yield* getRequestTime()
@@ -708,6 +727,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
             .update(schema.processState)
             .set({
               state: sql`json_set(COALESCE(${schema.processState.state}, json('{}')), ${path}, json_insert(COALESCE(json_extract(${schema.processState.state}, ${path}), json('[]')), '$[#]', json(${itemJson})))`,
+              stateWriters: appendWriters(path, writerPath),
               updatedAt: requestTime,
               updatedBy: userDetails.by,
             })
@@ -719,6 +739,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
         expectedUpdatedAt: DateTime.Utc,
         stateKey: string,
         item: unknown,
+        writerPath?: string,
       ) =>
         Effect.gen(function* () {
           const requestTime = yield* getRequestTime()
@@ -734,6 +755,7 @@ export const SqliteStepCompletionOperationsLive = Layer.effect(
             .update(schema.processState)
             .set({
               state: sql`json_set(COALESCE(${schema.processState.state}, json('{}')), ${path}, json_insert(COALESCE(json_extract(${schema.processState.state}, ${path}), json('[]')), '$[#]', json(${itemJson})))`,
+              stateWriters: appendWriters(path, writerPath),
               updatedAt,
               updatedBy: userDetails.by,
             })

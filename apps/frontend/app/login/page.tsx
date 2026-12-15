@@ -5,6 +5,7 @@ import { LoginForm } from "./login-form"
 import { PlatformLocaleProvider } from "@/components/platform-locale-provider"
 import { getLoginAuthProviders } from "@/lib/auth/providers"
 import { isSecretLoginEnabled } from "@/lib/auth/secret-login-presentation"
+import { getBrowserLocales } from "@/lib/browser-locales"
 import { ensureCedarPolicies } from "@/lib/effect/services"
 import { getPublicOrgIdentity } from "@/lib/org-identity"
 import { getPlatformTranslator } from "@/lib/platform-translations"
@@ -21,7 +22,10 @@ export default async function LoginPage() {
     getPublicOrgIdentity(),
   ])
 
-  const locales = { organisationLocale: orgIdentity?.locale }
+  const locales = {
+    browserLocales: await getBrowserLocales(),
+    organisationLocale: orgIdentity?.locale,
+  }
   const t = getPlatformTranslator(locales)
   const orgName = orgIdentity?.acronym ?? orgIdentity?.name
   const hasPasskey = authProviders.providers.includes("passkey")

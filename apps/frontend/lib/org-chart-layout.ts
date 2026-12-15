@@ -1,4 +1,6 @@
 import type { Edge, Node } from "@xyflow/react"
+import type { TFunction } from "i18next"
+import { edgeLabel } from "./diagram-labels"
 import type { OrgUnit, OrgUnitNodeData } from "./org-chart-types"
 
 interface LayoutNode extends OrgUnit {
@@ -94,6 +96,7 @@ const positionNodes = (node: LayoutNode, startX = 0): void => {
 // Convert tree to React Flow nodes and edges
 const treeToNodesAndEdges = (
   node: LayoutNode,
+  t: TFunction,
   nodes: Node<OrgUnitNodeData>[] = [],
   edges: Edge[] = [],
 ): { nodes: Node<OrgUnitNodeData>[]; edges: Edge[] } => {
@@ -118,13 +121,14 @@ const treeToNodesAndEdges = (
   node.children.forEach((child) => {
     edges.push({
       id: `${node.id}-${child.id}`,
+      ariaLabel: edgeLabel(t, node.name, child.name),
       source: node.id,
       target: child.id,
       type: "smoothstep",
       style: { stroke: "#94a3b8", strokeWidth: 2 },
     })
 
-    treeToNodesAndEdges(child, nodes, edges)
+    treeToNodesAndEdges(child, t, nodes, edges)
   })
 
   return { nodes, edges }
@@ -132,6 +136,7 @@ const treeToNodesAndEdges = (
 
 export const layoutOrgChart = (
   units: OrgUnit[],
+  t: TFunction,
 ): {
   nodes: Node<OrgUnitNodeData>[]
   edges: Edge[]
@@ -145,5 +150,5 @@ export const layoutOrgChart = (
   assignDepths(root)
   positionNodes(root)
 
-  return treeToNodesAndEdges(root)
+  return treeToNodesAndEdges(root, t)
 }

@@ -46,11 +46,8 @@
     "typecheck": {
       "executor": "nx:run-commands",
       "options": {
-        "cwd": "{projectRoot}",
-        "commands": ["tsgo -p tsconfig.spec.json --noEmit"]
-      },
-      "inputs": ["default", "typecheck-default"],
-      "dependsOn": ["^build", "build"]
+        "args": "tsconfig.spec.json"
+      }
     },
     "pack-check": {
       "executor": "nx:run-commands",

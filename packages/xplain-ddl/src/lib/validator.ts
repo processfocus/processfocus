@@ -78,6 +78,7 @@ export const validateSemantics = (
 
     // Collect initial errors
     const initialErrors = [
+      ...validateClassifications(program, baseMap, typeMap),
       ...baseDuplicateErrors,
       ...typeDuplicateErrors,
       ...cycleErrors,
@@ -110,6 +111,52 @@ export const validateSemantics = (
       return yield* Effect.fail(initialErrors)
     }
   })
+
+const validateClassifications = (
+  program: Program,
+  bases: Map<string, BaseDeclaration>,
+  types: Map<string, TypeDeclaration>,
+): SemanticError[] => {
+  const errors: SemanticError[] = []
+  const seen = new Map<string, string>()
+  for (const rule of program.classifications ?? []) {
+    const target =
+      rule.target === "base"
+        ? `base ${rule.baseName}`
+        : `${rule.typeName} its ${rule.attributeName}`
+    const report = (message: string) =>
+      errors.push(
+        new SemanticError({
+          message,
+          line: rule.line,
+          column: rule.column,
+          context: `Classify: ${target}`,
+        }),
+      )
+    if (rule.target === "base") {
+      if (!bases.has(rule.baseName)) report(`Unknown base '${rule.baseName}'`)
+    } else {
+      const type = types.get(rule.typeName)
+      if (!type) report(`Unknown type '${rule.typeName}'`)
+      else if (
+        !type.attributes.some((attr) => attr.name === rule.attributeName)
+      ) {
+        report(
+          `Unknown attribute '${rule.attributeName}' in type '${rule.typeName}'`,
+        )
+      }
+    }
+    const previous = seen.get(target)
+    if (previous !== undefined && previous !== rule.classification) {
+      report(
+        `Conflicting classifications for ${target}: '${previous}' and '${rule.classification}'`,
+      )
+    } else {
+      seen.set(target, rule.classification)
+    }
+  }
+  return errors
+}
 
 const buildBaseMap = (
   bases: readonly BaseDeclaration[],

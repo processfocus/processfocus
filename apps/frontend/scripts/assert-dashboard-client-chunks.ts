@@ -8,7 +8,7 @@ export const FORBIDDEN_DASHBOARD_CLIENT_CHUNK_PATTERNS = [
   { id: "job-worker", pattern: /job-worker/ },
   {
     id: "cloud-backend",
-    pattern: /cloud\/org\/src\/(?:docker|schema|lambdas)\//,
+    pattern: /cloud\/backend\/src\/(?:docker|schema|lambdas)\//,
   },
 ] as const
 

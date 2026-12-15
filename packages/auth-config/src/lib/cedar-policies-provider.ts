@@ -1,7 +1,12 @@
 import * as path from "node:path"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import { Config, Context, Data, Effect, FileSystem, Layer } from "effect"
-import { type Organisation, OrganisationProvider } from "@pf/process"
+import {
+  type Organisation,
+  OrganisationProvider,
+  normalizePath,
+  processTriggers,
+} from "@pf/process"
 import { isCustomEntitiesConfig } from "./custom-entities-config"
 import { isPoliciesConfig } from "./policies-config"
 
@@ -53,6 +58,19 @@ export const extractPolicyFiles = (org: Organisation): ReadonlyArray<string> =>
   org.node.children.flatMap((child) =>
     isPoliciesConfig(child) ? [...child.policyFiles] : [],
   )
+
+/** One stable, narrow grant per registration. Never merge with a previous revision. */
+export const processTriggerPolicies = (org: Organisation): string[] =>
+  processTriggers(org)
+    .map(
+      ({ triggerId, start }) =>
+        `permit (
+  principal == PF::Trigger::${JSON.stringify(triggerId)},
+  action == PF::Action::"complete",
+  resource == PF::Step::${JSON.stringify(normalizePath(start.step.node.path))}
+) when { resource.startsProcess && !(context has todoId) };`,
+    )
+    .sort()
 
 /**
  * Extract schema files from all CustomEntitiesConfig children in the organisation.

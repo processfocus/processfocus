@@ -81,5 +81,10 @@ pforg records create --help
 pforg --completions bash
 ```
 
-The package includes a generated [command reference](dist/command-reference.md)
-and [Usage spec](dist/pforg.usage.kdl), created during the build.
+Use `require.resolve` to locate the generated [command reference](dist/command-reference.md)
+and [Usage spec](dist/pforg.usage.kdl) for the installed version of `pforg`:
+
+```js
+const referencePath = require.resolve('@processfocus/pforg/command-reference.md')
+const usagePath = require.resolve('@processfocus/pforg/pforg.usage.kdl')
+```

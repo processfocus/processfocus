@@ -8,6 +8,7 @@ import {
   type ProviderUserPrincipal,
   type ServiceAccountPrincipal,
 } from "@pf/auth-policy"
+import { immediateTransactionRequested } from "@pf/db-info"
 import { UserDetails } from "@pf/graphql-db-operations"
 import type { InputMaybe, RxDbDocument } from "@pf/graphql-schema"
 import { RequestTime } from "@pf/request-time"
@@ -117,7 +118,7 @@ export const makePushResolver =
       const sql = yield* SqlClient.SqlClient
       const ops = yield* tag
 
-      return yield* sql.withTransaction(
+      const transaction = sql.withTransaction(
         Effect.gen(function* () {
           const conflicts: GraphQL[] = []
           const successfulIds: string[] = []
@@ -206,6 +207,11 @@ export const makePushResolver =
           return { conflicts, successful }
         }),
       )
+      return yield* ops.requiresImmediateTransaction
+        ? transaction.pipe(
+            Effect.provideService(immediateTransactionRequested, true),
+          )
+        : transaction
     })
 
 /**

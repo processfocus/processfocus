@@ -3,6 +3,7 @@ import { getMigrationsToRun } from "drizzle-orm/migrator.utils"
 import { Effect, Layer, Result, Schedule } from "effect"
 import * as Client from "effect/sql/SqlClient"
 import { causeChainIncludes, makeDatabaseConfigLayer } from "@pf/db-info"
+import { migrationTableSql } from "@pf/drizzle-sqlite/migrations-path"
 import { MigrationError } from "../errors"
 import { makePfcliSqlClientLayer } from "./local-database-layer"
 
@@ -328,15 +329,7 @@ const ensureMigrationsTable = (migrationsTable: string) =>
 
     // A Turso timeout can mean the reply was lost after execution. Only this
     // idempotent statement is safe to replay, not the rest of the migration.
-    yield* executeMigrationStatements([
-      `CREATE TABLE IF NOT EXISTS ${table} (
-			id INTEGER PRIMARY KEY,
-			hash text NOT NULL,
-			created_at numeric,
-			name text,
-			applied_at TEXT
-		)`,
-    ]).pipe(
+    yield* executeMigrationStatements([migrationTableSql(table)]).pipe(
       Effect.retry({
         times: 1,
         schedule: Schedule.spaced("2 seconds"),

@@ -12,7 +12,7 @@ import { runConfigGet } from "./commands/config/get"
 import { runConfigList } from "./commands/config/list"
 import { runConfigSet } from "./commands/config/set"
 import { runCustomDomain } from "./commands/custom-domain"
-import { runDownloadDb } from "./commands/db/download"
+import { runDownloadDb, runMaskedDownloadDb } from "./commands/db/download"
 import { runRollbackDb } from "./commands/db/rollback"
 import { runDatabaseShell } from "./commands/db/shell"
 import { runUploadDb } from "./commands/db/upload"
@@ -343,15 +343,21 @@ const workloadCommand = Command.make("workload").pipe(
       "list",
       {
         project: Flag.String("project"),
+        env: Flag.String("env").pipe(
+          Flag.withDescription("Process Focus target environment"),
+        ),
         clientId: Flag.String("client-id").pipe(Flag.optional),
       },
-      ({ project, clientId }) =>
-        runWorkloadList(project, Option.getOrUndefined(clientId)),
+      ({ project, env, clientId }) =>
+        runWorkloadList(project, env, Option.getOrUndefined(clientId)),
     ),
     Command.make(
       "save",
       {
         project: Flag.String("project"),
+        env: Flag.String("env").pipe(
+          Flag.withDescription("Process Focus target environment"),
+        ),
         clientId: Flag.String("client-id").pipe(Flag.optional),
         name: Flag.String("name"),
         repository: Flag.String("repository"),
@@ -365,7 +371,7 @@ const workloadCommand = Command.make("workload").pipe(
         ),
         permissions: Flag.String("permissions").pipe(
           Flag.withDescription(
-            "Comma-separated deploy,create-environment,destroy-environment,database-download,database-upload",
+            "Comma-separated deploy,database-download,database-upload",
           ),
         ),
         disabled: Flag.Boolean("disabled").pipe(Flag.withDefault(false)),
@@ -375,6 +381,7 @@ const workloadCommand = Command.make("workload").pipe(
       },
       ({
         project,
+        env,
         clientId,
         environment,
         permissions,
@@ -382,7 +389,7 @@ const workloadCommand = Command.make("workload").pipe(
         disabled,
         ...input
       }) =>
-        runWorkloadSave(project, Option.getOrUndefined(clientId), {
+        runWorkloadSave(project, env, Option.getOrUndefined(clientId), {
           ...input,
           environment: Option.getOrUndefined(environment),
           permissions: permissions.split(","),
@@ -392,8 +399,14 @@ const workloadCommand = Command.make("workload").pipe(
     ),
     Command.make(
       "remove",
-      { project: Flag.String("project"), clientId: Flag.String("client-id") },
-      ({ project, clientId }) => runWorkloadRemove(project, clientId),
+      {
+        project: Flag.String("project"),
+        env: Flag.String("env").pipe(
+          Flag.withDescription("Process Focus target environment"),
+        ),
+        clientId: Flag.String("client-id"),
+      },
+      ({ project, env, clientId }) => runWorkloadRemove(project, env, clientId),
     ),
     Command.make("enroll", {}, () => runWorkloadEnroll()).pipe(
       Command.withDescription("Enroll federated identity"),
@@ -656,8 +669,12 @@ const downloadDbCommand = Command.make(
     projectId: downloadProjectId,
     environmentId: downloadEnvironmentId,
     outputPath: downloadOutputPath,
+    masked: Flag.Boolean("masked").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Request a separately authorised masked copy"),
+    ),
   },
-  ({ projectId, environmentId, outputPath }) =>
+  ({ projectId, environmentId, outputPath, masked }) =>
     Effect.gen(function* () {
       const missing: string[] = []
       if (Option.isNone(projectId)) {
@@ -674,6 +691,13 @@ Example: pfcli db download --project <project-number> --env <environment-name> [
         })
       }
 
+      if (masked) {
+        return yield* runMaskedDownloadDb(
+          Option.getOrThrow(projectId),
+          Option.getOrThrow(environmentId),
+          Option.getOrUndefined(outputPath),
+        )
+      }
       return yield* runDownloadDb(
         Option.getOrThrow(projectId),
         Option.getOrThrow(environmentId),

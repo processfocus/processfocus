@@ -64,7 +64,7 @@ exec "${process.execPath}" "$@"
       PF_TEST_PREFLIGHT_WORKSPACE_ROOT: resolve(import.meta.dir, "../../.."),
       PF_TEST_PREFLIGHT_SCRIPT: join(
         import.meta.dir,
-        "../../../cloud/org/src/docker/deploy-project/configuration-preflight.ts",
+        "../../../cloud/backend/src/docker/deploy-project/configuration-preflight.ts",
       ),
       PATH: `${directory}:${process.env["PATH"] ?? ""}`,
     },

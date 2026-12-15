@@ -56,8 +56,8 @@ vitest.config.*.timestamp*
 .open-next
 out
 test-output
-cloud/org/console/next-env.d.ts
-cloud/org/console-e2e/playwright-report/
+cloud/console/next-env.d.ts
+cloud/console-e2e/playwright-report/
 apps/frontend-e2e/playwright-report/
 apps/frontend-e2e/test-results/
 

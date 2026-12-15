@@ -128,21 +128,25 @@ describe("idempotent step completion operations", () => {
         const updated = yield* operations.updateProcessStateIfUnchanged(
           ids.processState,
           snapshot.updatedAt,
-          { nested: { second: true } },
+          { nested: { second: true }, details: { name: "A" } },
+          "/process/second",
         )
         const updatedAgain = yield* operations.updateProcessStateIfUnchanged(
           ids.processState,
           requestTime,
-          { nested: { third: true } },
+          { nested: { third: true }, marker: {}, details: { name: null } },
+          "/process/third",
         )
         const conflict = yield* operations.updateProcessStateIfUnchanged(
           ids.processState,
           requestTime,
           { stale: true },
+          "/process/stale",
         )
         const rows = yield* db
           .select({
             state: schema.processState.state,
+            writers: schema.processState.stateWriters,
             updatedAt: schema.processState.updatedAt,
           })
           .from(schema.processState)
@@ -155,8 +159,15 @@ describe("idempotent step completion operations", () => {
     expect(result.updated.kind).toBe("updated")
     expect(result.updatedAgain.kind).toBe("updated")
     expect(result.conflict).toEqual({ kind: "conflict" })
+    expect(result.row?.writers).toMatchObject({
+      nested: { second: "/process/second", third: "/process/third" },
+      marker: { $: "/process/third" },
+      details: { $: "/process/third" },
+    })
     expect(result.row?.state).toEqual({
+      details: {},
       nested: { first: true, second: true, third: true },
+      marker: {},
     })
     expect(DateTime.toEpochMillis(result.row?.updatedAt ?? originalTime)).toBe(
       DateTime.toEpochMillis(requestTime) + 1,
@@ -200,6 +211,14 @@ describe("idempotent step completion operations", () => {
         const db = yield* TypedSqliteDrizzle
         const operations = yield* StepCompletionOperations
         const ids = yield* seedCompletion("append-cas")
+        yield* operations.updateProcessState(
+          ids.processState,
+          {
+            items: [{ value: -1 }, { value: 0 }],
+            empty: [],
+          },
+          "/process/deferred",
+        )
         const snapshot = yield* operations.getProcessStateByTodoId(ids.todo)
         if (!snapshot) {
           return yield* Effect.die("Missing process state snapshot")
@@ -211,6 +230,7 @@ describe("idempotent step completion operations", () => {
             snapshot.updatedAt,
             "items",
             { value: 1 },
+            "/process/items",
           )
         const conflict =
           yield* operations.appendProcessStateArrayItemIfUnchanged(
@@ -219,18 +239,37 @@ describe("idempotent step completion operations", () => {
             "items",
             { value: 2 },
           )
+        yield* operations.appendProcessStateArrayItem(
+          ids.processState,
+          "empty",
+          { value: 3 },
+          "/process/empty",
+        )
         const rows = yield* db
-          .select({ state: schema.processState.state })
+          .select({
+            state: schema.processState.state,
+            writers: schema.processState.stateWriters,
+          })
           .from(schema.processState)
           .where(eq(schema.processState.id, ids.processState))
-        return { appended, conflict, state: rows[0]?.state }
+        return {
+          appended,
+          conflict,
+          state: rows[0]?.state,
+          writers: rows[0]?.writers,
+        }
       }).pipe(Effect.provide(TestLayer)),
     )
 
     expect(result.appended.kind).toBe("updated")
     expect(result.conflict).toEqual({ kind: "conflict" })
+    expect(result.writers).toEqual({
+      items: ["/process/deferred", "/process/deferred", "/process/items"],
+      empty: ["/process/empty"],
+    })
     expect(result.state).toEqual({
-      items: [{ value: 1 }],
+      items: [{ value: -1 }, { value: 0 }, { value: 1 }],
+      empty: [{ value: 3 }],
       nested: { first: true },
     })
   })

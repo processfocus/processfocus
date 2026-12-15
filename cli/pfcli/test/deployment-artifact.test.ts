@@ -96,7 +96,7 @@ test("deployment artifact completes GraphQL across independent bundles and rejec
         [
           join(
             root,
-            "cloud/org/src/docker/deploy-project/configuration-preflight.ts",
+            "cloud/backend/src/docker/deploy-project/configuration-preflight.ts",
           ),
           artifact,
           "0000-0000-0002",

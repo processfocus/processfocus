@@ -141,6 +141,8 @@ export interface ForEachConfig<
   TSteps extends Record<string, StepMeta | FormStepMeta>,
   TItem,
 > {
+  /** Required for masked System Step downloads: classify each saved input independently. */
+  readonly itemSchema?: Schema.Schema<NoInfer<TItem>>
   readonly items: (
     state: TState,
     ctx: FlowContext<TSteps>,
@@ -254,6 +256,11 @@ export abstract class SystemStep<
   TIsForEach extends boolean = false,
 > extends Step<TState, TOutput, TId, false, TIsForEach> {
   override readonly isSystemStep = true
+
+  // Compare within the authoring bundle. The default executeStep only completes.
+  override get canWriteDeferredState(): boolean {
+    return this.executeStep !== SystemStep.prototype.executeStep
+  }
   override readonly forEachIntervalMs: number | undefined = undefined
   readonly longDuration: boolean
   private readonly itemSubtitle?: (item: TInput) => string | undefined
@@ -280,6 +287,8 @@ export abstract class SystemStep<
         ctx: FlowContext<TSteps>,
       ) => Effect.Effect<TInput, AuthorTaggedError, unknown>)
     | undefined
+
+  declare readonly itemSchema?: Schema.Top
 
   /**
    * The forEach items function, stored for runtime execution.
@@ -336,6 +345,7 @@ export abstract class SystemStep<
     }
     this.forEachIntervalMs = intervalMs
     if (props.forEach) {
+      if (props.forEach.itemSchema) this.itemSchema = props.forEach.itemSchema
       if (props.forEach.subtitle) this.itemSubtitle = props.forEach.subtitle
       this._forEachItemsFn = props.forEach.items
       // Override brand property for cross-bundle detection

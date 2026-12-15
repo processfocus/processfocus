@@ -193,6 +193,9 @@ export const DraftProcessExecutionCollectionOpsLive = Layer.effect(
     const queries = yield* DraftProcessExecutionQueries
 
     return {
+      // Draft status depends on the absence of an execution, so no unique
+      // index can enforce this. All draft creation must use a serialized push.
+      requiresImmediateTransaction: true,
       pull: queries.pullDraftProcessExecution,
 
       insert: (id, input) =>

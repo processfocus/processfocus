@@ -16,7 +16,8 @@ import { runMigrateCustom } from "./migrate-custom"
 
 declare const PFCLI_DISTRIBUTION_BUILD: boolean
 
-const SYSTEM_MIGRATIONS_FOLDER = fileURLToPath(
+// Distributed pfcli builds and migrates with its bundled copy of the workspace migrations.
+export const PFCLI_SYSTEM_MIGRATIONS_FOLDER = fileURLToPath(
   typeof PFCLI_DISTRIBUTION_BUILD === "undefined"
     ? new URL("../../../../packages/drizzle-sqlite/drizzle/", import.meta.url)
     : new URL("./resources/system-migrations/", import.meta.url),
@@ -56,11 +57,11 @@ export const runMigrate = (orgPath: string, options: DatabaseOptions = {}) =>
       })
     }
 
-    const folderExists = yield* fs.exists(SYSTEM_MIGRATIONS_FOLDER)
+    const folderExists = yield* fs.exists(PFCLI_SYSTEM_MIGRATIONS_FOLDER)
     if (!folderExists) {
       // return needed for type narrowing in Effect.gen
       return yield* new MigrationError({
-        reason: `System migrations folder not found: ${SYSTEM_MIGRATIONS_FOLDER}`,
+        reason: `System migrations folder not found: ${PFCLI_SYSTEM_MIGRATIONS_FOLDER}`,
         cause: undefined,
       })
     }
@@ -71,7 +72,7 @@ export const runMigrate = (orgPath: string, options: DatabaseOptions = {}) =>
     const appLayer = makeMigrationLayer(databasePath)
 
     yield* runDrizzleMigrations({
-      migrationsFolder: SYSTEM_MIGRATIONS_FOLDER,
+      migrationsFolder: PFCLI_SYSTEM_MIGRATIONS_FOLDER,
       migrationsTable: "__drizzle_migrations_pf",
     }).pipe(
       Effect.tap(() => Console.log("✅ System migrations completed")),

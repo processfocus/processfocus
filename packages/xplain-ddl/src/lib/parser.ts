@@ -20,6 +20,7 @@ class XplainParser extends CstParser {
   // Statement dispatcher
   statement = this.RULE("statement", () => {
     this.OR([
+      { ALT: () => this.SUBRULE(this.classificationDeclaration) },
       { ALT: () => this.SUBRULE(this.baseDeclaration) },
       { ALT: () => this.SUBRULE(this.typeDeclaration) },
       { ALT: () => this.SUBRULE(this.indexDeclaration) },
@@ -28,6 +29,28 @@ class XplainParser extends CstParser {
       { ALT: () => this.SUBRULE(this.extendDeclaration) },
       { ALT: () => this.SUBRULE(this.assertDeclaration) },
     ])
+  })
+
+  classificationDeclaration = this.RULE("classificationDeclaration", () => {
+    this.CONSUME(tok.Classify)
+    this.OR([
+      {
+        ALT: () => {
+          this.CONSUME(tok.Base)
+          this.SUBRULE(this.simpleIdentifier)
+        },
+      },
+      {
+        ALT: () => {
+          this.SUBRULE(this.typeName)
+          this.CONSUME(tok.Its)
+          this.SUBRULE(this.attributeName)
+        },
+      },
+    ])
+    this.CONSUME(tok.As)
+    this.CONSUME(tok.StringLiteral)
+    this.CONSUME(tok.Period)
   })
 
   // base name (DataType).
@@ -415,8 +438,15 @@ class XplainParser extends CstParser {
   // Examples: "name", "invoice line"
   // This allows us to have spaces in identifiers.
   simpleIdentifier = this.RULE("simpleIdentifier", () => {
-    this.AT_LEAST_ONE(() => {
-      this.CONSUME(tok.Identifier)
+    this.AT_LEAST_ONE({
+      // Stop before 'as "Class".' but allow e.g. 'type known as "ka" = ...'.
+      GATE: () =>
+        !(
+          this.LA(1).tokenType === tok.As &&
+          this.LA(2).tokenType === tok.StringLiteral &&
+          this.LA(3).tokenType === tok.Period
+        ),
+      DEF: () => this.CONSUME(tok.Identifier),
     })
   })
 

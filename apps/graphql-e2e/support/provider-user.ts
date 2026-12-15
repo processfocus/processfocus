@@ -32,6 +32,12 @@ const readerScope = Symbol("worker-owned readers")
 const readers = new Map<string, Promise<PasskeyUser>>()
 let browser: Promise<Browser> | undefined
 
+// This browser belongs exclusively to the GraphQL worker. Interrupt even an
+// enrollment whose context has not yet been returned by createPasskeyUser.
+export const cancelProviderBrowser = () => {
+  void browser?.then((active) => active.close()).catch(() => {})
+}
+
 const createUser = async (persona: string): Promise<PasskeyUser> => {
   const config = personas[persona]
   if (!config) throw new Error(`Unknown GraphQL user persona: ${persona}`)

@@ -207,7 +207,8 @@ try {
       ...publicPeerDependencies,
       processfocus: manifest.version,
       ...(packageName === "@processfocus/plugin-google-drive" ||
-      packageName === "@processfocus/plugin-resend"
+      packageName === "@processfocus/plugin-resend" ||
+      packageName === "@processfocus/plugin-resend-inbox"
         ? {
             "@processfocus/runtime": manifest.version,
           }

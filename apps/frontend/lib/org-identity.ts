@@ -2,6 +2,7 @@ import "server-only"
 
 import { cacheTag } from "next/cache"
 import { getFrontendJwt } from "@pf/auth-session"
+import { getBrowserLocales } from "./browser-locales"
 import type { OrgIdentityQuery } from "./generated/gql/graphql"
 import { fetchOrgIdentity } from "./graphql/queries"
 import {
@@ -65,9 +66,9 @@ export async function getPublicOrgIdentity(): Promise<PublicOrgIdentity | null> 
 
 // Recovery must still render when the public identity read is unavailable.
 export async function getRecoveryLocales() {
-  try {
-    return { organisationLocale: (await getPublicOrgIdentity())?.locale }
-  } catch {
-    return {}
-  }
+  const [browserLocales, org] = await Promise.all([
+    getBrowserLocales(),
+    getPublicOrgIdentity().catch(() => null),
+  ])
+  return { browserLocales, organisationLocale: org?.locale }
 }

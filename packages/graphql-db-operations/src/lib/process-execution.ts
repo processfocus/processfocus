@@ -1,4 +1,4 @@
-import { Context, Data, type Effect } from "effect"
+import { Context, Data, type DateTime, type Effect, Schema } from "effect"
 import type { SqlError } from "effect/sql/SqlError"
 import type { RequestTime } from "@pf/request-time"
 import type { UserDetails } from "./user-details"
@@ -13,6 +13,46 @@ export class StepNotFoundError extends Data.TaggedError("StepNotFoundError")<{
   readonly path: string
   readonly message: string
 }> {}
+
+export const TriggerDetails = Schema.Struct({
+  triggerId: Schema.String,
+  processPath: Schema.String,
+  eventReference: Schema.String,
+  source: Schema.Record(Schema.String, Schema.String),
+  status: Schema.Literals([
+    "Pending",
+    "Retrying",
+    "Failed",
+    "Filtered",
+    "Started",
+  ]),
+  acceptedAt: Schema.String,
+  lastAttemptAt: Schema.NullOr(Schema.String),
+  retryCount: Schema.Number,
+  transientFailures: Schema.Number,
+  queuedRevision: Schema.NullOr(Schema.Number),
+  error: Schema.NullOr(Schema.String),
+  history: Schema.Array(
+    Schema.Struct({
+      at: Schema.String,
+      status: Schema.String,
+      error: Schema.NullOr(Schema.String),
+    }),
+  ),
+})
+export type TriggerDetails = typeof TriggerDetails.Type
+export interface TriggerAttempt {
+  readonly id: string
+  readonly attemptRevision: number
+  readonly nextAttemptAt: DateTime.Utc | null
+  readonly attemptDetails: TriggerDetails
+}
+export const decodeTriggerAttempt = (
+  row: Omit<TriggerAttempt, "attemptDetails"> & { attemptDetails: unknown },
+): TriggerAttempt => ({
+  ...row,
+  attemptDetails: Schema.decodeUnknownSync(TriggerDetails)(row.attemptDetails),
+})
 
 export type ProcessState = Record<string, unknown>
 
@@ -31,6 +71,22 @@ export interface ProcessExecutionStartInfo {
 export class ProcessExecutionOperations extends Context.Service<
   ProcessExecutionOperations,
   {
+    readonly insertAttempt: (
+      row: TriggerAttempt,
+    ) => Effect.Effect<boolean, SqlError>
+    readonly updateAttempt: (
+      row: TriggerAttempt,
+    ) => Effect.Effect<boolean, SqlError>
+    readonly getAttempt: (
+      id: string,
+    ) => Effect.Effect<TriggerAttempt | undefined, SqlError>
+    readonly dueAttempts: (
+      now: DateTime.Utc,
+    ) => Effect.Effect<readonly TriggerAttempt[], SqlError>
+    readonly listAttempts: (window: {
+      offset: number
+      limit: number
+    }) => Effect.Effect<readonly TriggerAttempt[], SqlError>
     /**
      * Insert a new process execution state record.
      * Returns the generated processStateId and the step ID.

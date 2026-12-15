@@ -65,8 +65,24 @@ export const resolveBaseNames = (
           ? resolveAttributeName(attr.name, [typeMap])
           : resolveAttributeName(attr.name, [baseMap, typeMap])
 
+        const explicit = program.classifications?.find(
+          (rule) =>
+            rule.target === "attribute" &&
+            rule.typeName === type.name &&
+            rule.attributeName === attr.name,
+        )
+        const classification =
+          explicit?.classification ??
+          program.classifications?.find(
+            (rule) =>
+              rule.target === "base" &&
+              rule.baseName === resolvedBaseName &&
+              !typeMap.has(resolvedBaseName),
+          )?.classification
+
         return {
           ...attr,
+          ...(classification !== undefined && { classification }),
           baseName: resolvedBaseName,
         }
       }),

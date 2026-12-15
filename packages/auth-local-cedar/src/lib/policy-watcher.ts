@@ -47,6 +47,7 @@ export class PolicyWatcherService extends Context.Service<
 export const makePolicyWatcherLayer = (
   basePath: string,
   policyFiles: readonly string[],
+  generatedPolicies: readonly string[] = [],
 ) =>
   Layer.provide(
     Layer.effect(
@@ -160,7 +161,9 @@ export const makePolicyWatcherLayer = (
 
         return {
           changes: Stream.fromPubSub(pubsub),
-          currentPolicies: Ref.get(policiesRef),
+          currentPolicies: Ref.get(policiesRef).pipe(
+            Effect.map((files) => [...files, ...generatedPolicies]),
+          ),
         }
       }),
     ),

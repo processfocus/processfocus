@@ -10,3 +10,4 @@ export {
   isSystemStepFlowDispatchError,
   recoverTodoSystemStepFlowDispatch,
 } from "./lib/system-step-flow-dispatch"
+export { recoverTriggerStarts } from "./lib/trigger-start"

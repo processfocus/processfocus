@@ -26,7 +26,7 @@ import {
   buildCalendarConfig,
   hasCalendarConfigured,
 } from "@pf/graphql-db-operations"
-import { getStepIdFromPath, toCamelCase } from "@pf/process"
+import { getStepIdFromPath, normalizePath, toCamelCase } from "@pf/process"
 import { getRequestTime } from "@pf/request-time"
 import { hasMatchingOnErrorFlow } from "./on-error-routing"
 import { reportSystemStepCompletion } from "./report-system-step-completion"
@@ -192,11 +192,13 @@ export const completeSystemStep = (params: {
             todoInfo.processStateId,
             forEachStepKey,
             output,
+            normalizePath(stepPath),
           )
         } else if (stateUpdate && Object.keys(stateUpdate).length > 0) {
           yield* stepCompletionOps.updateProcessState(
             todoInfo.processStateId,
             stateUpdate,
+            normalizePath(stepPath),
           )
         }
 
@@ -367,11 +369,13 @@ export const completeAsyncSystemStep = (params: {
             todoInfo.processStateId,
             forEachStepKey,
             output,
+            normalizePath(stepPath),
           )
         } else if (stateUpdate && Object.keys(stateUpdate).length > 0) {
           yield* stepCompletionOps.updateProcessState(
             todoInfo.processStateId,
             stateUpdate,
+            normalizePath(stepPath),
           )
         }
 

@@ -52,6 +52,9 @@
       "path": "./fixtures/external-plugins/resend"
     },
     {
+      "path": "./fixtures/external-plugins/resend-inbox"
+    },
+    {
       "path": "./fixtures/external-plugins/xero"
     },
     {
@@ -227,6 +230,9 @@
     },
     {
       "path": "./plugins/resend"
+    },
+    {
+      "path": "./plugins/resend-inbox"
     },
     {
       "path": "./plugins/xero"

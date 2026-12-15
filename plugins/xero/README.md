@@ -36,16 +36,13 @@ the `accounting.settings` scope. Draft creation does not authorise or email invo
 
 ## Process authoring
 
-Import the step and input decoder from the package root:
+Import the step and invoice validator from the package root:
 
 ```ts
-import {
-  XeroInvoiceStep,
-  decodeIssueAuthorisedSalesInvoiceInput,
-} from "@processfocus/plugin-xero"
+import { XeroInvoiceStep, validateInvoice } from "@processfocus/plugin-xero"
 
 const createInvoice = new XeroInvoiceStep(flow, "Create invoice", {
-  input: (state) => decodeIssueAuthorisedSalesInvoiceInput(state.invoice),
+  input: (state) => validateInvoice(state.invoice),
 })
 ```
 

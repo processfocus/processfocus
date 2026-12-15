@@ -123,8 +123,9 @@ and `custom-domain` for certificate status and DNS records.
 
 For GitHub Actions authentication, see
 [project OIDC federation](../../docs/authentication/project-workloads.md).
-Manage federated identities with `pfcli workload`; the command name and
-`PFCLI_AUTH_MODE=github-workload` configuration remain unchanged.
+Use `pfcli workload list`, `save`, or `remove` with `--project <number> --env <name>`.
+The registration applies only to that Process Focus environment. Re-register
+and enroll any former project-wide identity before using it again.
 
 Use `pfcli workload save --environment <name>` when the GitHub Actions job
 uses a GitHub Environment. Omit `--environment` to match jobs without one;
@@ -132,17 +133,30 @@ omitting it on an edit removes the previous setting. Adding, changing, or
 removing the setting requires enrollment again. This does not change the
 Process Focus deployment target selected by `pfcli deploy --env`.
 
-In GitHub workload mode, `deploy`, `db download`, `db upload`, `env add`, and
-`destroy` request their corresponding machine permission. Grant each operation
-on the enrolled project's workload. `PFCLI_WORKLOAD_PROVIDER_USER` is retired
+Grant `deploy`, `database-download`, or `database-upload` for the operations
+the workflow needs. `PFCLI_WORKLOAD_PROVIDER_USER` is retired
 and explicitly rejected.
 Long-running commands exchange fresh GitHub assertions as needed. Failed
 OIDC authentication never falls back to saved credentials or a client secret.
 
 ## Databases and access
 
+- `pfcli db download --masked --project <number> --env <name>` requests a
+  Masked Database Download. For masked-only access, a Backend administrator
+  can assign the `/Developer` sign-in role instead of `/Customer`. The project
+  owner or administrator grants access to one environment with the Backend
+  mutation `grantMaskedDatabaseDownload(projectId: "...", environmentId: "...", developerEmail: "...")`,
+  using the developer’s sign-in email. For a supported system-only organisation
+  with a verified TursoDB backup, pfcli prints the snapshot time, policy revision
+  and SHA-256 digest. Use `--output ./copy.sqlite` to choose the offline file.
+  pfcli verifies the digest and database before replacing existing output.
+  Download access lasts up to five minutes and can end sooner if the signing
+  credentials expire. If access expires, request a new download.
 - `db download` creates a local copy; local edits do not update the hosted database.
-- `db upload` replaces hosted data. Its default `data-copy` mode preserves the
+- `db upload` replaces the entire hosted database, including its schema. The
+  environment keeps the uploaded schema until the next deploy runs migrations.
+  If the database comes from a different platform version, redeploy the
+  environment after uploading it. The default `data-copy` mode preserves the
   destination's authentication identity; `exact-restore` also replaces authentication
   state.
 - `db shell` opens live read-write access using the external

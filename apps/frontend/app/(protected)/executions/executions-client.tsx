@@ -2,6 +2,7 @@
 
 import type { Collection } from "@tanstack/db"
 import { useLiveQuery } from "@tanstack/react-db"
+import { useQuery } from "@tanstack/react-query"
 import type { TFunction } from "i18next"
 import { ChevronLeft } from "lucide-react"
 import Image from "next/image"
@@ -11,15 +12,23 @@ import { Suspense, use, useRef, useState } from "react"
 import { deepEqual } from "rxdb/plugins/utils"
 import { DateTimeDisplay } from "@pf/shadcn-components/date-time-display"
 import { ExecutionCardMenu } from "./execution-card-menu"
+import { TriggerStartDetail, triggerStatusLabel } from "./trigger-start-detail"
+import { useSession } from "@/components/auth-provider"
 import { usePlatformTranslator } from "@/components/platform-locale-context"
 import { ProcessWorkflowLink } from "@/components/process-workflow-link"
 import { TabPill } from "@/components/ui/tab-pill"
 import { WithoutWaitingBadge } from "@/components/without-waiting-badge"
 import { useIsMobile } from "@/hooks/use-mobile"
+import { executionHistorySince } from "@/lib/collections/execution"
 import {
   type ExecutionDocType,
   useExecutionCollection,
 } from "@/lib/collections/execution-collection-provider"
+import { useGraphqlClient } from "@/lib/graphql/client-provider"
+import {
+  type TriggerStart,
+  fetchTriggerStarts,
+} from "@/lib/graphql/execution-queries"
 import { cn } from "@/lib/utils"
 
 type ExecutionStatus =
@@ -112,6 +121,20 @@ function ExecutionsPageInner({
     null,
   )
 
+  const client = useGraphqlClient()
+  const session = useSession()
+  const triggers = useQuery({
+    queryKey: ["executionTriggerStarts", session.userId, session.roles],
+    queryFn: ({ signal }) => fetchTriggerStarts(client, signal),
+    gcTime: 0,
+    refetchInterval: ({ state }) =>
+      state.data?.some(
+        (start) => start.status === "Pending" || start.status === "Retrying",
+      )
+        ? 2500
+        : 30000,
+  })
+  const starts = new Map(triggers.data?.map((start) => [start.id, start]))
   const executionsQuery = useLiveQuery({
     query: (q) =>
       q
@@ -127,9 +150,11 @@ function ExecutionsPageInner({
     executionsQuery.data.every((execution) =>
       deepEqual(execution, executionCollection.get(execution.id)),
     )
-  const resultsComplete = initialSync.status === "complete" && queryCaughtUp
-  const executions = (executionsQuery.data ?? []).map((execution) => ({
+  const resultsComplete =
+    initialSync.status === "complete" && queryCaughtUp && !triggers.isPending
+  const live = (executionsQuery.data ?? []).map((execution) => ({
     id: execution.id,
+    start: starts.get(execution.id),
     updatedAt: execution.updatedAt,
     processStateId: execution.processStateId,
     processName: execution.processName,
@@ -151,32 +176,65 @@ function ExecutionsPageInner({
     steps: execution.steps,
   }))
 
+  const [historySince] = useState(executionHistorySince)
+  const liveIds = new Set(live.map((row) => row.id))
+  const executions: ExecutionRow[] = [...live]
+  for (const start of starts.values()) {
+    // GraphQL may report success before replication delivers the execution.
+    // Bridge that gap without resurrecting runs outside the sync window.
+    if (
+      !liveIds.has(start.executionId ?? start.id) &&
+      (start.status === "Pending" ||
+        start.status === "Retrying" ||
+        start.status === "Failed" ||
+        (start.status === "Started" &&
+          Date.parse(start.history.at(-1)?.at ?? start.acceptedAt) >=
+            historySince))
+    ) {
+      executions.push({
+        id: start.id,
+        processName: start.processPath,
+        status: start.status,
+        startedAt: start.acceptedAt,
+        start,
+        withoutWaiting: false,
+      })
+    }
+  }
+  if (executions.length > live.length) {
+    executions.sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+  }
+
   const routeSelectedExecution = initialSelectedExecutionId
     ? executions.find(
         (execution) => execution.id === initialSelectedExecutionId,
       )
     : null
 
-  const runningCount = executions.filter((e) => e.status === "Running").length
+  const inProgress = executions.filter(
+    (e) =>
+      e.status === "Running" ||
+      e.status === "Pending" ||
+      e.status === "Retrying" ||
+      e.status === "Started",
+  )
   const completedCount = executions.filter(
     (e) => e.status === "Completed",
   ).length
-  const failedCount = executions.filter(
+  const failed = executions.filter(
     (e) => e.status === "Failed" || e.status === "Abandoned",
-  ).length
+  )
 
   const filtered = (() => {
     switch (tab) {
       case "not-started":
         return executions.filter((e) => e.status === "Not started")
       case "in-progress":
-        return executions.filter((e) => e.status === "Running")
+        return inProgress
       case "completed":
         return executions.filter((e) => e.status === "Completed")
       case "failed":
-        return executions.filter(
-          (e) => e.status === "Failed" || e.status === "Abandoned",
-        )
+        return failed
       default:
         return executions
     }
@@ -271,6 +329,9 @@ function ExecutionsPageInner({
   return (
     <section className="space-y-6">
       {syncError}
+      {triggers.isError && (
+        <p role="alert">{t("Trigger starts could not be loaded.")}</p>
+      )}
       {!resultsComplete && !syncError && (
         <p role="status" className="text-sm text-slate-500">
           {t("Loading executions...")}
@@ -281,7 +342,7 @@ function ExecutionsPageInner({
           <div className="flex flex-wrap items-center gap-2">
             <TabPill
               label={t("In Progress")}
-              count={runningCount}
+              count={inProgress.length}
               active={tab === "in-progress"}
               onClick={() => handleSelectTab("in-progress")}
             />
@@ -293,7 +354,7 @@ function ExecutionsPageInner({
             />
             <TabPill
               label={t("Failed")}
-              count={failedCount}
+              count={failed.length}
               active={tab === "failed"}
               onClick={() => handleSelectTab("failed")}
             />
@@ -407,13 +468,37 @@ function ExecutionListCard({
   isSelected,
   onSelect,
 }: {
-  execution: ExecutionData
+  execution: ExecutionRow
   isSelected: boolean
   onSelect: () => void
 }) {
   "use memo"
   const t = usePlatformTranslator()
 
+  if (!("steps" in execution)) {
+    return (
+      <article
+        className={cn(
+          "space-y-2 rounded-2xl border bg-white p-4 text-sm shadow-sm wrap-anywhere dark:bg-slate-900/70",
+          isSelected && "border-blue-500",
+        )}
+      >
+        <button
+          type="button"
+          onClick={onSelect}
+          className="block w-full cursor-pointer text-left hover:underline"
+        >
+          <span className="block text-lg font-semibold">
+            {execution.processName}
+          </span>
+          {execution.start.triggerId} ·{" "}
+          <strong>{triggerStatusLabel(execution.status, t)}</strong>
+        </button>
+        {t("Accepted")}{" "}
+        <DateTimeDisplay kind="timestamp" value={execution.startedAt} />
+      </article>
+    )
+  }
   const waitingStep = execution.steps.find(
     (step) =>
       step.status === "Correction Required" || step.status === "Waiting",
@@ -463,6 +548,7 @@ function ExecutionListCard({
         </div>
       </div>
       <p className="text-sm text-slate-500 dark:text-slate-400">
+        {execution.start && <span>{execution.start.triggerId} · </span>}
         {execution.status === "Completed"
           ? t("Finished")
           : t("Step {{step}} of {{total}}", {
@@ -548,7 +634,19 @@ interface ExecutionStep {
   readonly completedAt?: string | undefined // ISO date string
 }
 
+type ExecutionRow =
+  | ExecutionData
+  | {
+      id: string
+      processName: string
+      startedAt: string
+      status: "Pending" | "Retrying" | "Failed" | "Started"
+      start: TriggerStart
+      withoutWaiting: false
+    }
+
 interface ExecutionData {
+  start: TriggerStart | undefined
   withoutWaiting: boolean
   id: string
   updatedAt: number
@@ -689,9 +787,18 @@ function getParticipants(steps: readonly ExecutionStep[]) {
   return { providerUsers: uniqueProviderUsers, waitingRoles: waitingWithRole }
 }
 
-function LiveExecutionDetail({ execution }: { execution: ExecutionData }) {
+function LiveExecutionDetail({ execution }: { execution: ExecutionRow }) {
   "use memo"
   const t = usePlatformTranslator()
+
+  if (!("steps" in execution)) {
+    return (
+      <div className="space-y-4 rounded-2xl border bg-white p-6 dark:bg-slate-900/70">
+        <h2 className="text-lg font-semibold">{execution.processName}</h2>
+        <TriggerStartDetail key={execution.id} start={execution.start} />
+      </div>
+    )
+  }
 
   // Find current waiting step for display
   const currentWaitingStep = execution.steps.find(
@@ -740,6 +847,9 @@ function LiveExecutionDetail({ execution }: { execution: ExecutionData }) {
       </div>
 
       {/* Progress */}
+      {execution.start && (
+        <TriggerStartDetail key={execution.id} start={execution.start} />
+      )}
       {execution.status === "Not started" && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-800 dark:border-amber-900/40 dark:bg-amber-950/20 dark:text-amber-200">
           <h4 className="text-sm font-semibold">{t("Not started")}</h4>
@@ -1069,7 +1179,7 @@ function MobileExecutionDetail({
   execution,
   onBack,
 }: {
-  execution: ExecutionData
+  execution: ExecutionRow
   onBack: () => void
 }) {
   "use memo"
@@ -1212,7 +1322,7 @@ function ExternalParticipantChip({ email }: { email: string | undefined }) {
   return (
     <div className="flex items-center gap-2 rounded-full border border-cyan-400/50 bg-cyan-400/10 py-1 pl-2 pr-3 text-xs text-cyan-700 dark:border-cyan-400/30 dark:bg-cyan-400/10 dark:text-cyan-200">
       <span className="flex h-7 w-7 items-center justify-center rounded-full bg-cyan-500 text-[10px] font-bold tracking-wide text-slate-950">
-        EXT
+        {t("EXT")}
       </span>
       <div>
         <p className="font-semibold">{t("External Participant")}</p>

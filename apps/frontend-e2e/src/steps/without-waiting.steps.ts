@@ -124,13 +124,13 @@ Given(
 When("I open the onboarding start form", async ({ page }) => {
   await page.goto("/processes/start/hr/on-boarding/Send%20welcome%20pack")
   await expect(
-    page.getByRole("button", { name: "Submit", exact: true }),
+    page.getByRole("button", { name: "Start", exact: true }),
   ).toBeVisible()
 })
-Then("I see the plain Submit action", async ({ page }) => {
-  await expect(
-    page.getByRole("button", { name: "Submission options" }),
-  ).toHaveCount(0)
+Then("I see the plain Start action", async ({ page }) => {
+  await expect(page.getByRole("button", { name: "Start options" })).toHaveCount(
+    0,
+  )
 })
 Then("Without Waiting submits only after validation", async ({ page }) => {
   const submissions: string[] = []
@@ -138,13 +138,13 @@ Then("Without Waiting submits only after validation", async ({ page }) => {
     if (request.postData()?.includes("mutation StartProcess"))
       submissions.push(request.postData() ?? "")
   })
-  await page.getByRole("button", { name: "Submission options" }).click()
+  await page.getByRole("button", { name: "Start options" }).click()
   await expect(
-    page.getByRole("menuitem", { name: "Submit", exact: true }),
+    page.getByRole("menuitem", { name: "Start", exact: true }),
   ).toBeVisible()
-  await page.getByRole("menuitem", { name: /^Submit without waiting/ }).click()
+  await page.getByRole("menuitem", { name: /^Start without waiting/ }).click()
   await expect(
-    page.getByRole("button", { name: "Submit", exact: true }),
+    page.getByRole("button", { name: "Start", exact: true }),
   ).toBeVisible()
   await expect(page.getByText(/required|must|valid/i).first()).toBeVisible()
   expect(submissions).toHaveLength(0)
@@ -161,12 +161,12 @@ When("I fill a future onboarding form", async ({ page }) => {
     .fill("2099-01-22T00:00:00.000Z")
 })
 When("I submit onboarding without waiting", async ({ page, scenarioState }) => {
-  await page.getByRole("button", { name: "Submission options" }).click()
+  await page.getByRole("button", { name: "Start options" }).click()
   const response = page.waitForResponse(
     (response) =>
       response.request().postData()?.includes("mutation StartProcess") === true,
   )
-  await page.getByRole("menuitem", { name: /^Submit without waiting/ }).click()
+  await page.getByRole("menuitem", { name: /^Start without waiting/ }).click()
   const result = record(await (await response).json())
   expect(result["errors"]).toBeUndefined()
   scenarioState.set(
@@ -214,7 +214,7 @@ Then(
   },
 )
 Then(
-  "the main Submit action still starts an ordinary execution",
+  "the main Start action still starts an ordinary execution",
   async ({ page }) => {
     await page.locator('input[name="first_name"]').fill("Ordinary")
     await page.locator('input[name="last_name"]').fill("Browser")
@@ -226,7 +226,7 @@ Then(
         response.request().postData()?.includes("mutation StartProcess") ===
         true,
     )
-    await page.getByRole("button", { name: "Submit", exact: true }).click()
+    await page.getByRole("button", { name: "Start", exact: true }).click()
     const received = await response
     const request = record(JSON.parse(received.request().postData() ?? "{}"))
     expect(record(request["variables"])["withoutWaiting"]).toBe(false)
@@ -355,14 +355,14 @@ Then(
     ] as const) {
       await page.goto(`/processes/start/${path}`)
       await expect(
-        page.getByRole("button", { name: "Submit", exact: true }),
+        page.getByRole("button", { name: "Start", exact: true }),
       ).toBeVisible()
-      const options = page.getByRole("button", { name: "Submission options" })
+      const options = page.getByRole("button", { name: "Start options" })
       await expect(options).toHaveCount(allowed ? 1 : 0)
       if (allowed) {
         await options.click()
         await expect(
-          page.getByRole("menuitem", { name: "Submit without waiting" }),
+          page.getByRole("menuitem", { name: "Start without waiting" }),
         ).toBeVisible()
         await page.keyboard.press("Escape")
       }

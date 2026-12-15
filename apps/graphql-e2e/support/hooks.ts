@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from "node:child_process"
+import { spawn } from "node:child_process"
 import {
   cp,
   mkdir,
@@ -18,23 +18,40 @@ import {
   BeforeAll,
   BeforeStep,
   setDefaultTimeout,
+  setDefinitionFunctionWrapper,
 } from "@cucumber/cucumber"
 import {
   cleanupTempPath,
   cleanupTempPathSync,
 } from "../../../scripts/test-temp.mjs"
-import { renewWorkloadToken } from "./auth-helpers"
+import { clearRoleAuthCache, renewWorkloadToken } from "./auth-helpers"
 import { prepareLifecycleOrganisation } from "./lifecycle-fixture"
+import { LocalRuntime, type Server, databaseSuffixes } from "./local-runtime"
 import { withPausedLocalWorker } from "./local-worker-pause"
 import {
   beginProviderScenario,
+  cancelProviderBrowser,
   disposeProviderUsers,
   stopProviderUsers,
 } from "./provider-user"
 import { runsInThisEnvironment } from "./scenario-environment"
 import type { TestWorld } from "./world"
 
+// Preserve the child failure when browser cancellation or an HTTP error rejects a step.
+setDefinitionFunctionWrapper(
+  (code: (...args: unknown[]) => unknown) =>
+    async function (this: unknown, ...args: unknown[]) {
+      try {
+        return await code.apply(this, args)
+      } catch (error) {
+        runtime.check()
+        throw error
+      }
+    },
+)
+
 BeforeStep(async function (this: TestWorld) {
+  runtime.check()
   if (this.accessToken)
     this.accessToken = await renewWorkloadToken(this.accessToken)
   for (const session of this.userSessions.values()) {
@@ -67,40 +84,11 @@ process.on("unhandledRejection", (reason) => {
   throw reason
 })
 
-interface Server {
-  proc: ChildProcess
-  name: string
-  port?: number
-  restart: () => Promise<void>
-}
-
 let authServer: Server | null = null
 let graphqlServer: Server | null = null
 let jobWorker: Server | null = null
 let frontendServer: Server | null = null
-// An unexpected exit can leave other processes sharing the database unhealthy
-// (see https://github.com/tursodatabase/turso/issues/9005). Recover before the
-// next scenario; CI's Cucumber retries rerun the scenario interrupted by a crash.
-let localRuntimeProcessDied = false
-// Exits the fixture itself initiates (restarts, cleanup) are not crashes.
-const intentionalStops = new WeakSet<ChildProcess>()
-const recordUnexpectedExit = ({
-  proc,
-  name,
-  code,
-  signal,
-}: {
-  proc: ChildProcess
-  name: string
-  code: number | null
-  signal: NodeJS.Signals | null
-}) => {
-  if (intentionalStops.has(proc)) return
-  console.warn(
-    `[e2e] ${name} exited unexpectedly (code=${code ?? "null"}, signal=${signal ?? "none"})`,
-  )
-  localRuntimeProcessDied = true
-}
+const runtime = new LocalRuntime(cancelProviderBrowser, () => lifecycleOrgPath)
 let workerOutput = ""
 export const getLocalWorkerOutput = (): string => workerOutput
 let dbPath: string | null = null
@@ -195,6 +183,12 @@ const waitForServer = (url: string, timeoutMs = 30000): Promise<void> => {
     const startTime = Date.now()
     const check = async () => {
       try {
+        runtime.check()
+      } catch (error) {
+        reject(error)
+        return
+      }
+      try {
         const response = await fetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -259,6 +253,7 @@ const startServerOnPort = (
         )
       },
     }
+    runtime.monitor(server)
     if (name === "auth-server") {
       authServer = server
     } else if (name === "graphql-server") {
@@ -297,15 +292,8 @@ const startServerOnPort = (
       }
     })
 
-    proc.on("exit", (code, signal) => {
-      if (!resolved && code !== 0) {
-        resolved = true
-        reject(new Error(`${name} exited with code ${code}`))
-        return
-      }
-      if (resolved) {
-        recordUnexpectedExit({ proc, name, code, signal })
-      }
+    proc.on("exit", (code) => {
+      if (!resolved) reject(new Error(`${name} exited with code ${code}`))
     })
   })
 }
@@ -338,6 +326,7 @@ const startJobWorker = (
       restart: () => startJobWorker(scriptPath, args, env),
     }
 
+    runtime.monitor(jobWorker)
     let resolved = false
 
     proc.stdout?.on("data", (data: Buffer) => {
@@ -364,15 +353,8 @@ const startJobWorker = (
       }
     })
 
-    proc.on("exit", (code, signal) => {
-      if (!resolved && code !== 0) {
-        resolved = true
-        reject(new Error(`job-worker exited with code ${code}`))
-        return
-      }
-      if (resolved) {
-        recordUnexpectedExit({ proc, name: "job-worker", code, signal })
-      }
+    proc.on("exit", (code) => {
+      if (!resolved) reject(new Error(`job-worker exited with code ${code}`))
     })
   })
 }
@@ -502,27 +484,10 @@ const readFrontendJwt = (dbPath: string): Promise<string> => {
   })
 }
 
-/**
- * Kill a server process
- */
-const killServer = (server: Server | null) => {
-  if (server?.proc?.pid) {
-    intentionalStops.add(server.proc)
-    try {
-      process.kill(server.proc.pid, "SIGTERM")
-    } catch (err) {
-      // ESRCH means process already dead, which is fine
-      if (err instanceof Error && "code" in err && err.code !== "ESRCH") {
-        console.warn(`[e2e] Failed to kill ${server.name}: ${err.message}`)
-      }
-    }
-  }
-}
-
 const cleanupDatabase = (path: string | null) => {
   if (!path) return
   try {
-    for (const suffix of ["", "-wal", "-shm", "-tshm", "-twal"]) {
+    for (const suffix of databaseSuffixes) {
       cleanupTempPathSync(`${path}${suffix}`, { force: true })
     }
   } catch (err) {
@@ -549,17 +514,22 @@ BeforeAll({ timeout: 240000 }, async () => {
     return
   }
 
+  await runtime.start(startLocalRuntime)
+})
+
+// Replacements must not inherit the previous issuer, endpoints or queue files.
+const initialEnv = { ...process.env }
+let runtimeEnv: Record<string, string> = {}
+
+const startLocalRuntime = async (database: string) => {
+  dbPath = database
   try {
     console.log("[e2e] Starting local runtime for e2e tests...")
-
     const frontendPort = await reserveWorkerPort()
     const frontendOrigin = `http://localhost:${frontendPort}`
     lifecycleOrgPath = await prepareLifecycleOrganisation(WORKSPACE_ROOT)
     DEMO_ORG_PATH = lifecycleOrgPath
 
-    const timestamp = Date.now()
-    const randomSuffix = Math.random().toString(36).substring(2, 8)
-    dbPath = join(tmpdir(), `test-e2e-${timestamp}-${randomSuffix}.db`)
     workerPauseFile = `${dbPath}.worker-pause`
     workerStateFile = `${dbPath}.worker-state.json`
     console.log(`[e2e] Using database: ${dbPath}`)
@@ -644,14 +614,17 @@ BeforeAll({ timeout: 240000 }, async () => {
     )
     console.log("[e2e] Job worker started")
 
-    process.env["GRAPHQL_ENDPOINT"] = `http://localhost:${graphqlPort}/graphql`
-    process.env["AUTH_URL"] = `http://localhost:${authPort}`
-    process.env["CI_PIPELINE_SECRET"] = ciSecret
-    process.env["INTERNAL_API_SECRET"] = ciSecret
-    process.env["FRONTEND_JWT_TOKEN"] = frontendJwtToken
-    process.env["PF_LOCAL_QUEUE_PAUSE_FILE"] = workerPauseFile
-    process.env["PF_LOCAL_QUEUE_STATE_FILE"] = workerStateFile
-    process.env["FRONTEND_BASE_URL"] = frontendOrigin
+    runtimeEnv = {
+      GRAPHQL_ENDPOINT: `http://localhost:${graphqlPort}/graphql`,
+      AUTH_URL: `http://localhost:${authPort}`,
+      CI_PIPELINE_SECRET: ciSecret,
+      INTERNAL_API_SECRET: ciSecret,
+      FRONTEND_JWT_TOKEN: frontendJwtToken,
+      PF_LOCAL_QUEUE_PAUSE_FILE: workerPauseFile,
+      PF_LOCAL_QUEUE_STATE_FILE: workerStateFile,
+      FRONTEND_BASE_URL: frontendOrigin,
+    }
+    Object.assign(process.env, runtimeEnv)
 
     const compiledDashboard = process.env["GRAPHQL_E2E_DASHBOARD"]
     if (!compiledDashboard)
@@ -699,107 +672,60 @@ BeforeAll({ timeout: 240000 }, async () => {
         throw new Error("Frontend restart is not part of runtime recovery")
       },
     }
+    runtime.monitor(frontendServer)
     await waitForServer(`${frontendOrigin}/login`, 120_000)
     console.log("[e2e] Local runtime started successfully!")
   } catch (err) {
-    console.error("[e2e] BeforeAll failed, cleaning up...")
-    killServer(authServer)
-    killServer(graphqlServer)
-    killServer(jobWorker)
-    killServer(frontendServer)
-    cleanupFile(workerPauseFile)
-    cleanupFile(workerStateFile)
-    cleanupDatabase(dbPath)
-    await cleanupLifecycleFiles()
+    await disposeLocalRuntime()
+    runtime.check()
     throw err
   }
-})
+}
 
-AfterAll({ timeout: 10000 }, async () => {
-  // Skip cleanup when using external runtime
-  if (process.env["BASE_URL"]) {
-    console.log("[e2e] Using external runtime, no cleanup needed")
-    return
-  }
-
+const disposeLocalRuntime = async () => {
   console.log("[e2e] Cleaning up local runtime...")
-
-  killServer(authServer)
-  killServer(graphqlServer)
-  killServer(jobWorker)
-  killServer(frontendServer)
-
-  // Give processes time to clean up
-  await new Promise((resolve) => setTimeout(resolve, 1000))
-
+  await Promise.all(
+    [authServer, graphqlServer, jobWorker, frontendServer].map(
+      (server) => server && runtime.stop(server),
+    ),
+  )
+  authServer = graphqlServer = jobWorker = frontendServer = null
   cleanupFile(workerPauseFile)
   cleanupFile(workerStateFile)
   cleanupDatabase(dbPath)
   await cleanupLifecycleFiles()
+  workerOutput = ""
+  starterModeRevoked = false
+  clearRoleAuthCache()
+  for (const key of Object.keys(runtimeEnv)) {
+    const original = initialEnv[key]
+    if (original === undefined) delete process.env[key]
+    else process.env[key] = original
+  }
+  runtimeEnv = {}
+}
 
-  console.log("[e2e] Cleanup complete!")
+AfterAll({ timeout: 30_000 }, async () => {
+  if (!process.env["BASE_URL"]) await disposeLocalRuntime()
 })
 
-// An earlier step may have failed while its unused Passkey was still enrolling.
-After({ timeout: 120_000 }, ({ pickle }) => disposeProviderUsers(pickle.id))
+// Registered first so it runs after the subscription and lifecycle hooks.
+After({ timeout: 120_000 }, async ({ pickle }) => {
+  await disposeProviderUsers(pickle.id)
+  runtime.check()
+})
 AfterAll({ timeout: 120_000 }, stopProviderUsers)
 
-const isProcessDead = (server: Server): boolean =>
-  server.proc.exitCode !== null || server.proc.signalCode !== null
-
-const stopServer = (server: Server): Promise<void> =>
-  new Promise<void>((resolve, reject) => {
-    if (isProcessDead(server)) {
-      resolve()
-      return
-    }
-    intentionalStops.add(server.proc)
-    const timer = setTimeout(() => {
-      server.proc.kill("SIGKILL")
-      reject(new Error(`${server.name} did not stop within 10 seconds`))
-    }, 10_000)
-    server.proc.once("exit", () => {
-      clearTimeout(timer)
-      resolve()
-    })
-    server.proc.kill("SIGTERM")
-  })
-
-// Restart only the three processes owned by this disposable fixture. Keep the
-// same database, queue rows, ports, signing keys and accepted execution IDs.
+// Keep the same database, queue rows, ports, signing keys and accepted execution IDs.
 export const restartLocalRuntime = async (): Promise<void> => {
   if (process.env["BASE_URL"] || !authServer || !graphqlServer || !jobWorker) {
     throw new Error(
       "Runtime restart requires the owned disposable local fixture",
     )
   }
+  runtime.check()
   const servers = [jobWorker, graphqlServer, authServer]
-  const restartAll = async () => {
-    for (const server of servers) await stopServer(server)
-    // Clear the old crash before spawning replacements, so a new crash during
-    // startup remains recorded for the next scenario attempt.
-    localRuntimeProcessDied = false
-    for (const server of [...servers].reverse()) await server.restart()
-  }
-  try {
-    if (isProcessDead(jobWorker)) {
-      // A crashed worker cannot acknowledge the pause protocol and cannot have
-      // background jobs in flight, so restart without the pause handshake.
-      console.warn("[e2e] Job worker is not running; restarting without pause")
-      await restartAll()
-    } else {
-      await withPausedLocalWorker(restartAll)
-    }
-    if (
-      localRuntimeProcessDied ||
-      [authServer, graphqlServer, jobWorker].some(isProcessDead)
-    ) {
-      throw new Error("Local runtime process died during restart")
-    }
-  } catch (error) {
-    localRuntimeProcessDied = true
-    throw error
-  }
+  await withPausedLocalWorker(() => runtime.restart(servers))
   console.log(`[e2e] Restarted auth, GraphQL and worker against ${dbPath}`)
 }
 
@@ -827,8 +753,18 @@ After({ tags: "@without-waiting-lifecycle", timeout: 60_000 }, async () => {
   }
 })
 
-Before(({ pickle }) => {
+Before({ timeout: 300_000 }, async ({ pickle }) => {
   if (!runsInThisEnvironment(pickle)) return "skipped"
+  if (!process.env["BASE_URL"]) {
+    await runtime.before(
+      pickle.id,
+      async () => {
+        await stopProviderUsers()
+        await disposeLocalRuntime()
+      },
+      startLocalRuntime,
+    )
+  }
   beginProviderScenario(pickle.id)
   return undefined
 })
@@ -842,11 +778,6 @@ Before({ timeout: 60_000 }, async ({ pickle }) => {
   const skipDelays = lifecycle ? "false" : originalSkipDelays
   if ((process.env["E2E_SKIP_DELAYS"] ?? "true") !== skipDelays) {
     process.env["E2E_SKIP_DELAYS"] = skipDelays
-    await restartLocalRuntime()
-  } else if (localRuntimeProcessDied) {
-    console.warn(
-      "[e2e] Local runtime process died since the last scenario; restarting before this scenario",
-    )
     await restartLocalRuntime()
   }
 })
