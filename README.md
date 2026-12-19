@@ -1,6 +1,6 @@
 # Process Focus
 
-Source-available toolkit for modelling and executing business processes.
+Open-source toolkit for modelling and executing business processes.
 
 ## Prerequisites
 
