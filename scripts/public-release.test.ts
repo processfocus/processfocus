@@ -8,10 +8,10 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parse } from "yaml"
+import sdk from "../packages/sdk/package.json" with { type: "json" }
 import {
   RELEASE_PACKAGES,
   RELEASE_TAG,
-  RELEASE_VERSION,
   assertReleaseManifest,
   releaseConfiguration,
 } from "../tools/public-release/policy"
@@ -21,10 +21,10 @@ import { expect, test } from "bun:test"
 
 const manifest = () => ({
   name: "processfocus",
-  version: RELEASE_VERSION,
+  version: sdk.version,
   license: "SEE LICENSE IN LICENSE.md",
   publishConfig: { access: "public", tag: RELEASE_TAG },
-  dependencies: { "@processfocus/runtime": RELEASE_VERSION },
+  dependencies: { "@processfocus/runtime": sdk.version },
 })
 
 test("the fixed group contains the publication packages", () => {
@@ -54,7 +54,7 @@ test("the fixed group contains the publication packages", () => {
 
 test("packed manifests fail closed on nonmembers, tags, private packages and dependency leaks", () => {
   for (const patch of [
-    { version: `${RELEASE_VERSION}+wrong` },
+    { version: `${sdk.version}+wrong` },
     { private: true },
     {
       publishConfig: {
@@ -68,7 +68,7 @@ test("packed manifests fail closed on nonmembers, tags, private packages and dep
     { peerDependencies: { "@processfocus/runtime": "^0.1.0" } },
     {
       optionalDependencies: {
-        "@processfocus/not-in-release": RELEASE_VERSION,
+        "@processfocus/not-in-release": sdk.version,
       },
     },
     { dependencies: { outside: "file:../outside" } },
