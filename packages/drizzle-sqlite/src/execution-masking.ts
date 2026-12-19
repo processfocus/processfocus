@@ -19,6 +19,12 @@ function record(value: unknown): Record<string, unknown> {
 // This closure lives for one preparation only. Short author-defined identifiers
 // can collide even when the underlying digest does not.
 export const exportMasks = (policy: FormMaskingPolicy | undefined) => {
+  const forms = new Map<string, Set<string>>()
+  for (const { processPath, stepPath } of policy?.formSteps ?? []) {
+    const paths = forms.get(processPath) ?? new Set<string>()
+    paths.add(stepPath)
+    forms.set(processPath, paths)
+  }
   const key = randomBytes(32)
   const seen = new Map<string, string>()
   const token = (domain: string, value: string | number, length = 32) => {
@@ -149,7 +155,7 @@ export const exportMasks = (policy: FormMaskingPolicy | undefined) => {
           return identifier(text(value), leaf)
       }
     }
-    if (!rules.length) throw new Error("Unknown state path")
+    if (depth > 0 && !rules.length) throw new Error("Unknown state path")
     if (value === null) return null
     if (rules.some((r) => r.path[depth] === null)) {
       if (!Array.isArray(value) || !rules.every((r) => r.path[depth] === null))
@@ -194,11 +200,10 @@ export const exportMasks = (policy: FormMaskingPolicy | undefined) => {
     const owner = policy?.rules.filter(
       (rule) => rule.processPath === processPath && rule.stepPath === stepPath,
     )
+    const rules = owner?.filter((rule) => rule.source === "item") ?? []
+    // Exclude undeclared form inputs, including those of empty forms.
+    if (!rules.length && forms.get(processPath)?.has(stepPath)) return null
     if (!owner?.length) throw new Error("Unmatched Todo step")
-    const rules = owner.filter((rule) => rule.source === "item")
-    // Preserve the existing exclusion for Forms without a declared Todo input.
-    if (!rules.length && owner.every((rule) => rule.source === "form"))
-      return null
     if (!rules.length) throw new Error("Unexpected Todo input")
     return JSON.stringify(answer(JSON.parse(json), rules, 1))
   }
@@ -211,7 +216,12 @@ export const exportMasks = (policy: FormMaskingPolicy | undefined) => {
     const rules = policy?.rules.filter(
       (rule) => rule.processPath === processPath && rule.source !== "item",
     )
-    if (!rules?.length) throw new Error("Unmatched process")
+    const formPaths = forms.get(processPath)
+    if (
+      !rules ||
+      (!formPaths && !policy?.systemProcesses.includes(processPath))
+    )
+      throw new Error("Unmatched process")
     const input = record(JSON.parse(json))
     const evidence = writers === null ? {} : record(JSON.parse(writers))
     const identities = input["_completionIdentity"]
@@ -222,12 +232,7 @@ export const exportMasks = (policy: FormMaskingPolicy | undefined) => {
     if (identities !== undefined) {
       output["_completionIdentity"] = Object.fromEntries(
         Object.entries(record(identities)).map(([path, entry]) => {
-          if (
-            !rules.some(
-              (rule) => rule.source === "form" && rule.stepPath === path,
-            )
-          )
-            throw new Error("Unknown completion step")
+          if (!formPaths?.has(path)) throw new Error("Unknown completion step")
           const person = record(entry)
           return [
             path,

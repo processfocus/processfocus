@@ -13,6 +13,7 @@ export {
   getRealtimeRecipientId,
   isAppSyncChannelPath,
 } from "./lib/realtime-recipient"
+export { sessionSpanAttributes } from "./lib/session-span"
 export {
   type ProviderUserSession,
   ProviderUserSessionSchema,
@@ -20,6 +21,7 @@ export {
   ServiceAccountSessionSchema,
   type Session,
   type Subjects,
+  type WorkloadGrants,
   subjects,
 } from "./lib/subjects"
 export { stripTrailingSlash } from "./lib/url"

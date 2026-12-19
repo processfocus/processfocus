@@ -205,7 +205,7 @@ test("runtime owns document-store and notification declarations across workspace
   for (const content of [
     "export interface EmailMessage { readonly to: string }",
     "export type NotificationDeliveryReceipt = { providerMessageId: string }",
-    'class Renamed extends Context.Service<Renamed, {}>()("@pf/job-handler/EmailSender") {}',
+    'class Renamed extends Context.Service<Renamed, {}>()("processfocus/job-handler/EmailSender") {}',
     'export class FileNotFoundError extends Data.TaggedError("FileNotFoundError")<{}> {}',
   ]) {
     expect(

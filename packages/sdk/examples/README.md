@@ -15,7 +15,7 @@ of this package.
 
 ## Classify submitted Form values
 
-Set `maskedDownloads: true` on `new Organisation({ name: "Shop", maskedDownloads: true })`
+Set `requireDataClassification: true` on `new Organisation({ name: "Shop", requireDataClassification: true })`
 to require Form, System Step and custom table coverage during the build. Import `DataClass` and `Sensitivity`
 from `processfocus/forms` or `processfocus/classification`.
 
@@ -69,7 +69,7 @@ under the step key.
 
 ## Custom SQLite tables
 
-With `maskedDownloads: true`, register a companion for every table in the
+With `requireDataClassification: true`, register a companion for every table in the
 organisation migrations. Use Drizzle property keys, including audit fields:
 
 ```ts
@@ -83,7 +83,7 @@ const orderClassification = classifyTable(order, {
 
 const org = new Organisation({
   name: "Shop",
-  maskedDownloads: true,
+  requireDataClassification: true,
   tableClassifications: [orderClassification, excludeTable(outbox)],
 })
 ```
@@ -142,8 +142,8 @@ const maskingPolicy = defineMaskingPolicy([
 export const org = new Organisation({ name: "School", maskingPolicy })
 ```
 
-Supplying `maskingPolicy` enables Form coverage checks even if you also set
-`maskedDownloads: false`. To disable these checks, omit both options.
+Supplying `maskingPolicy` requires classifications and generates masking policies even if you also set
+`requireDataClassification: false`. To disable these checks, omit both options.
 
 A class rule takes precedence over a parent rule, then the platform default.
 Use the same mapping domain and format for substitutions that must agree.

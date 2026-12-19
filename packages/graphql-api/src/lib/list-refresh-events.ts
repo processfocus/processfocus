@@ -1,4 +1,5 @@
 import { Context, Effect, Option } from "effect"
+import { isUserPrincipal } from "@pf/auth-policy"
 import { OrganisationProvider, normalizePath } from "@pf/process"
 import { RequestTime } from "@pf/request-time"
 import { buildPrincipal } from "./authorization"
@@ -35,7 +36,9 @@ const canWatchList = (path: string, context: UserContext) =>
         ? context.jwt
         : yield* acceptVerifiedGraphqlJwt(context.jwt)
     const principal = yield* buildPrincipal({ ...context, jwt })
-    return yield* canReadList(principal, path, list)
+    return (
+      isUserPrincipal(principal) && (yield* canReadList(principal, path, list))
+    )
   }).pipe(
     Effect.provideService(RequestTime, context._requestTime),
     Effect.orElseSucceed(() => false),

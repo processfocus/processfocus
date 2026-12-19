@@ -256,3 +256,7 @@ when {
     principal.roles.contains(PF::Role::"/finance/Manager") &&
     resource in PF::OrgUnit::"/finance"
 };
+
+// Destructive cleanup needs a separate permit in addition to the CI field.
+// The shared policy restricts this action to the matching CI caller and target.
+permit (principal is PF::ServiceAccount, action == PF::Action::"cleanupDemoE2e", resource is PF::Application);

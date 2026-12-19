@@ -54,6 +54,7 @@ interface CreateDatabaseDownloadSessionResponse {
 }
 
 interface SyncDatabase {
+  readonly checkpoint: () => Promise<void>
   readonly pull: () => Promise<boolean>
   readonly close: () => Promise<void>
 }
@@ -91,6 +92,18 @@ const defaultDownloadOutputPath = (
   `pfcli-db-${sanitizeFilenamePart(projectId)}-${sanitizeFilenamePart(
     environmentId,
   )}-${formatTimestampForFilename(now)}.sqlite`
+
+// A stale journal can change the replacement on its first open.
+const checkDestinationJournals = (output: string) =>
+  Effect.gen(function* () {
+    const journal = ["-wal", "-shm", "-journal"]
+      .map((suffix) => output + suffix)
+      .find((path) => existsSync(path))
+    if (journal)
+      return yield* new CliError({
+        message: `Cannot replace the database while ${journal} exists. Close and checkpoint the database or choose another output path.`,
+      })
+  })
 
 const ensureOutputDirectoryExists = (
   resolvedOutputPath: string,
@@ -146,7 +159,11 @@ const pullDatabaseWithTursoSync = (input: {
     })
 
     return yield* Effect.tryPromise({
-      try: () => database.pull(),
+      try: async () => {
+        const pulled = await database.pull()
+        await database.checkpoint()
+        return pulled
+      },
       catch: () =>
         new CliError({
           message: "Database sync pull failed",
@@ -201,6 +218,7 @@ const maskedResponse = Schema.Struct({
   requestMaskedDatabaseDownload: Schema.Struct({
     requestId: Schema.String.check(Schema.isUUID()),
     outcome: Schema.Literals([
+      "PENDING",
       "UNAVAILABLE",
       "DENIED",
       "FAILED",
@@ -231,7 +249,11 @@ const maskedResponse = Schema.Struct({
     ),
     target: Schema.NullOr(
       Schema.Struct({
-        projectId: Schema.String.check(Schema.isPattern(/^prj-[0-9A-Z]{26}$/)),
+        // Persisted project keys aren't always ULIDs. Keep the 41-character
+        // Backend bound and restrict the displayed ID to terminal-safe text.
+        projectId: Schema.String.check(
+          Schema.isPattern(/^prj-[A-Za-z0-9_-]{1,37}$/),
+        ),
         environmentId: Schema.String.check(
           Schema.isPattern(/^env-[0-9A-Z]{26}$/),
         ),
@@ -249,15 +271,17 @@ const maskedArtifactUrl = (
 ): URL | null => {
   if (!target || !artifact) return null
   const url = URL.parse(artifact.url)
+  const owner = url?.pathname.split("/")[4]
   if (
     !url ||
+    !Schema.is(sha256Hex)(owner) ||
     (url.protocol !== "https:" &&
       !(url.protocol === "http:" && url.hostname === "127.0.0.1")) ||
     (project !== target.projectId && project !== artifact.projectNumber) ||
     (environment !== target.environmentId &&
       environment !== artifact.environmentName) ||
     url.pathname !==
-      `/verified/${artifact.projectNumber}/${artifact.environmentName}/${requestId}.sqlite`
+      `/verified/${artifact.projectNumber}/${artifact.environmentName}/${owner}/${requestId}.sqlite`
   )
     return null
   return url
@@ -314,14 +338,8 @@ const saveMaskedArtifact = (
             catch: () => failure,
           })
           yield* validateTursoDbDownloadArtifact(file)
-          // A stale destination journal could change the file on its first open.
-          if (
-            ["-wal", "-shm", "-journal"].some((suffix) =>
-              existsSync(output + suffix),
-            ) ||
-            Date.now() >= artifact.expiresAt
-          )
-            return yield* failure
+          yield* checkDestinationJournals(output)
+          if (Date.now() >= artifact.expiresAt) return yield* failure
           yield* Effect.try({
             try: () => renameSync(file, output),
             catch: () => failure,
@@ -347,18 +365,47 @@ export const runMaskedDownloadDb = (
       message:
         "Masked download request failed. Check your login and Backend support, then retry.",
     })
-    const { requestMaskedDatabaseDownload: result } =
-      yield* graphqlRequestWithCredentials<unknown>(
-        `mutation RequestMaskedDatabaseDownload($projectId: String!, $environmentId: String!) {
-          requestMaskedDatabaseDownload(projectId: $projectId, environmentId: $environmentId) {
+    const request = (pollRequestId?: string, pollEnvironmentId?: string) =>
+      graphqlRequestWithCredentials<unknown>(
+        `mutation RequestMaskedDatabaseDownload($projectId: String!, $environmentId: String!, $pollRequestId: String, $pollEnvironmentId: String) {
+          requestMaskedDatabaseDownload(projectId: $projectId, environmentId: $environmentId, pollRequestId:$pollRequestId, pollEnvironmentId:$pollEnvironmentId) {
             requestId outcome unsupported artifact { projectNumber environmentName url digest expiresAt } source { sourceTime policyRevision } target { projectId environmentId }
           }
         }`,
-        { projectId, environmentId },
+        { projectId, environmentId, pollRequestId, pollEnvironmentId },
+        {},
+        "database-download",
+        { project: projectId, environment: environmentId },
       ).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(maskedResponse)),
         Effect.mapError(() => failure),
       )
+    const result = yield* Effect.gen(function* () {
+      let { requestMaskedDatabaseDownload: current } = yield* request()
+      const id = current.requestId
+      const originalEnvironment = current.target?.environmentId
+      let pollDelayMs = 2_000
+      while (current.outcome === "PENDING") {
+        if (!originalEnvironment) return yield* failure
+        yield* Effect.sleep(Duration.millis(pollDelayMs))
+        pollDelayMs = Math.min(8_000, pollDelayMs * 2)
+        current = (yield* request(id, originalEnvironment))
+          .requestMaskedDatabaseDownload
+        if (current.requestId !== id) return yield* failure
+      }
+      return current
+    }).pipe(
+      Effect.timeoutOrElse({
+        duration: "5 minutes",
+        orElse: () =>
+          Effect.fail(
+            new CliError({
+              message:
+                "Masked preparation timed out. Request a new download; if this persists, ask the administrator to check the capture worker.",
+            }),
+          ),
+      }),
+    )
     if (result.outcome === "DENIED") {
       return yield* new CliError({
         message: `Masked download denied (${result.requestId}). Ask the project administrator for access to this environment.`,
@@ -371,7 +418,7 @@ export const runMaskedDownloadDb = (
     if (result.unsupported)
       return yield* new CliError({
         message:
-          "Unsupported database for masked download. A completed TursoDB logical backup is required.",
+          "Unsupported database for masked download. Live masked capture requires TursoDB.",
       })
     if (result.outcome === "RELEASED")
       return yield* saveMaskedArtifact(
@@ -386,7 +433,7 @@ export const runMaskedDownloadDb = (
           message: `Masked request ${result.requestId} accepted for ${result.target.projectId}/${result.target.environmentId}. Verified source ${result.source.sourceTime}. Download unavailable.`,
         })
       return yield* new CliError({
-        message: `Masked request ${result.requestId} accepted for ${result.target.projectId}/${result.target.environmentId}, but download unavailable. Ask the project administrator to check the masking policy and verified artifact.`,
+        message: `Masked request ${result.requestId} accepted for ${result.target.projectId}/${result.target.environmentId}, but download unavailable. Ask the project administrator to check live capture and the deployed masking policy.`,
       })
     }
     return yield* new CliError({
@@ -415,11 +462,14 @@ export const runDownloadDb = (
       "database-download",
     )
 
-    const credentials = yield* readCredentialsOrFail("database-download")
+    const credentials = yield* readCredentialsOrFail("database-download", {
+      project: projectId,
+      environment: environmentId,
+    })
     const endpoint = resolveGraphqlEndpoint(credentials.baseUrl)
 
     yield* ensureOutputDirectoryExists(resolvedOutputPath)
-    const syncingExistingOutput = yield* Effect.sync(() =>
+    const replacingOutput = yield* Effect.sync(() =>
       existsSync(resolvedOutputPath),
     )
 
@@ -431,30 +481,49 @@ export const runDownloadDb = (
         { projectId, environmentId },
       ).pipe(Effect.map((response) => response.createDatabaseDownloadSession))
 
-    const action =
-      session.engine === "tursodb" && syncingExistingOutput
-        ? "Replacing local snapshot"
-        : syncingExistingOutput
-          ? "Updating local copy"
-          : "Downloading"
+    const action = replacingOutput ? "Replacing local snapshot" : "Downloading"
     yield* Console.log(
       `${action} ${session.databaseName} (${session.target.stageName})...`,
     )
 
     const transfer = Effect.gen(function* () {
+      yield* checkDestinationJournals(resolvedOutputPath)
       if (session.engine === "libsql") {
         const connectSyncDatabase =
           dependencies.connectSyncDatabase ??
           (yield* loadDefaultConnectSyncDatabase())
 
-        yield* pullDatabaseWithTursoSync({
-          databaseUrl: session.databaseUrl,
-          authToken: session.authToken,
-          resolvedOutputPath,
-          fetchImpl,
-          connectSyncDatabase,
-          syncPullTimeoutMs,
-        })
+        const failure = () =>
+          new CliError({
+            message:
+              "Failed to publish database snapshot. Close any open database and retry.",
+          })
+        yield* Effect.acquireUseRelease(
+          Effect.try({
+            try: () =>
+              mkdtempSync(join(dirname(resolvedOutputPath), ".pf-sync-")),
+            catch: failure,
+          }),
+          (dir) =>
+            Effect.gen(function* () {
+              const path = join(dir, "copy.sqlite")
+              yield* pullDatabaseWithTursoSync({
+                databaseUrl: session.databaseUrl,
+                authToken: session.authToken,
+                resolvedOutputPath: path,
+                fetchImpl,
+                connectSyncDatabase,
+                syncPullTimeoutMs,
+              })
+              yield* ensureDownloadedFileExists(path)
+              yield* Effect.try({
+                try: () => renameSync(path, resolvedOutputPath),
+                catch: failure,
+              })
+            }),
+          (dir) =>
+            Effect.sync(() => rmSync(dir, { recursive: true, force: true })),
+        )
       } else {
         const materialize =
           dependencies.materializeTursoDbDownload ?? materializeTursoDbDownload

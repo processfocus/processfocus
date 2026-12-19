@@ -13,7 +13,6 @@ export const WorkloadTrustBindingSchema = Schema.Struct({
   workflowRef: text,
   jobWorkflowRef: Schema.optional(text),
   refs: Schema.Array(text),
-  events: Schema.Array(text),
   environment: text,
   lifetimeSeconds: Schema.Number.pipe(
     Schema.check(Schema.isInt()),

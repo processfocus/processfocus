@@ -39,7 +39,7 @@ const migrations = { system: "a".repeat(64), organisation: "b".repeat(64) }
 const shop = (maskingPolicy: MaskingPolicy = []) => {
   const org = new Organisation({
     name: "Shop",
-    maskedDownloads: true,
+    requireDataClassification: true,
     maskingPolicy,
   })
   const sales = new OrgUnit(org, "sales", { name: "Sales" })
@@ -73,6 +73,47 @@ it("resolves a classified value through optional and nullable wrappers", () => {
   ])
 })
 
+it("masks form dates and string choices using their stored string values", () => {
+  const { role, orders, build } = shop()
+  new Form(orders, "capture", {
+    role,
+    form: () => ({
+      date: Schema.DateTimeUtcFromString.pipe(classifiedAs(DataClass.FreeText)),
+      choice: Schema.optional(
+        Schema.Literals(["yes", "no"]).pipe(classifiedAs(DataClass.FreeText)),
+      ),
+    }),
+  })
+  expect(readFormMaskingPolicy(build())?.rules).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        path: ["date"],
+        valueType: "String",
+        strategy: "Redact",
+      }),
+      expect.objectContaining({
+        path: ["choice"],
+        valueType: "String",
+        strategy: "Redact",
+      }),
+    ]),
+  )
+})
+
+it("does not inherit a Keep rule from the first choice of a mixed union", () => {
+  const { role, orders, build } = shop([mask(DataClass.Category, Mask.keep())])
+  new Form(orders, "capture", {
+    role,
+    form: () => ({
+      choice: Schema.Union([
+        Schema.Literal("standard").pipe(classifiedAs(DataClass.Category)),
+        Schema.Literal("medical-leave").pipe(classifiedAs(DataClass.FreeText)),
+      ]),
+    }),
+  })
+  expect(build).toThrow(/Ambiguous choice classification at .*capture.choice/)
+})
+
 it("rejects an unclassified permission-controlled field without reporting its default", () => {
   const { role, orders, build } = shop()
   new Form(orders, "capture", {
@@ -90,6 +131,7 @@ it("rejects an unclassified permission-controlled field without reporting its de
 })
 
 it.each([
+  Schema.DateTimeUtcFromMillis.pipe(classifiedAs(DataClass.Quantity)),
   NumberField({ classification: DataClass.PersonName }),
   EmailField({ classification: DataClass.BusinessReference }),
   TextField({
@@ -210,7 +252,7 @@ it("rechecks custom column coverage, storage and competing declarations at build
       buildOrganisationDeployManifest({
         org: new Organisation({
           name: "Shop",
-          maskedDownloads: true,
+          requireDataClassification: true,
           tableClassifications,
         }),
         orgBundleSha256: "c".repeat(64),

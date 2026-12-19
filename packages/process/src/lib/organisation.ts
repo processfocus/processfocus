@@ -12,7 +12,7 @@ import {
   isStep,
 } from "./brands"
 import type { DocumentStore } from "./document-store"
-import type { Form } from "./form"
+import type { Form, FormAnonymousPageConfig } from "./form"
 import type { List } from "./list"
 import { type OrgUnit, OrgUnit as OrgUnitClass } from "./org-unit"
 import { type Process, Process as ProcessClass } from "./process"
@@ -56,8 +56,10 @@ export interface OrganisationProps {
    * Full name of organisation.
    */
   readonly name: string
-  /** Require a masking policy at build time. Does not grant download access. */
-  readonly maskedDownloads?: boolean
+  /** Role paths whose last active holder cannot be removed by role edits. */
+  readonly requiredRolePaths?: readonly string[]
+  /** Require classifications and generate masking policies at build time. Does not grant download access. */
+  readonly requireDataClassification?: boolean
   readonly tableClassifications?: readonly TableClassification[]
   readonly maskingPolicy?: MaskingPolicy
 
@@ -111,7 +113,8 @@ export interface OrganisationProps {
  * ```
  */
 export class Organisation extends OrgUnitClass {
-  readonly maskedDownloads: boolean
+  readonly requiredRolePaths: readonly string[]
+  readonly requireDataClassification: boolean
   readonly tableClassifications: readonly TableClassification[]
   readonly maskingPolicy: MaskingPolicy | undefined
   readonly isOrganisation: true = true
@@ -150,8 +153,10 @@ export class Organisation extends OrgUnitClass {
     })
     this.tableClassifications = props.tableClassifications ?? []
     this.maskingPolicy = props.maskingPolicy
-    this.maskedDownloads =
-      props.maskedDownloads === true || props.maskingPolicy !== undefined
+    this.requiredRolePaths = props.requiredRolePaths ?? []
+    this.requireDataClassification =
+      props.requireDataClassification === true ||
+      props.maskingPolicy !== undefined
     this.timeZone = timeZone
     this.platformRef = props.platformRef
     this.platformSource = props.platformSource
@@ -394,3 +399,22 @@ export class Organisation extends OrgUnitClass {
     return results
   }
 }
+
+/** A page belongs to the sole starting Form of its own process. */
+export const anonymousPages = (
+  org: Organisation,
+): readonly {
+  form: Form
+  config: FormAnonymousPageConfig
+}[] =>
+  org.processes().flatMap((process) => {
+    const starts = process.startNodes()
+    const form = starts[0]
+    return starts.length === 1 &&
+      form &&
+      isForm(form) &&
+      form.process === process &&
+      form.anonymousPage
+      ? [{ form, config: form.anonymousPage }]
+      : []
+  })

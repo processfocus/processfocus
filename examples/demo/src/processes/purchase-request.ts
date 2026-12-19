@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm"
 import { Schema as ES, Effect } from "effect"
-import { searchLookupItems } from "@pf/form-schema"
+import { DataClass, classifiedAs, searchLookupItems } from "@pf/form-schema"
 import {
   Form,
   FormSubmissionError,
@@ -143,7 +143,11 @@ export class PurchaseRequest extends Process {
       name: "Generate purchase order number",
       input: (state) =>
         Effect.succeed({ item: state.item, value: state.value }),
-      output: { purchaseNumber: ES.String },
+      output: {
+        purchaseNumber: ES.String.pipe(
+          classifiedAs(DataClass.BusinessReference),
+        ),
+      },
       execute: (_input) =>
         Effect.succeed({
           purchaseNumber: `PO-${Math.random().toString(36).substring(2, 10).toUpperCase()}`,
@@ -190,7 +194,9 @@ export class PurchaseRequest extends Process {
             item: state.item,
             price: state.value,
           }),
-        output: { purchaseOrderId: ES.String },
+        output: {
+          purchaseOrderId: ES.String.pipe(classifiedAs(DataClass.RecordId)),
+        },
         execute: (input) =>
           Effect.gen(function* () {
             const demoOps = yield* DemoOperations

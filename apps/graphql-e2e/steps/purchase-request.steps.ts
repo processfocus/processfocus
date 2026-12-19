@@ -107,7 +107,7 @@ When(
       }
     }>(mutation, {
       todoId: todo.id,
-      input: { check: true },
+      input: { procurementApproved: true },
     })
 
     this.completeStepResult =

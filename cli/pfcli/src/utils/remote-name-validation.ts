@@ -254,6 +254,7 @@ export const ensureKnownEnvironmentName = (
         { projectId },
         { timeoutMs: VALIDATION_LOOKUP_TIMEOUT_MS },
         purpose,
+        { project: projectId, environment: environmentName },
       ).pipe(Effect.catchTag("CliError", () => Effect.void))
 
     if (!response) {

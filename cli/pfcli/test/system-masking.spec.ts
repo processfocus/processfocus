@@ -8,6 +8,7 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect } from "effect"
+import { readMigrationSets } from "@pf/drizzle-sqlite/migrations-path"
 import {
   SYSTEM_MASKING_EXTENSION,
   buildSystemMaskingPolicy,
@@ -100,6 +101,75 @@ it("opens a standalone model with its original links, journals and no discarded 
   ).toEqual([[17, "20261214120000_empty"]])
   expect(db.query("PRAGMA integrity_check").values()).toEqual([["ok"]])
   expect(db.query("PRAGMA foreign_key_check").values()).toEqual([])
+})
+
+// Reprint the migrated table without disturbing its indexes or triggers.
+const rewrittenFixture = async (
+  rewrite: (named: string, original: string) => string,
+) => {
+  const input = await fixture()
+  using db = new Database(input.snapshot)
+  // The local migration driver may already have omitted the FK names.
+  using original = new Database()
+  for (const migration of readMigrationSets(null).system)
+    original.exec(migration.sql.join("\n"))
+  const { sql } = original
+    .query<{ sql: string }, []>(
+      "SELECT sql FROM sqlite_schema WHERE name='pf_process_state'",
+    )
+    .get()!
+  const named = sql
+    .replaceAll("`", "")
+    .replace('"pf_process_state"', "pf_process_state")
+    .replace('"single_starter_check"', "single_starter_check")
+    .replaceAll(/DEFAULT (.+?) NOT NULL/g, "NOT NULL DEFAULT $1")
+  const dependents = db
+    .query<{ sql: string }, []>(
+      "SELECT sql FROM sqlite_schema WHERE tbl_name='pf_process_state' AND type IN ('index','trigger') AND sql IS NOT NULL",
+    )
+    .all()
+  db.exec("DROP TABLE pf_process_state")
+  db.exec(rewrite(named, sql))
+  for (const row of dependents) db.exec(row.sql)
+  return input
+}
+
+it.each(["original", "named", "unnamed"])(
+  "prepares a masked database with the %s process state definition",
+  async (variant) => {
+    const input = await rewrittenFixture((named, original) => {
+      if (variant === "original") return original
+      if (variant === "named") return named
+      return named.replaceAll(/CONSTRAINT \w+ FOREIGN KEY/g, "FOREIGN KEY")
+    })
+    const bytes = Effect.runSync(prepareSystemDatabase(input))
+    expect(bytes.includes("PRIVATE-")).toBe(false)
+    using db = Database.deserialize(bytes)
+    expect(db.query("PRAGMA integrity_check").values()).toEqual([["ok"]])
+    expect(db.query("PRAGMA foreign_key_check").values()).toEqual([])
+    expect(db.query("SELECT id FROM pf_process").values()).toEqual([["p"]])
+  },
+)
+
+it.each([
+  ["REFERENCES pf_process(id)", "REFERENCES pf_step(id)"],
+  [
+    "pf_process_state_process_id_pf_process_id_fk",
+    "pf_process_state_unexpected_fk",
+  ],
+  ["CONSTRAINT pf_process_state_process_id_pf_process_id_fk ", ""],
+])("rejects a rewritten table with altered %s", async (before, after) => {
+  const input = await rewrittenFixture((named) => named.replace(before, after))
+  const error = Effect.runSync(Effect.flip(prepareSystemDatabase(input)))
+  expect(error.reason).toBe("Snapshot schema mismatch")
+})
+
+it("rejects unrelated schema drift alongside a named Turso rewrite", async () => {
+  const input = await rewrittenFixture((named) => named)
+  using db = new Database(input.snapshot)
+  db.exec("ALTER TABLE pf_process ADD COLUMN unclassified TEXT")
+  const error = Effect.runSync(Effect.flip(prepareSystemDatabase(input)))
+  expect(error.reason).toBe("Snapshot schema mismatch")
 })
 
 it("preserves same-process flows and phases and rejects cross-process links with valid foreign keys", async () => {

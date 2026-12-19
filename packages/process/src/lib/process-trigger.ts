@@ -4,6 +4,10 @@ import { isForm } from "./brands"
 import type { Organisation } from "./organisation"
 import type { Process } from "./process"
 
+export const CRON_TRIGGER_PREFIX = "cron:"
+export const isCronTriggerId = (id: string | undefined): boolean =>
+  id?.startsWith(CRON_TRIGGER_PREFIX) ?? false
+
 /** Only provider references and display metadata, never the message body. */
 export interface TriggerEvent {
   readonly eventReference: string
@@ -64,8 +68,10 @@ export class ProcessTrigger<TInput extends object> extends Construct {
       )
         throw new Error("Invalid Process Trigger type or name")
     }
-    validateStart(org, props.start)
     const id = `${props.type}:${props.name}`
+    if (isCronTriggerId(id))
+      throw new Error("The cron trigger type is reserved for process schedules")
+    validateStart(org, props.start)
     super(org, `process-trigger:${id}`)
     this.triggerId = id
     this.resolve = props.resolve
@@ -81,6 +87,11 @@ export const processTriggers = (
     (child): child is ProcessTrigger<object> =>
       "isProcessTrigger" in child && child.isProcessTrigger === true,
   )
-  for (const trigger of triggers) validateStart(org, trigger.start)
+  for (const trigger of triggers) {
+    // Also reject reserved registrations from previously bundled SDKs.
+    if (isCronTriggerId(trigger.triggerId))
+      throw new Error("The cron trigger type is reserved for process schedules")
+    validateStart(org, trigger.start)
+  }
   return triggers
 }

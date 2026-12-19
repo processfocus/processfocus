@@ -1,9 +1,10 @@
 // Public executable definitions; runtime callbacks stay in the process module.
 import { Schema as ES } from "effect"
-import { BooleanField } from "@pf/form-schema"
+import { BooleanField, DataClass } from "@pf/form-schema"
 
 export const procurementApprovalForm = ES.Struct({
-  check: BooleanField({
+  procurementApproved: BooleanField({
+    classification: DataClass.Category,
     label: "LGTM",
     required: true,
   }),
@@ -11,6 +12,7 @@ export const procurementApprovalForm = ES.Struct({
 
 export const purchaseForm = ES.Struct({
   completed: BooleanField({
+    classification: DataClass.Category,
     label: "I confirm the purchase has been made",
   }),
 })

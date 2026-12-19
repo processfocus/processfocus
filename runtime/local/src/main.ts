@@ -376,6 +376,11 @@ export const startLocalRuntime = async (
       ])
     }
 
+    // The issuer and GraphQL endpoints are now known. Reject stale builds
+    // before starting background work or watching for further imports.
+    const serveDashboard = !dev && options.dashboard !== false
+    if (serveDashboard) await assertDashboardBuild(env)
+
     const workerStateFile =
       env["PF_LOCAL_QUEUE_STATE_FILE"] ||
       resolve(runtimeRoot, ".queue-worker-state.json")
@@ -410,8 +415,7 @@ export const startLocalRuntime = async (
       args: ["import", "--watch", "--watch-skip-initial", orgPath],
     })
 
-    if (!dev && options.dashboard !== false) {
-      await assertDashboardBuild(env)
+    if (serveDashboard) {
       env["PORT"] = String(dashboardPort)
       env["HOSTNAME"] = "127.0.0.1"
       rmSync(resolve(runtimeRoot, ".frontend-port.json"), { force: true })

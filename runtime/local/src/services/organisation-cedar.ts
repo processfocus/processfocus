@@ -1,4 +1,4 @@
-import { processTriggerPolicies } from "@pf/auth-config"
+import { generatedStartPolicies } from "@pf/auth-config"
 import {
   LocalCedarConfigHotReload,
   LocalCedarConfigStatic,
@@ -11,7 +11,7 @@ export const organisationCedarConfig = (
   policyPaths: readonly string[],
   schemaPaths: readonly string[],
 ) => {
-  const generated = processTriggerPolicies(org)
+  const generated = generatedStartPolicies(org)
   return policyPaths.length > 0
     ? LocalCedarConfigHotReload("/", policyPaths, schemaPaths, generated)
     : LocalCedarConfigStatic(undefined, schemaPaths, generated)

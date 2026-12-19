@@ -29,6 +29,7 @@
     }
   },
   "dependencies": {
+    "@pf/auth-config": "workspace:*",
     "@pf/openauth": "workspace:*",
     "effect": "4.1.7"
   },

@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto"
+import { readFileSync } from "node:fs"
 import * as NodeSdk from "@effect/opentelemetry/NodeSdk"
+import { NodeFileSystem } from "@effect/platform-node"
 import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http"
 import { PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics"
 import {
@@ -15,8 +17,11 @@ import {
   Effect,
   FileSystem,
   Layer,
+  ManagedRuntime,
   Result,
 } from "effect"
+import { graphql } from "graphql"
+import { createSchema } from "graphql-yoga"
 import {
   LocalCedarAuthorizationLive,
   LocalCedarConfig,
@@ -27,6 +32,7 @@ import {
   GraphQLField,
   ProviderUserPrincipal,
 } from "@pf/auth-policy"
+import type { Session } from "@pf/auth-session"
 import {
   BooleanField,
   CurrentProviderUser,
@@ -63,6 +69,7 @@ import {
   OrgUnit,
   Organisation,
   OrganisationProvider,
+  OrganisationProviderTest,
   Process,
   Role,
   normalizePath,
@@ -74,7 +81,9 @@ import {
 } from "@pf/public-completion/credentials"
 import { RequestTime } from "@pf/request-time"
 import { TodoSummaryComputationLive } from "@pf/todo-summary"
+import { transformSchemaWithAuthDirective } from "../../../../packages/graphql-api/src/lib/auth-directive-plugin"
 import { executionIdentity } from "../../../../packages/graphql-api/src/lib/execution-adapter"
+import { createResolverExecutor } from "../../../../packages/graphql-api/src/lib/resolver-utils"
 import {
   completeStep,
   startProcess,
@@ -131,11 +140,32 @@ afterAll(() => {
   }
 })
 
-const makeContext = (): UserContext => ({
+const makeContext = (
+  properties: Session = { userId: "frontend", clientId: "frontend" },
+): UserContext => ({
   _requestTime: DateTime.makeUnsafe("2026-04-06T10:00:00.000Z"),
-  _userDetails: { by: "frontend", id: null } as UserContext["_userDetails"],
-  jwt: undefined,
-  userId: "frontend",
+  _userDetails: {
+    by: properties.userId,
+    id: "email" in properties ? properties.userId : null,
+  },
+  jwt: {
+    mode: "access",
+    type: "email" in properties ? "providerUser" : "user",
+    properties,
+    aud: "graphql-api",
+    iss: "test",
+    sub: properties.userId,
+    exp: 0,
+  },
+  userId: properties.userId,
+})
+
+const correctionContext = makeContext({
+  userId: "usr-employee",
+  email: "employee@example.com",
+  orgUnitId: "/",
+  orgUnitPath: "/",
+  roles: ["/Employee"],
 })
 
 const makePublicTodoAuthorizationLayer = () =>
@@ -346,7 +376,10 @@ const completePublicTodoEffect = (
     return yield* resolver(undefined, { token, input }, context)
   })
 
-const queryPublicCompletionCorrectionEffect = (todoId: string) =>
+const queryPublicCompletionCorrectionEffect = (
+  todoId: string,
+  caller = correctionContext,
+) =>
   Effect.gen(function* () {
     const schema = yield* systemSchema
     const resolver = schema.resolvers?.Query?.[
@@ -357,7 +390,7 @@ const queryPublicCompletionCorrectionEffect = (todoId: string) =>
       context: UserContext,
     ) => Effect.Effect<Record<string, unknown> | null, unknown>
 
-    return yield* resolver(undefined, { todoId }, makeContext())
+    return yield* resolver(undefined, { todoId }, caller)
   })
 
 const submitPublicCompletionCorrectionEffect = (
@@ -374,7 +407,11 @@ const submitPublicCompletionCorrectionEffect = (
       context: UserContext,
     ) => Effect.Effect<Record<string, unknown>, unknown>
 
-    return yield* resolver(undefined, { todoId, correctedEmail }, makeContext())
+    return yield* resolver(
+      undefined,
+      { todoId, correctedEmail },
+      correctionContext,
+    )
   })
 
 const deliverNotificationPayload = (
@@ -540,21 +577,7 @@ const runSuite = <R>(db: GraphqlDbCase<R>) => {
         orgUnitPath: seed.orgUnitPath,
         orgUnitId: seed.orgUnitPath,
       }
-      const context: UserContext = {
-        ...makeContext(),
-        userId: email,
-        _userDetails: { by: email, id: email },
-        jwt: {
-          mode: "access",
-          type: "user",
-          properties,
-          aud: "graphql-api",
-          iss: "test",
-          sub: email,
-          exp: 0,
-          iat: 0,
-        },
-      }
+      const context = makeContext(properties)
       await runPublicTodoEffect(
         db,
         [],
@@ -777,26 +800,14 @@ const runSuite = <R>(db: GraphqlDbCase<R>) => {
         false,
         true,
       )
-      const contextFor = (email: string): UserContext => ({
-        ...makeContext(),
-        userId: email,
-        _userDetails: { by: email, id: email },
-        jwt: {
-          mode: "access",
-          type: "user",
-          properties: {
-            userId: email,
-            email,
-            roles: [seed.rolePath],
-            orgUnitPath: seed.orgUnitPath,
-            orgUnitId: seed.orgUnitPath,
-          },
-          aud: "graphql-api",
-          iss: "test",
-          sub: email,
-          exp: 0,
-        },
-      })
+      const contextFor = (email: string): UserContext =>
+        makeContext({
+          userId: email,
+          email,
+          roles: [seed.rolePath],
+          orgUnitPath: seed.orgUnitPath,
+          orgUnitId: seed.orgUnitPath,
+        })
       const normalOnly = "normal-only@example.com"
       const cedar = LocalCedarAuthorizationLive.pipe(
         Layer.provide(
@@ -917,6 +928,18 @@ const runSuite = <R>(db: GraphqlDbCase<R>) => {
             failureReason: "Recipient address rejected",
           })
 
+          const denied = yield* queryPublicCompletionCorrectionEffect(
+            activeTodo.todoId,
+            makeContext({
+              userId: "usr-machine",
+              clientId: "sync",
+              roles: ["/Employee"],
+            }),
+          ).pipe(Effect.flip)
+          expect(denied).toMatchObject({
+            _tag: "NotAuthorized",
+            action: "publicCompletionCorrection",
+          })
           const correction = yield* queryPublicCompletionCorrectionEffect(
             activeTodo.todoId,
           )
@@ -1314,6 +1337,85 @@ const runSuite = <R>(db: GraphqlDbCase<R>) => {
     })
   })
 }
+
+it("reads and completes a persisted public Todo through GraphQL as the frontend service", async () => {
+  const seed = makePublicTodoOrganisation(`graphql-${uniqueSuffix()}`)
+  const runtime = ManagedRuntime.make(
+    Layer.mergeAll(
+      sqliteDbCase.layer,
+      NodeFileSystem.layer,
+      OrganisationProviderTest(seed.org),
+      makeQueueLayer([], true),
+      LocalCedarAuthorizationLive.pipe(
+        Layer.provide(LocalCedarConfigDefault()),
+      ),
+    ),
+  )
+  try {
+    const { todoId } = await runtime.runPromise(
+      seedActiveTodo(sqliteDbCase, {
+        ...seed,
+        organisation: seed.org,
+        state: { child: "Alex" },
+      }),
+    )
+    const token = await runtime.runPromise(makeToken(todoId))
+    const system = await runtime.runPromise(systemSchema)
+    const schema = transformSchemaWithAuthDirective(
+      createSchema<UserContext>({
+        typeDefs: [
+          readFileSync(
+            new URL(
+              "../../../../packages/graphql-schema/graphql/rxdb.graphql",
+              import.meta.url,
+            ),
+            "utf8",
+          ),
+          system.typeDefs,
+        ],
+        resolvers: system.resolvers,
+      }),
+      createResolverExecutor(runtime),
+    )
+    const execute = (source: string) =>
+      graphql({
+        schema,
+        source,
+        variableValues: { token },
+        contextValue: makeContext(),
+      })
+    const query = `query($token: String!) {
+      publicTodo(token: $token) { todoId status formMetadata { defaultValues requestData } }
+    }`
+    const active = await execute(query)
+    expect(active.errors).toBeUndefined()
+    expect(active.data).toMatchObject({
+      publicTodo: {
+        todoId,
+        status: "ACTIVE",
+        formMetadata: {
+          requestData: {
+            inaccessible: ["staff"],
+            presentation: { comment: { label: "Comment for Alex" } },
+          },
+        },
+      },
+    })
+    expect(JSON.stringify(active.data)).not.toContain("protected")
+    const submitted = await execute(`mutation($token: String!) {
+      completePublicTodo(token: $token, input: { comment: "Done" }) { todoId status }
+    }`)
+    expect(submitted.errors).toBeUndefined()
+    expect(submitted.data).toEqual({
+      completePublicTodo: { todoId, status: "COMPLETED" },
+    })
+    expect((await execute(query)).data).toEqual({
+      publicTodo: { todoId, status: "COMPLETED", formMetadata: null },
+    })
+  } finally {
+    await runtime.dispose()
+  }
+})
 
 runSuite(sqliteDbCase)
 if (runPostgresDbSpecs) {

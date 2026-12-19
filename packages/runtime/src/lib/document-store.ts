@@ -71,4 +71,4 @@ export class DocumentStoreService extends Context.Service<
       storePrefix: string,
     ) => Effect.Effect<void, DocumentStoreError>
   }
->()("@pf/document-store-service/DocumentStoreService") {}
+>()("processfocus/document-store-service/DocumentStoreService") {}

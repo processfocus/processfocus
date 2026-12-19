@@ -6,10 +6,50 @@ import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
 import { runDownloadDb } from "../src/commands/db/download"
 import { runUploadDb } from "../src/commands/db/upload"
 import type { CliError } from "../src/errors"
-import { useSerializedTestState, withEnv } from "./test-helpers"
+import {
+  runPfcliInProcess,
+  useSerializedTestState,
+  withEnv,
+} from "./test-helpers"
 import { expect, it } from "bun:test"
 
 useSerializedTestState()
+
+it("detects the GitHub job and requests the production issuer audience by default", async () => {
+  let audience: string | null = null
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      audience = new URL(request.url).searchParams.get("audience")
+      return new Response(null, { status: 403 })
+    },
+  })
+  try {
+    await withEnv(
+      {
+        PFCLI_AUTH_MODE: undefined,
+        PFCLI_BASE_URL: undefined,
+        ACTIONS_ID_TOKEN_REQUEST_URL: server.url.href,
+        ACTIONS_ID_TOKEN_REQUEST_TOKEN: "job",
+      },
+      async () => {
+        const result = await runPfcliInProcess([
+          "deploy",
+          "--project",
+          "0000-0000-0002",
+          "--env",
+          "prod",
+        ])
+        expect(result.status).toBe(1)
+        expect(result.output).toContain("HTTP 403")
+        expect(audience).toBe("https://backend.processfocus.com")
+      },
+    )
+  } finally {
+    server.stop(true)
+  }
+})
 
 // The issuer is a protocol fixture here; real issuer renewal is covered by
 // workload-deploy.slow.spec.ts. This protects transfer cancellation and no apply.
@@ -20,6 +60,7 @@ it.each(["download", "upload"])(
     const file = join(root, "transfer.sqlite")
     writeFileSync(file, "SQLite format 3\0test")
     const token = `${Buffer.from('{"alg":"HS256"}').toString("base64url")}.${Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 300 })).toString("base64url")}.signature`
+    const exchanges: URLSearchParams[] = []
     let applies = 0
     let transferStarted = false
     let closed = false
@@ -29,12 +70,14 @@ it.each(["download", "upload"])(
       async fetch(request) {
         const url = new URL(request.url)
         if (url.pathname === "/github") return Response.json({ value: token })
-        if (url.pathname === "/oauth/token")
+        if (url.pathname === "/oauth/token") {
+          exchanges.push(new URLSearchParams(await request.text()))
           return Response.json({
             access_token: token,
             expires_in: 300,
             token_type: "Bearer",
           })
+        }
         const body = await request.text()
         const expiresAt = new Date(Date.now() + 150).toISOString()
         if (body.includes("StartUploadDb")) applies++
@@ -70,9 +113,8 @@ it.each(["download", "upload"])(
     try {
       await withEnv(
         {
-          PFCLI_AUTH_MODE: "github-workload",
+          PFCLI_AUTH_MODE: undefined,
           PFCLI_BASE_URL: baseUrl,
-          PFCLI_GITHUB_AUDIENCE: "transfer-test",
           PFCLI_WORKLOAD_PROVIDER_USER: undefined,
           ACTIONS_ID_TOKEN_REQUEST_URL: `${baseUrl}/github`,
           ACTIONS_ID_TOKEN_REQUEST_TOKEN: "job",
@@ -83,6 +125,7 @@ it.each(["download", "upload"])(
             direction === "download"
               ? runDownloadDb("project", "dev", file, {
                   connectSyncDatabase: async () => ({
+                    checkpoint: async () => undefined,
                     pull: async () => {
                       transferStarted = true
                       return await new Promise<boolean>(() => {})
@@ -116,6 +159,13 @@ it.each(["download", "upload"])(
           await expect(Effect.runPromise(transfer)).rejects.toThrow(
             "Database transfer capability expired",
           )
+          expect(
+            exchanges.map((form) => [
+              form.get("project"),
+              form.get("environment"),
+              form.get("scope"),
+            ]),
+          ).toEqual([["project", "dev", `database-${direction}`]])
           expect(transferStarted).toBe(true)
           expect(closed).toBe(true)
           expect(applies).toBe(0)

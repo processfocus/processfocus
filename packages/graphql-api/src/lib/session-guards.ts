@@ -11,30 +11,27 @@ import { delegatedRealtimeEnabled } from "./delegated-realtime"
 export const hasDelegation = (props: Session | undefined): boolean =>
   props !== undefined && "delegation" in props
 
+/** Only the local GraphQL stream refreshes bounded sessions on delivery.
+ * Hosted channels have their own admission and renewal protocol. */
+export const requireRealtimeTransport = (
+  props: Session | undefined,
+  operation: string,
+): Effect.Effect<void, NotAuthorized> =>
+  Effect.gen(function* () {
+    if (yield* delegatedRealtimeEnabled) return
+    if (props?.workload || hasDelegation(props))
+      return yield* new NotAuthorized({
+        action: operation,
+        resource: "Subscription transport",
+        message: "Bounded subscriptions are unavailable on this transport",
+      })
+  })
+
 export const rejectUnsupportedDelegationHandoff = (
   props: Session | undefined,
   operation: string,
 ): Effect.Effect<void, NotAuthorized> =>
   Effect.gen(function* () {
-    if (props && "awsRole" in props)
-      return yield* new NotAuthorized({
-        action: operation,
-        resource: "AWS request identity",
-        message: "AWS request identity cannot acquire transferable credentials",
-      })
-    if (
-      props?.workload &&
-      operation !== "subscriptionTransport" &&
-      operation !== "requestDatabaseUploadUrl" &&
-      operation !== "requestUploadUrl" &&
-      operation !== "file upload" &&
-      operation !== "database transfer"
-    )
-      return yield* new NotAuthorized({
-        action: operation,
-        resource: "Workload handoff",
-        message: "Workload capability handoff is unavailable",
-      })
     if (!hasDelegation(props)) return
     if (
       operation === "subscriptionTransport" &&

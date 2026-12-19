@@ -65,6 +65,41 @@ describe("LocalCedarAuthorization", () => {
 
   const application = new Application("pf-app")
 
+  it("never infers federated provenance or scopes from roles or caller fields", async () => {
+    const roles = ["/Project workload", "/Workload deploy"]
+    const attrs = { roles, orgUnitId: "/" }
+    const layer =
+      createTestLayerWithPolicy(`permit(principal, action == PF::Action::"query", resource)
+      when { !context.federatedSession && context.oauthScopes.isEmpty() && !(context has workloadGrants) };`)
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const auth = yield* AuthorizationService
+        for (const principal of [
+          new ProviderUserPrincipal("user@example.com", attrs),
+          new DelegationPrincipal("delegated", {
+            ...attrs,
+            owner: "user@example.com",
+            name: "CI",
+          }),
+          new ServiceAccountPrincipal("machine", roles),
+        ]) {
+          const forged = {
+            ...principal,
+            federatedSession: true,
+            oauthScopes: ["deploy"],
+          }
+          expect(
+            yield* auth.canAccessField(
+              forged,
+              new GraphQLField("Query.org"),
+              "query",
+            ),
+          ).toBe(true)
+        }
+      }).pipe(Effect.provide(layer)),
+    )
+  })
+
   describe("delegation management", () => {
     const owner = new ProviderUserPrincipal("alice@example.com", {
       roles: ["/Administrator"],
@@ -267,6 +302,33 @@ permit (principal == PF::ProviderUser::"bob@example.com",
           const result = yield* auth.canActOnBehalfOf(service, alice)
 
           expect(result).toBe(false)
+        }),
+      ))
+
+    it("limits self-selection to the represented user without granting act-on-behalf", () =>
+      runTest(
+        Effect.gen(function* () {
+          const auth = yield* AuthorizationService
+          const attrs = { roles: ["/Worker"], orgUnitId: "/" }
+          const owner = new ProviderUserPrincipal("owner@example.com", attrs)
+          const delegate = new DelegationPrincipal("agent", {
+            ...attrs,
+            owner: owner.uid.id,
+            name: "Agent",
+          })
+          for (const actor of [owner, delegate]) {
+            expect(
+              yield* auth.canActOnBehalfOf(actor, owner, "selectSelf"),
+            ).toBe(true)
+            expect(yield* auth.canActOnBehalfOf(actor, owner)).toBe(false)
+            expect(
+              yield* auth.canActOnBehalfOf(
+                actor,
+                new ProviderUserPrincipal("other@example.com", attrs),
+                "selectSelf",
+              ),
+            ).toBe(false)
+          }
         }),
       ))
 

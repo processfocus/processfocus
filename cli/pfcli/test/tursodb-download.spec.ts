@@ -275,6 +275,23 @@ describe("TursoDB logical download materializer", () => {
     } finally {
       database.close()
     }
+
+    const updatedDump = completeDump.replace(
+      "COMMIT;",
+      "UPDATE parents SET name='Updated' WHERE id=1; COMMIT;",
+    )
+    await Effect.runPromise(
+      materializeTursoDbDownload({
+        sourceUrl: "libsql://download.example.turso.io:8443/",
+        authToken: AUTH_TOKEN,
+        outputPath,
+        fetch: responseFetch(new Response(updatedDump)),
+      }),
+    )
+    using refreshed = new Database(outputPath)
+    expect(
+      refreshed.query("SELECT name FROM parents ORDER BY id").values(),
+    ).toEqual([["Updated"], ["Bob"]])
   })
 
   it("rejects non-2xx, empty, malformed, and truncated responses without replacing output", async () => {

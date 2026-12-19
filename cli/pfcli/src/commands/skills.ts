@@ -158,10 +158,9 @@ pfcli canary-logs --project <project-number> --env <environment-name>
 pfcli db download --project <project-number> --env <environment-name> [--output ./backup.sqlite]
 \`\`\`
 
-- Uses an authoritative engine value and short-lived read-only session from GraphQL.
-- SQLite-engine downloads use Turso Sync; treat \`--output\` as reusable sync state and expect possible sidecars.
-- TursoDB downloads stream and validate a logical dump into an ordinary SQLite file. Existing output is atomically replaced by a complete snapshot, not incrementally updated.
-- A failed TursoDB download leaves existing output untouched and removes private temporary files.
+- Every download starts a fresh read after authorisation and replaces existing output only on success.
+- Full downloads use a short-lived read-only session. SQLite uses a new Turso Sync database; TursoDB uses a logical dump.
+- For TursoDB, add \`--masked\` to have the environment capture and mask a fresh snapshot without sending database credentials to the CLI. Preparation can take up to five minutes and does not depend on scheduled backups.
 - The first version is pull-only. Do not describe it as restore, backup verification, a backend snapshot artifact, or a document-store transfer.
 
 ### Upload a local database

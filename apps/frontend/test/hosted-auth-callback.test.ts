@@ -1,5 +1,5 @@
 import { generateKeyPairSync, sign } from "node:crypto"
-import { Layer } from "effect"
+import { readFileSync } from "node:fs"
 import { FetchHttpClient } from "effect/http"
 import { NextRequest } from "next/server"
 import { subjects } from "@pf/auth-session"
@@ -15,6 +15,8 @@ const environment = process.env
 process.env = {
   ...environment,
   FRONTEND_JWT_TOKEN: `header.${encode({ iss: issuer, aud: "dashboard", properties: { clientId: "frontend" } })}.signature`,
+  AWS_LAMBDA_FUNCTION_NAME: "test-frontend",
+  GRAPHQL_ENDPOINT: "https://blue.example.test/graphql",
   JWKS_URI: jwksUri,
   PF_ORIGIN_VERIFY_BUILD_SECRET: "expected-secret",
 }
@@ -29,10 +31,8 @@ mock.module("next/headers", () => ({
   cookies: async () => cookies,
   headers: async () => new Headers({ host: "dashboard.example.test" }),
 }))
-mock.module("@/lib/effect/run-effect", () => ({ runEffect: async () => true }))
-mock.module("@/lib/effect/services", () => ({
-  CedarAuthorizationLayer: Layer.empty,
-}))
+const cache = await import("next/cache")
+mock.module("next/cache", () => ({ ...cache, cacheLife() {}, cacheTag() {} }))
 const { GET } = await import("../app/api/auth/callback/route")
 const { getAuthClient } = await import("../lib/auth/client")
 
@@ -68,10 +68,34 @@ function accessToken(
 }
 
 const token = accessToken()
-function origin(secret: string) {
+function origin(secret: string, throttles = 0, resetConnection = false) {
   const requests: string[] = []
   spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const request = new Request(input, init)
+    if (request.url === process.env["GRAPHQL_ENDPOINT"]) {
+      if (resetConnection) {
+        resetConnection = false
+        throw new TypeError("fetch failed")
+      }
+      if (throttles-- > 0) return new Response("Rate Exceeded", { status: 429 })
+      const schema = readFileSync(
+        new URL(
+          "../../../packages/auth-policy/cedar/schema.cedarschema",
+          import.meta.url,
+        ),
+        "utf8",
+      )
+      return Response.json({
+        data: {
+          cedarPolicies: {
+            schema,
+            policies: [
+              'permit(principal, action == PF::Action::"login", resource);',
+            ],
+          },
+        },
+      })
+    }
     requests.push(`${request.method} ${request.url}`)
     const header = request.headers.get("x-pf-origin-verify")
     if (request.url === `${issuer}/oauth/token` && !header)
@@ -103,9 +127,15 @@ const callback = () =>
     ),
   )
 
-test("hosted callback establishes a session with one origin-verified JWKS GET and reuses only keys", async () => {
-  const requests = origin("expected-secret")
+test("hosted callback recovers from a connection reset and Cedar throttling, establishes a session with one origin-verified JWKS GET and reuses only keys", async () => {
+  const requests = origin("expected-secret", 2, true)
+  const warn = spyOn(console, "warn").mockImplementation(() => {})
+  const error = spyOn(console, "error").mockImplementation(() => {})
   await callback()
+  expect(warn).toHaveBeenCalledWith(
+    expect.objectContaining({ operation: "CedarPolicies", status: 429 }),
+  )
+  expect(error).not.toHaveBeenCalled()
   expect(cookies.get("access_token")).toBe(token)
   expect(requests).toEqual([`POST ${issuer}/oauth/token`, `GET ${jwksUri}`])
   requests.length = 0
@@ -128,6 +158,18 @@ test("hosted callback establishes a session with one origin-verified JWKS GET an
     failure: { category: "cooldown", retryAfter: "30" },
   })
   expect(requests).toEqual([`GET ${jwksUri}`])
+})
+
+test("a warm hosted callback can still authorize during sustained Cedar throttling", async () => {
+  origin("expected-secret")
+  await callback()
+  expect(cookies.get("access_token")).toBe(token)
+  cookies.clear()
+  origin("expected-secret", Infinity)
+  const warn = spyOn(console, "warn").mockImplementation(() => {})
+  await callback()
+  expect(cookies.get("access_token")).toBe(token)
+  expect(warn).toHaveBeenCalled()
 })
 
 test("failed callback correlates the upstream denial with the browser response", async () => {

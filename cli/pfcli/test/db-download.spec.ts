@@ -163,7 +163,49 @@ describe("pfcli db download", () => {
     expect(existsSync(join(dir, "absent"))).toBe(false)
   })
 
+  const persistedProjectId = "prj-manual-0000-0000-0002"
+
+  it("reports an unavailable masked download for a persisted project ID", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pfcli-masked-"))
+    tempPaths.push(dir)
+    process.env["PFCLI_CREDENTIALS_PATH"] = createCredentialsFile(
+      dir,
+      "https://console.example.test",
+    )
+    const requestId = crypto.randomUUID()
+    globalThis.fetch = createGraphqlFetch(() =>
+      graphqlResponse({
+        requestMaskedDatabaseDownload: {
+          requestId,
+          outcome: "UNAVAILABLE",
+          unsupported: false,
+          target: {
+            projectId: persistedProjectId,
+            environmentId: `env-${"B".repeat(26)}`,
+          },
+          source: null,
+          artifact: null,
+        },
+      }),
+    )
+    const result = await runPfcliInProcess([
+      "db",
+      "download",
+      "--masked",
+      "--project",
+      "0000-0000-0002",
+      "--env",
+      "dev",
+    ])
+    expect(result.status).not.toBe(0)
+    expect(result.output).toContain(requestId)
+    expect(result.output).toContain("download unavailable")
+    expect(result.output).not.toContain("login")
+  })
+
   it.each([
+    "persisted project",
+    "persisted project mismatch",
     "interrupted",
     "digest",
     "validation",
@@ -171,7 +213,7 @@ describe("pfcli db download", () => {
     "environment",
     "environment by ID",
   ])(
-    "preserves output and removes staging on masked transfer failure: %s",
+    "verifies masked transfers before replacing output: %s",
     async (reason) => {
       const dir = mkdtempSync(join(tmpdir(), "pfcli-masked-"))
       tempPaths.push(dir)
@@ -193,8 +235,13 @@ describe("pfcli db download", () => {
           ? "0".repeat(64)
           : createHash("sha256").update(bytes).digest("hex")
       const requestId = crypto.randomUUID()
+      const persisted = reason.startsWith("persisted")
+      const projectNumber =
+        reason === "persisted project mismatch"
+          ? "0000-0000-0003"
+          : "0000-0000-0002"
       const env = reason.startsWith("environment") ? "dev" : "prd"
-      const url = `https://store.example.test/verified/1234-5678-9001/${env}/${requestId}.sqlite?signature=secret`
+      const url = `https://store.example.test/verified/${projectNumber}/${env}/${"c".repeat(64)}/${requestId}.sqlite?signature=secret`
       let retrieved = false
       const backend = createGraphqlFetch(() =>
         graphqlResponse({
@@ -203,7 +250,9 @@ describe("pfcli db download", () => {
             outcome: "RELEASED",
             unsupported: false,
             target: {
-              projectId: `prj-${"A".repeat(26)}`,
+              projectId: persisted
+                ? persistedProjectId
+                : `prj-${"A".repeat(26)}`,
               environmentId: `env-${"B".repeat(26)}`,
             },
             source: {
@@ -211,7 +260,7 @@ describe("pfcli db download", () => {
               sourceTime: "2026-01-01T00:00:00.000Z",
             },
             artifact: {
-              projectNumber: "1234-5678-9001",
+              projectNumber,
               environmentName: "prd",
               url,
               digest,
@@ -244,17 +293,25 @@ describe("pfcli db download", () => {
         "download",
         "--masked",
         "--project",
-        "1234-5678-9001",
+        "0000-0000-0002",
         "--env",
         reason === "environment by ID" ? `env-${"B".repeat(26)}` : "prd",
         "--output",
         output,
       ])
+      expect(result.output).not.toMatch(/store.example.test|secret|test-token/)
+      if (reason === "persisted project") {
+        expect(result.status).toBe(0)
+        expect(result.output).toContain(requestId)
+        expect(readFileSync(output).equals(bytes)).toBe(true)
+        return
+      }
+      if (reason === "persisted project mismatch")
+        expect(result.output).toContain("Masked transfer failed")
       expect(result.status).not.toBe(0)
       expect(retrieved).toBe(
-        reason !== "expired" && !reason.startsWith("environment"),
+        !persisted && reason !== "expired" && !reason.startsWith("environment"),
       )
-      expect(result.output).not.toMatch(/store.example.test|secret/)
       if (reason === "validation")
         expect(result.output).toContain("foreign_key_check")
       expect(readFileSync(output, "utf8")).toBe("original")
@@ -303,9 +360,10 @@ describe("pfcli db download", () => {
     const connectSyncDatabase = async (opts: SyncDatabaseOpts) => {
       syncOptions = opts
       return {
+        checkpoint: async () => undefined,
         pull: async () => {
           syncEvents.push("pull")
-          writeFileSync(outputPath, "synced-bytes")
+          writeFileSync(opts.path, "synced-bytes")
           return true
         },
         close: async () => {
@@ -323,7 +381,7 @@ describe("pfcli db download", () => {
 
     expect(result).toBe(outputPath)
     expect(readFileSync(outputPath, "utf8")).toBe("synced-bytes")
-    expect(syncOptions?.path).toBe(outputPath)
+    expect(syncOptions?.path).not.toBe(outputPath)
     expect(syncOptions?.url).toBe(databaseDownloadSession.databaseUrl)
     expect(syncOptions?.authToken).toBe(databaseDownloadSession.authToken)
     expect(syncOptions?.fetch).toBe(fetchImpl)
@@ -426,6 +484,7 @@ describe("pfcli db download", () => {
         connectSyncDatabase: async (opts) => {
           syncPath = opts.path
           return {
+            checkpoint: async () => undefined,
             pull: async () => {
               writeFileSync(opts.path, "synced-bytes")
               return true
@@ -441,7 +500,7 @@ describe("pfcli db download", () => {
     expect(outputPath).toBe(
       join(testDir, "pfcli-db-project-123-dev-2026-05-18T12-34-56-000Z.sqlite"),
     )
-    expect(syncPath).toBe(outputPath)
+    expect(syncPath).not.toBe(outputPath)
     expect(readFileSync(outputPath, "utf8")).toBe("synced-bytes")
   })
 
@@ -468,6 +527,7 @@ describe("pfcli db download", () => {
     const result = await Effect.runPromiseExit(
       runDownloadDb("0000-0000-0001", "dev", outputPath, {
         connectSyncDatabase: async () => ({
+          checkpoint: async () => undefined,
           pull: async () => {
             throw new Error(
               "remote rejected local sync state for libsql://download-db.example.turso.io?authToken=url-secret",
@@ -510,6 +570,7 @@ describe("pfcli db download", () => {
     const result = await Effect.runPromiseExit(
       runDownloadDb("0000-0000-0001", "dev", outputPath, {
         connectSyncDatabase: async () => ({
+          checkpoint: async () => undefined,
           pull: async () => {
             syncEvents.push("pull")
             return await new Promise<boolean>(() => undefined)
@@ -588,6 +649,7 @@ describe("pfcli db download", () => {
     const result = await Effect.runPromiseExit(
       runDownloadDb("0000-0000-0001", "dev", outputPath, {
         connectSyncDatabase: async () => ({
+          checkpoint: async () => undefined,
           pull: async () => false,
           close: async () => undefined,
         }),
@@ -627,9 +689,10 @@ describe("pfcli db download", () => {
 
     const result = await Effect.runPromise(
       runDownloadDb("0000-0000-0001", "dev", outputPath, {
-        connectSyncDatabase: async () => ({
+        connectSyncDatabase: async (opts) => ({
+          checkpoint: async () => undefined,
           pull: async () => {
-            writeFileSync(outputPath, "synced-bytes")
+            writeFileSync(opts.path, "synced-bytes")
             return true
           },
           close: async () => {
@@ -647,7 +710,7 @@ describe("pfcli db download", () => {
     )
   })
 
-  it("accepts existing output paths and passes them to Turso Sync", async () => {
+  it("takes a fresh sync snapshot on every invocation and preserves it on failure", async () => {
     const testDir = mkdtempSync(join(tmpdir(), "pfcli-db-download-exists-"))
     tempPaths.push(testDir)
     process.env["PFCLI_CREDENTIALS_PATH"] = createCredentialsFile(
@@ -656,16 +719,13 @@ describe("pfcli db download", () => {
     )
     const outputPath = join(testDir, "backup.sqlite")
     writeFileSync(outputPath, "existing-sync-state")
-    let syncPath: string | undefined
-    const logs: string[] = []
-    console.log = (...args: unknown[]) => {
-      logs.push(args.map(String).join(" "))
-    }
-
     const fetchImpl = createGraphqlFetch((body) => {
       if (body.query.includes("createDatabaseDownloadSession")) {
         return graphqlResponse({
-          createDatabaseDownloadSession: databaseDownloadSession,
+          createDatabaseDownloadSession: {
+            ...databaseDownloadSession,
+            databaseUrl: "https://download-db.example.turso.io",
+          },
         })
       }
 
@@ -673,25 +733,56 @@ describe("pfcli db download", () => {
     })
     globalThis.fetch = fetchImpl
 
-    const result = await Effect.runPromise(
-      runDownloadDb("0000-0000-0001", "dev", outputPath, {
-        connectSyncDatabase: async (opts) => {
-          syncPath = opts.path
-          return {
-            pull: async () => false,
-            close: async () => undefined,
-          }
-        },
-        fetch: fetchImpl,
-      }),
+    using remote = new Database()
+    remote.exec(
+      "CREATE TABLE records (value TEXT); INSERT INTO records VALUES ('first')",
     )
-
-    expect(result).toBe(outputPath)
-    expect(syncPath).toBe(outputPath)
-    expect(readFileSync(outputPath, "utf8")).toBe("existing-sync-state")
-    expect(logs).toEqual([
-      "Updating local copy download-db (dev)...",
-      `Saved to ${outputPath}`,
-    ])
+    const bootstrap = remote.serialize()
+    let failPull = false
+    // Turso Sync v1 /pull-updates: length-delimited PullUpdatesRespProtoBody
+    // (one-byte revision, two raw pages) followed by zero-based PageData
+    // messages. Bootstrap at revision 1 and deliver later commits via pull.
+    const servePages: typeof fetch = Object.assign(
+      async (_url: string | URL | Request, init?: RequestInit) => {
+        const initial =
+          init?.body instanceof Uint8Array && init.body.length === 0
+        if (!initial && failPull) return new Response(null, { status: 503 })
+        const pages = initial ? bootstrap : remote.serialize()
+        expect(pages.length).toBe(8192)
+        const header = Buffer.from([7, 10, 1, initial ? 49 : 50, 16, 2, 26, 0])
+        const frames: Uint8Array[] = [header]
+        for (let id = 0; id < 2; id++) {
+          // Varints 4101 (message length) and 4096 (page length).
+          frames.push(
+            Buffer.from([0x85, 0x20, 8, id, 18, 0x80, 0x20]),
+            pages.subarray(id * 4096, (id + 1) * 4096),
+          )
+        }
+        return new Response(Buffer.concat(frames))
+      },
+      { preconnect: originalFetch.preconnect },
+    )
+    const download = () =>
+      Effect.runPromise(
+        runDownloadDb("0000-0000-0001", "dev", outputPath, {
+          fetch: servePages,
+        }),
+      )
+    const records = () => {
+      using copy = new Database(outputPath, { readonly: true })
+      return copy.query("SELECT value FROM records ORDER BY rowid").values()
+    }
+    await download()
+    expect(records()).toEqual([["first"]])
+    remote.exec("BEGIN; INSERT INTO records VALUES ('second'); COMMIT")
+    await download()
+    expect(records()).toEqual([["first"], ["second"]])
+    failPull = true
+    await expect(download()).rejects.toThrow("Database sync pull failed")
+    expect(records()).toEqual([["first"], ["second"]])
+    const journal = `${outputPath}-journal`
+    writeFileSync(journal, "pending recovery")
+    await expect(download()).rejects.toThrow(journal)
+    expect(readFileSync(journal, "utf8")).toBe("pending recovery")
   })
 })

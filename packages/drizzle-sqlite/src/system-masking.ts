@@ -284,9 +284,8 @@ const schema = (db: Database) =>
     .all()
     .map(({ sql, ...object }) => ({ ...object, definition: definition(sql) }))
 
-// ADD COLUMN causes Turso to reprint this table, dropping generated FK
-// names and moving NOT NULL before DEFAULT. Derive the permitted spelling
-// from the trusted migrations only; never relax parsing of snapshot SQL.
+// After ADD COLUMN, Turso may retain all generated FK names or omit them
+// all. Derive both spellings from trusted migrations only.
 const matchesSchema = (source: Database, target: Database) => {
   const expected = schema(target)
   const actual = schema(source)
@@ -295,13 +294,16 @@ const matchesSchema = (source: Database, target: Database) => {
     (row) => row.type === "table" && row.name === "pf_process_state",
   )
   if (!table?.definition) return false
-  table.definition = table.definition
+  const named = table.definition
     .join(" ")
     .replace('"pf_process_state"', "pf_process_state")
     .replace('"single_starter_check"', "single_starter_check")
-    .replace(/constraint `pf_process_state_\w+_fk` foreign key/g, "foreign key")
     .replace(/`(\w+)`/g, "$1")
     .replace(/default ([^,]+?) not null ,/g, "not null default $1 ,")
+  table.definition = named.split(" ")
+  if (isDeepStrictEqual(actual, expected)) return true
+  table.definition = named
+    .replace(/constraint pf_process_state_\w+_fk foreign key/g, "foreign key")
     .split(" ")
   return isDeepStrictEqual(actual, expected)
 }

@@ -78,13 +78,16 @@ const Rule = Schema.Union([
 ])
 type Rule = typeof Rule.Type
 
-const platformRevision = 3
+const platformRevision = 4
 const binding = {
   version: Schema.Literal(1),
   platformRevision: Schema.Literal(platformRevision),
   orgBundleSha256: digest,
   migrations: MigrationSets,
   rules: Schema.Array(Rule),
+  formSteps: Schema.Array(
+    Schema.Struct({ processPath: Schema.String, stepPath: Schema.String }),
+  ),
   systemProcesses: Schema.Array(Schema.String),
 }
 const Policy = Schema.Union([
@@ -108,9 +111,9 @@ const levelOf = (kind: Classification): Sensitivity =>
 const compatible = (parent: DataClass, type: string): boolean => {
   if (parent === DataClass.PaymentStatus) return type === "Boolean"
   if (parent === DataClass.Quantity) return type === "Number"
-  return (
-    type === "String" || (type === "Number" && parent === DataClass.Category)
-  )
+  if (parent === DataClass.Category)
+    return type === "String" || type === "Number" || type === "Boolean"
+  return type === "String"
 }
 
 const standardMask = (
@@ -316,6 +319,22 @@ const valueMembers = (ast: SchemaAST.AST): SchemaAST.AST[] => {
   return ast._tag === "Undefined" || ast._tag === "Null" ? [] : [ast]
 }
 
+// Ignore optional/nullable wrappers around a choice. fieldAnnotation searches
+// union members in order, so branch annotations could silently govern siblings.
+const hasClassifiedChoiceBranch = (ast: SchemaAST.AST): boolean => {
+  if (ast._tag !== "Union") return false
+  const choices = ast.types.filter(
+    (member) => member._tag !== "Undefined" && member._tag !== "Null",
+  )
+  if (choices.length === 1 && choices[0])
+    return hasClassifiedChoiceBranch(choices[0])
+  return choices.some(
+    (member) =>
+      fieldAnnotation(member, FormClassification) !== undefined ||
+      fieldAnnotation(member, FormSensitivity) !== undefined,
+  )
+}
+
 const nullable = (ast: SchemaAST.AST): boolean =>
   ast._tag === "Null" || (ast._tag === "Union" && ast.types.some(nullable))
 
@@ -334,9 +353,19 @@ const collectRules = (
     const location = `${stepPath}.${path.join(".")}`
     const members = valueMembers(source)
     const ast = members[0]
-    if (!ast || members.length !== 1)
+    const stringOptions =
+      origin === "form" &&
+      members.every(
+        (member) =>
+          member._tag === "Literal" && typeof member.literal === "string",
+      )
+    if (!ast || (members.length !== 1 && !stringOptions))
       throw new FormPolicyError(
         `Expected a single non-null value type at ${location}`,
+      )
+    if (stringOptions && hasClassifiedChoiceBranch(source))
+      throw new FormPolicyError(
+        `Ambiguous choice classification at ${location}. Classify the whole choice instead.`,
       )
     const containers =
       origin !== "form" &&
@@ -380,12 +409,22 @@ const collectRules = (
       }
       throw new FormPolicyError(`Missing classification at ${location}`)
     }
+    // Decoded DateTime.Utc values persist as ISO strings regardless of the input codec.
+    const representation = ast.annotations?.["representation"]
+    const isDate =
+      origin === "form" &&
+      ast._tag === "Declaration" &&
+      typeof representation === "object" &&
+      representation !== null &&
+      "id" in representation &&
+      representation.id === "effect/schema/DateTimeUtc"
+    const valueType = stringOptions || isDate ? "String" : ast._tag
     if (
-      (ast._tag !== "String" &&
-        ast._tag !== "Number" &&
-        ast._tag !== "Boolean") ||
+      (valueType !== "String" &&
+        valueType !== "Number" &&
+        valueType !== "Boolean") ||
       !Schema.is(classification)(kind) ||
-      !compatible(parentOf(kind), ast._tag) ||
+      !compatible(parentOf(kind), valueType) ||
       (fieldAnnotation(source, FormEmailInput) === true &&
         parentOf(kind) !== DataClass.Email)
     )
@@ -409,7 +448,7 @@ const collectRules = (
               sensitivity: kind.sensitivity,
             },
       sensitivity: level,
-      valueType: ast._tag,
+      valueType,
       ...nullability,
       nullable: nullable(source),
       ...resolve(kind, level),
@@ -443,11 +482,14 @@ export const buildFormMaskingPolicy = (
   const resolve = resolver(org.maskingPolicy ?? [])
   // State patches merge at the top level, even when a submitted value is a struct.
   const writers = new Set<string>()
+  // Empty and read-only forms can still write completion identities.
+  const formSteps: Array<{ processPath: string; stepPath: string }> = []
   const systemProcesses = new Set<string>()
   for (const step of org.node.findAll()) {
     if (!isStep(step) || (!step.isForm && !step.isSystemStep)) continue
     const processPath = normalizePath(step.process.node.path)
     const stepPath = normalizePath(step.node.path)
+    if (step.isForm) formSteps.push({ processPath, stepPath })
     if (step.isSystemStep) systemProcesses.add(processPath)
     const root = (step.isForm ? step.submissionEffectSchema : step.outputSchema)
       ?.ast
@@ -513,6 +555,7 @@ export const buildFormMaskingPolicy = (
       organisation: migrations.organisation,
     },
     rules,
+    formSteps,
     systemProcesses: [...systemProcesses],
   } as const
   const [first, ...rest] = tables

@@ -1,3 +1,4 @@
+import { PHASE_PRODUCTION_BUILD } from "next/constants"
 import { expect, mock, test } from "bun:test"
 
 mock.module("server-only", () => ({}))
@@ -9,7 +10,7 @@ mock.module("@pf/auth-session", () => ({
 const { getPublicOrgIdentity } = await import("../lib/org-identity")
 
 test.each([true, false])(
-  "login GraphQL retries a 502 once (backend recovers: %s)",
+  "login prerender retries a 502 once (backend recovers: %s)",
   async (recovers) => {
     const requests: number[] = []
     const server = Bun.serve({
@@ -25,9 +26,12 @@ test.each([true, false])(
         return new Response("Internal Server Error", { status: 502 })
       },
     })
-    const previousEndpoint = process.env["GRAPHQL_ENDPOINT"]
-    const previousBaseUrl = process.env["BASE_URL"]
-    process.env["GRAPHQL_ENDPOINT"] = new URL("/graphql", server.url).href
+    const environment = process.env
+    process.env = {
+      ...environment,
+      NEXT_PHASE: PHASE_PRODUCTION_BUILD,
+      GRAPHQL_ENDPOINT: new URL("/graphql", server.url).href,
+    }
     delete process.env["BASE_URL"]
     try {
       const result = getPublicOrgIdentity()
@@ -46,10 +50,7 @@ test.each([true, false])(
       expect(delay).toBeLessThan(1_000)
     } finally {
       await server.stop(true)
-      if (previousEndpoint === undefined) delete process.env["GRAPHQL_ENDPOINT"]
-      else process.env["GRAPHQL_ENDPOINT"] = previousEndpoint
-      if (previousBaseUrl !== undefined)
-        process.env["BASE_URL"] = previousBaseUrl
+      process.env = environment
     }
   },
 )

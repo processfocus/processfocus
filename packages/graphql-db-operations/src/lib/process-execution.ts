@@ -113,6 +113,12 @@ export class ProcessExecutionOperations extends Context.Service<
       withoutWaiting?: boolean,
     ) => Effect.Effect<string, SqlError, RequestTime | UserDetails>
 
+    /** Record the trigger origin only if the named Service Account created this run. */
+    readonly attributeServiceAccountStart: (
+      executionId: string,
+      clientId: string,
+    ) => Effect.Effect<boolean, SqlError, RequestTime | UserDetails>
+
     /**
      * Load the persisted start details for an execution.
      * Returns null when the execution does not exist.

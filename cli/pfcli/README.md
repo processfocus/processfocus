@@ -79,17 +79,25 @@ customer environment, so the config can select a different ref per environment:
 
 Set `platformSource: "public"` to resolve `platformRef` in the official
 `processfocus/processfocus` mirror. Use a branch name such as `"trunk"` to
-follow that branch. Each Deploy Attempt resolves the branch once and uses the
-same commit for the Dashboard and generic runtime. Starting a new Deploy
-Attempt resolves the branch again and can pick up a newer commit. The build logs
-`Deployment platform SHA` alongside `Deployment Backend SHA`, which identifies
+follow that branch. Both `pfcli build` and `pfcli deploy` resolve a configured
+branch once per build and record its commit in `dist/deploy-manifest.json`.
+For standalone builds, set `PF_ENV` if the selection depends on the target.
+Branch resolution needs network access and Git read access. For an offline
+Git build, pass `pfcli build <org-path> --platform-sha <40-character-commit>`
+to pin a known platform revision explicitly.
+Each Deploy Attempt uses the same commit for the Dashboard and generic runtime.
+Starting a new Deploy Attempt resolves the branch again and can pick up a newer
+commit. The build logs `Deployment platform SHA` alongside `Deployment Backend SHA`, which identifies
 the revision supplying the AWS deployment code. To reproduce the public inputs
 after the branch advances, keep `platformSource: "public"` and set `platformRef`
 to the logged platform SHA.
 
 Setting `platformRef` without `platformSource` selects the private monorepo
-(`processfocus/monorepo`). If the selected ref cannot be checked out, the
-deployment stops without falling back to another source or to published packages.
+(`processfocus/monorepo`). Branch selection requires Git read access to the
+selected repository. For private repositories the CLI tries HTTPS and SSH,
+starting with SSH for an SSH checkout of the platform. A full commit SHA skips
+the CLI lookup. If checkout fails, deployment stops without falling back to
+another source or to published packages.
 
 To migrate, move `platformRef` and `platformSource` from `Organisation` into
 `src/cloud-deploy.ts`. For one release, `pfcli deploy` accepts the old settings
@@ -124,13 +132,20 @@ and `custom-domain` for certificate status and DNS records.
 For GitHub Actions authentication, see
 [project OIDC federation](../../docs/authentication/project-workloads.md).
 Use `pfcli workload list`, `save`, or `remove` with `--project <number> --env <name>`.
-The registration applies only to that Process Focus environment. Re-register
-and enroll any former project-wide identity before using it again.
+The registration applies only to that Process Focus environment. Give the job
+`id-token: write` and run `pfcli deploy --project <number> --env <name>` within
+48 hours. In GitHub Actions, the organisation path defaults to the current
+directory. The first matching exchange binds the repository and owner IDs.
+Remove and recreate an expired registration. Production is the default;
+for dev, set `PFCLI_BASE_URL: https://dev.backend.processfocus.com`.
+
+For `pfcli workload save`, pass only the filename to `--workflow`. For example,
+use `--workflow deploy.yml` for `.github/workflows/deploy.yml`.
 
 Use `pfcli workload save --environment <name>` when the GitHub Actions job
 uses a GitHub Environment. Omit `--environment` to match jobs without one;
 omitting it on an edit removes the previous setting. Adding, changing, or
-removing the setting requires enrollment again. This does not change the
+removing the setting starts a new 48-hour validation window. This does not change the
 Process Focus deployment target selected by `pfcli deploy --env`.
 
 Grant `deploy`, `database-download`, or `database-upload` for the operations
@@ -142,17 +157,24 @@ OIDC authentication never falls back to saved credentials or a client secret.
 ## Databases and access
 
 - `pfcli db download --masked --project <number> --env <name>` requests a
-  Masked Database Download. For masked-only access, a Backend administrator
-  can assign the `/Developer` sign-in role instead of `/Customer`. The project
-  owner or administrator grants access to one environment with the Backend
-  mutation `grantMaskedDatabaseDownload(projectId: "...", environmentId: "...", developerEmail: "...")`,
-  using the developer’s sign-in email. For a supported system-only organisation
-  with a verified TursoDB backup, pfcli prints the snapshot time, policy revision
+  Masked Database Download. If you can download the full database, you can
+  request a masked copy of the same environment without a separate grant.
+  The masked command never returns a database credential or falls back to a
+  full download. For masked-only access, a Backend administrator can give the
+  user the `/Developer` sign-in role. The project owner must also use the
+  Backend GraphQL mutation `setScopedRoleAssignment` to assign `/Developer`
+  to the sign-in email for the environment or project. To revoke access,
+  use the same mutation with `assigned: false` and a fresh `requestId`.
+  For TursoDB, the trusted worker captures the live database after authorisation
+  and applies the deployed policy. pfcli waits up to five minutes for preparation
+  without relying on scheduled backups. It prints the snapshot time, policy revision
   and SHA-256 digest. Use `--output ./copy.sqlite` to choose the offline file.
   pfcli verifies the digest and database before replacing existing output.
   Download access lasts up to five minutes and can end sooner if the signing
   credentials expire. If access expires, request a new download.
-- `db download` creates a local copy; local edits do not update the hosted database.
+- `db download` starts a fresh read on each invocation, using Turso Sync for
+  SQLite or a logical dump for TursoDB. Both full and masked downloads replace
+  existing output only on success. Local edits do not update the hosted database.
 - `db upload` replaces the entire hosted database, including its schema. The
   environment keeps the uploaded schema until the next deploy runs migrations.
   If the database comes from a different platform version, redeploy the

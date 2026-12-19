@@ -21,7 +21,7 @@
     "drizzle-kit": "1.0.0-rc.6"
   },
   "peerDependencies": {
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   },
   "dependencies": {
     "ulidx": "^2.4.1"

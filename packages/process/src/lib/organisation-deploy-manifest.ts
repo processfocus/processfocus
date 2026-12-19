@@ -11,6 +11,7 @@ import {
 import { normalizePath } from "./org-utils"
 import { type Organisation, validateTimeZone } from "./organisation"
 import type { CronWeekday, ProcessCron } from "./process"
+import { CRON_TRIGGER_PREFIX } from "./process-trigger"
 import type { PhysicalColumn } from "./table-masking-policy"
 
 /**
@@ -363,9 +364,15 @@ const readCronEntries = (
   })
 }
 
-const buildCronEntries = (org: Organisation): CronEntryMetadata[] =>
-  org
-    .processes()
+/** A schedule is registered by its full process path, independently of timing. */
+export const cronTriggers = (org: Organisation) => {
+  const processes = org.processes()
+  const pathCounts = new Map<string, number>()
+  for (const process of processes) {
+    const path = normalizePath(process.node.path)
+    pathCounts.set(path, (pathCounts.get(path) ?? 0) + 1)
+  }
+  return processes
     .flatMap((process) => {
       const cron = process.props.cron
       if (!cron) {
@@ -373,6 +380,8 @@ const buildCronEntries = (org: Organisation): CronEntryMetadata[] =>
       }
 
       const processPath = normalizePath(process.node.path)
+      if (pathCounts.get(processPath) !== 1)
+        throw new Error(`Ambiguous scheduled process path: ${processPath}`)
       const startNodes = process.startNodes()
 
       if (startNodes.length !== 1) {
@@ -382,7 +391,7 @@ const buildCronEntries = (org: Organisation): CronEntryMetadata[] =>
       }
 
       const startNode = startNodes[0]
-      if (!startNode?.isSystemStep) {
+      if (!startNode?.isSystemStep || startNode.process !== process) {
         const startStepPath = startNode
           ? normalizePath(startNode.node.path)
           : "<unknown>"
@@ -393,13 +402,20 @@ const buildCronEntries = (org: Organisation): CronEntryMetadata[] =>
 
       return [
         {
-          processPath,
-          startMutationName: process.startMutationName(),
-          cron,
+          triggerId: `${CRON_TRIGGER_PREFIX}${encodeURIComponent(processPath)}`,
+          start: { process, step: startNode },
+          entry: {
+            processPath,
+            startMutationName: process.startMutationName(),
+            cron: readProcessCron(cron, processPath),
+          },
         },
       ]
     })
-    .sort((left, right) => left.processPath.localeCompare(right.processPath))
+    .sort((left, right) =>
+      left.entry.processPath.localeCompare(right.entry.processPath),
+    )
+}
 
 const ensureStringArray = (value: unknown, path: string): string[] => {
   if (!isStringArray(value)) {
@@ -672,7 +688,7 @@ export const buildOrganisationDeployManifest = (options: {
   )
 
   const extensions: Record<string, unknown> = {}
-  if (options.org.maskedDownloads)
+  if (options.org.requireDataClassification)
     extensions[MASKING_POLICY_EXTENSION] = buildFormMaskingPolicy(
       options.org,
       options.orgBundleSha256,
@@ -729,7 +745,7 @@ export const buildOrganisationDeployManifest = (options: {
       },
       [],
     ),
-    cronEntries: buildCronEntries(options.org),
+    cronEntries: cronTriggers(options.org).map(({ entry }) => entry),
     customDomains,
     extensions,
   }

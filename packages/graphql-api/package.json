@@ -11,6 +11,16 @@
       "import": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./root-authorization": {
+      "types": "./src/lib/root-authorization.ts",
+      "import": "./src/lib/root-authorization.ts",
+      "default": "./src/lib/root-authorization.ts"
+    },
+    "./deployment-probe": {
+      "types": "./src/lib/deployment-probe.ts",
+      "import": "./src/lib/deployment-probe.ts",
+      "default": "./src/lib/deployment-probe.ts"
+    },
     "./package.json": "./package.json"
   },
   "dependencies": {

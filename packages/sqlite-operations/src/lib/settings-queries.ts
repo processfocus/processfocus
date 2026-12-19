@@ -9,6 +9,7 @@ import {
   isNull,
   lte,
   max,
+  ne,
   or,
   sql,
 } from "drizzle-orm"
@@ -766,9 +767,57 @@ export const SqliteSettingsQueriesLive = Layer.effect(
           return results.map((r) => r.roleId)
         }),
 
+      // withImmediateTransaction reserves the writer before the first read.
+      lockRoleAssignments: () => Effect.void,
+
+      hasOtherRoleHolder: (providerUserId: string, roleId: string) =>
+        db
+          .select({ id: schema.providerUserRole.id })
+          .from(schema.providerUserRole)
+          .innerJoin(
+            schema.providerUser,
+            and(
+              eq(
+                schema.providerUser.id,
+                schema.providerUserRole.providerUserId,
+              ),
+              eq(schema.providerUser._deleted, sql`0`),
+            ),
+          )
+          .innerJoin(
+            schema.user,
+            and(
+              eq(schema.user.id, schema.providerUser.userId),
+              eq(schema.user._deleted, sql`0`),
+            ),
+          )
+          .where(
+            and(
+              eq(schema.providerUserRole.roleId, roleId),
+              ne(schema.providerUserRole.providerUserId, providerUserId),
+              eq(schema.providerUserRole._deleted, sql`0`),
+            ),
+          )
+          .limit(1)
+          .pipe(Effect.map((rows) => rows.length > 0)),
+
+      removeProviderUserRole: (providerUserId, roleId, actor, now) =>
+        db
+          .update(schema.providerUserRole)
+          .set({ _deleted: true, updatedAt: now, updatedBy: actor })
+          .where(
+            and(
+              eq(schema.providerUserRole.providerUserId, providerUserId),
+              eq(schema.providerUserRole.roleId, roleId),
+              eq(schema.providerUserRole._deleted, sql`0`),
+            ),
+          )
+          .pipe(Effect.asVoid),
+
       replaceProviderUserRoles: (
         providerUserId: string,
         roleIds: readonly string[],
+        actor: string,
       ) =>
         Effect.gen(function* () {
           // Delete existing role assignments
@@ -784,8 +833,8 @@ export const SqliteSettingsQueriesLive = Layer.effect(
               roleId,
               createdAt: now,
               updatedAt: now,
-              createdBy: "SYSTEM",
-              updatedBy: "SYSTEM",
+              createdBy: actor,
+              updatedBy: actor,
               _deleted: false,
             }))
 

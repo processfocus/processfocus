@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks"
 import {
   DiagLogLevel,
   type DiagLogger,
@@ -171,6 +172,13 @@ async function registerOtelOnce(): Promise<void> {
           exportTimeoutMillis: LAMBDA_TRACE_FLUSH_TIMEOUT_MS,
         }
       : undefined,
+  )
+
+  // A batch timer inherits the context of the span that scheduled it. Run
+  // queueing in the startup context so OTLP retry clocks cannot interrupt a
+  // Next.js prerender. The SDK still suppresses tracing around each export.
+  spanProcessor.onEnd = AsyncLocalStorage.bind(
+    spanProcessor.onEnd.bind(spanProcessor),
   )
 
   const tracerProvider = new BasicTracerProvider({

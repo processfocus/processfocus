@@ -87,8 +87,9 @@ process.start(submit).next(review).end()
 new PostHog(org, "analytics", { enabled: true, apiKey: "phc_local_fixture", host: "http://localhost:14080" })
 `,
   )
+  const formsSource = join(root, "src/forms.ts")
   writeFileSync(
-    join(root, "src/forms.ts"),
+    formsSource,
     `import { Schema } from "effect"
 export const submitForm = Schema.Struct({ email: Schema.String, description: Schema.String })
 export const reviewForm = Schema.Struct({ approved: Schema.Boolean })
@@ -130,7 +131,16 @@ export const reviewForm = Schema.Struct({ approved: Schema.Boolean })
       throw await failureWithLog(`${command[0]} failed (${code})`, log)
   }
   console.log(`Consumer: ${root}`)
-  await run([process.execPath, "install"], "install.log")
+  // Install into the isolated consumer as usual, fetching only missing metadata.
+  await run(
+    [
+      process.execPath,
+      "install",
+      "--prefer-offline",
+      `--config=${resolve(workspace, "bunfig.toml")}`,
+    ],
+    "install.log",
+  )
   await run(
     [
       process.execPath,
@@ -203,7 +213,10 @@ export const reviewForm = Schema.Struct({ approved: Schema.Boolean })
       (key) => createHash("sha256").update(key).digest("hex"),
     )
   }
-  const checkEmbeddedForm = async (log: string): Promise<void> => {
+  const checkEmbeddedForm = async (
+    log: string,
+    field: string,
+  ): Promise<void> => {
     const response = await fetch("http://127.0.0.1:13000/embed/Request", {
       signal: AbortSignal.timeout(5000),
     })
@@ -211,7 +224,7 @@ export const reviewForm = Schema.Struct({ approved: Schema.Boolean })
     // Check the controls in the SSR output before any client hydration.
     const missing = new Set([
       'input[name="email"]',
-      'input[name="description"]',
+      `input[name="${field}"]`,
       'button[type="submit"]',
     ])
     const parser = new HTMLRewriter()
@@ -228,7 +241,7 @@ export const reviewForm = Schema.Struct({ approved: Schema.Boolean })
         log,
       )
   }
-  const checkStart = async (): Promise<void> => {
+  const checkStart = async (field: string): Promise<void> => {
     const log = "start.log"
     const fd = openSync(join(root, log), "w")
     const child = Bun.spawn([process.execPath, cli, ...args], {
@@ -253,7 +266,7 @@ export const reviewForm = Schema.Struct({ approved: Schema.Boolean })
           /* Wait for bootstrap/readiness. */
         }
         if (ready) {
-          await checkEmbeddedForm(log)
+          await checkEmbeddedForm(log, field)
           return
         }
         await Bun.sleep(100)
@@ -268,12 +281,9 @@ export const reviewForm = Schema.Struct({ approved: Schema.Boolean })
   }
   await build("build-first.log")
   const first = keyFingerprints()
-  await checkStart()
+  await checkStart("description")
   if (JSON.stringify(keyFingerprints()) !== JSON.stringify(first))
     throw new Error("Restart changed build keys")
-  await checkStart()
-  if (JSON.stringify(keyFingerprints()) !== JSON.stringify(first))
-    throw new Error("Second restart changed build keys")
   const checkIncompatible = async (log: string): Promise<void> => {
     const fd = openSync(join(root, log), "w")
     try {
@@ -306,18 +316,26 @@ export const reviewForm = Schema.Struct({ approved: Schema.Boolean })
   )
   await checkIncompatible("organisation-update.log")
   writeFileSync(orgSource, originalOrg)
-  await checkStart()
+  // Restoring compatible inputs must let us restart the original build.
+  await checkStart("description")
+  if (JSON.stringify(keyFingerprints()) !== JSON.stringify(first))
+    throw new Error("Second restart changed build keys")
   // Exercise a dependency update using a packed, installed dependency range.
   await run(
-    [process.execPath, "add", "@types/validator@13.15.10"],
+    [process.execPath, "add", "--prefer-offline", "@types/validator@13.15.11"],
     "dependency-update.log",
   )
   await checkIncompatible("incompatible.log")
+  // A warm rebuild must render the new schema, not the cached form bundle.
+  writeFileSync(
+    formsSource,
+    readFileSync(formsSource, "utf8").replace("description:", "details:"),
+  )
   await build("build-second.log")
   const second = keyFingerprints()
   if (first.some((key, index) => key === second[index]))
     throw new Error("Fresh builds reused generated keys")
-  await checkStart()
+  await checkStart("details")
   if (fingerprint(installed) !== installedHash)
     throw new Error("Build mutated installed runtime contents")
   if (!existsSync(join(root, ".processfocus/.gitignore")))

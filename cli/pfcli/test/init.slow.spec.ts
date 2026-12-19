@@ -4,7 +4,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  readdirSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -12,6 +11,7 @@ import { dirname, join, resolve } from "node:path"
 import { Schema } from "effect"
 import { parseBrowserPluginArtifactManifest } from "@pf/process"
 import { cleanupTempPathSync } from "../../../scripts/test-temp.mjs"
+import { findPackedTarball } from "./packed-tarball"
 import Database from "bun:sqlite"
 import { afterEach, describe, expect, it } from "bun:test"
 
@@ -19,20 +19,6 @@ const WORKSPACE_ROOT = resolve(__dirname, "..", "..", "..")
 const PFCLI = join(WORKSPACE_ROOT, "cli/pfcli/src/main.ts")
 const DEV_PASSKEY_SETUP =
   "node_modules/@processfocus/cli/dist/dev-passkey-setup.mjs"
-
-const findPackedTarball = (packagePrefix: string) => {
-  const packageDirectory = join(WORKSPACE_ROOT, "dist/packages", packagePrefix)
-  const tarballs = readdirSync(packageDirectory).filter(
-    (file) => file.startsWith(`${packagePrefix}-`) && file.endsWith(".tgz"),
-  )
-  const tarball = tarballs.at(0)
-  if (tarballs.length !== 1 || tarball === undefined) {
-    throw new Error(
-      `Expected one ${packagePrefix} tarball in ${packageDirectory}, found ${tarballs.length}`,
-    )
-  }
-  return join(packageDirectory, tarball)
-}
 
 const tempDirs: string[] = []
 

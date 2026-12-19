@@ -40,6 +40,7 @@ export const isExpectedGraphQLError = (error: unknown): boolean => {
         typeof message === "string" &&
         ((message.startsWith('Project "') &&
           message.endsWith('" was not found.')) ||
+          message === "Project not found or not authorized" ||
           message.startsWith("Stage not found in project: ") ||
           message === "Environment not found.")
       )

@@ -1,15 +1,32 @@
 import { Schema } from "effect"
+import {
+  type ProjectWorkload,
+  ProjectWorkloadPermissionSchema,
+  type WorkloadClientConfig,
+} from "@pf/auth-config/runtime"
 import { createSubjects } from "@pf/openauth/subject"
+
+/** Current registration facts, loaded at protected boundaries, never JWT claims. */
+export type WorkloadGrants =
+  | Pick<
+      ProjectWorkload,
+      "owner" | "projectId" | "targetEnvironmentId" | "permissions" | "enabled"
+    >
+  | ({ readonly owner: "operator" } & Pick<
+      WorkloadClientConfig,
+      "deploymentProjects" | "databaseTransferProjects"
+    >)
 
 const workload = Schema.Struct({
   bindingId: Schema.String,
+  oauthScope: Schema.optional(ProjectWorkloadPermissionSchema),
   deploymentAuthorityVersion: Schema.optional(Schema.String),
   repositoryId: Schema.String,
   repositoryOwnerId: Schema.String,
   workflowRef: Schema.String,
   jobWorkflowRef: Schema.optional(Schema.String),
   ref: Schema.String,
-  event: Schema.String,
+  event: Schema.optional(Schema.String),
   environment: Schema.optional(Schema.String),
   sha: Schema.String,
   runId: Schema.String,

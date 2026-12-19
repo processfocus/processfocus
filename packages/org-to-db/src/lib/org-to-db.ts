@@ -694,7 +694,12 @@ export const storeOrganisation = (
               "",
               client.audience,
               {
-                bindings: client.bindings,
+                // Older organisation artifacts may still supply event allowlists.
+                bindings: client.bindings.map((binding) => {
+                  if (!("events" in binding)) return binding
+                  const { events: _events, ...trust } = binding
+                  return trust
+                }),
                 ...(client.databaseTransferProjects
                   ? {
                       databaseTransferProjects: client.databaseTransferProjects,

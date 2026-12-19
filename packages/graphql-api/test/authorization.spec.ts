@@ -1,15 +1,24 @@
+import { readFileSync } from "node:fs"
 import type { Context } from "effect"
 import { DateTime, Effect, Layer, ManagedRuntime } from "effect"
 import { buildSchema, graphql, parse, subscribe } from "graphql"
+import {
+  LocalCedarAuthorizationLive,
+  LocalCedarConfig,
+  getDefaultPoliciesPath,
+  getDefaultSchemaPath,
+} from "@pf/auth-local-cedar"
 import {
   AuthorizationService,
   CurrentPrincipal,
   DelegationPrincipal,
   type ExecutionResource,
+  GraphQLField,
   ProviderUserPrincipal,
   ServiceAccountPrincipal,
   type StepResource,
   type UserPrincipal,
+  acceptedWorkloadSession,
 } from "@pf/auth-policy"
 import {
   ExecutionQueries,
@@ -30,6 +39,7 @@ import { LocalDelegatedRealtime } from "../src/lib/delegated-realtime"
 import type { DraftProcessExecutionEventDocument } from "../src/lib/draft-process-events"
 import type { ExecutionEventDocument } from "../src/lib/execution-events"
 import { createResolverExecutor } from "../src/lib/resolver-utils"
+import { canSubscribeToGraphQLField } from "../src/lib/root-authorization"
 import {
   filterAuthorizedDrafts,
   filterAuthorizedExecutions,
@@ -741,11 +751,11 @@ describe("filterAuthorizedDrafts", () => {
     })
 
     const result = await Effect.runPromise(
-      filterAuthorizedDrafts([owned, other], {
-        uid: { type: "PF::ProviderUser", id: "usr-service" },
-        roles: [{ type: "PF::Role", id: "/Employee" }],
-        orgUnit: { type: "PF::OrgUnit", id: "/" },
-      }).pipe(
+      filterAuthorizedDrafts(
+        [owned, other],
+        new ServiceAccountPrincipal("sync-service", ["/Employee"]),
+        "usr-service",
+      ).pipe(
         Effect.provide(
           Layer.mergeAll(authLayer, startStepRoles, requestTimeTest),
         ),
@@ -770,6 +780,7 @@ describe("filterAuthorizedDrafts", () => {
         [
           owned,
           other,
+          { ...owned, id: "old-owner", startedByUserId: "usr-old" },
           {
             ...owned,
             id: "pst-not-a-start",
@@ -781,6 +792,7 @@ describe("filterAuthorizedDrafts", () => {
           roles: [{ type: "PF::Role", id: "/Employee" }],
           orgUnit: { type: "PF::OrgUnit", id: "/" },
         },
+        "usr-owner",
       ).pipe(
         Effect.provide(
           Layer.mergeAll(authLayer, startStepRoles, requestTimeTest),
@@ -830,139 +842,378 @@ describe("filterAuthorizedDrafts", () => {
         ),
       queryRoleIdByPath: () => Effect.succeed(undefined),
     })
-    const checked: string[] = []
-    const auth = Layer.succeed(AuthorizationService, {
-      ...makeAuthorizationService(() => false),
-      canCompleteStep: (actor, resource) => {
-        expect(actor).toBe(principal)
-        expect(resource.embedded).toBe(true)
-        checked.push(resource.role?.id ?? "none")
-        return Effect.succeed(resource.role?.id === "/Supporting")
-      },
-    })
-    expect(
-      await Effect.runPromise(
-        filterAuthorizedDrafts([owned, other], principal).pipe(
-          Effect.provide(Layer.mergeAll(auth, roles, requestTimeTest)),
-        ),
+    const auth = LocalCedarAuthorizationLive.pipe(
+      Layer.provide(
+        Layer.succeed(LocalCedarConfig, {
+          schemaText: readFileSync(getDefaultSchemaPath(), "utf8"),
+          policiesText: [
+            readFileSync(getDefaultPoliciesPath(), "utf8"),
+            'permit(principal == PF::Delegation::"delegate", action == PF::Action::"complete", resource == PF::Step::"/finance/expenses/Custom");',
+            'forbid(principal is PF::Delegation, action == PF::Action::"complete", resource == PF::Step::"/finance/expenses/Denied");',
+            'permit(principal, action == PF::Action::"draft", resource is PF::Step);',
+          ],
+        }),
       ),
-    ).toEqual([owned])
-    expect(checked).toEqual(["/Primary", "/Supporting"])
+    )
+    const custom = {
+      ...owned,
+      id: "custom",
+      startStepPath: "/finance/expenses/Custom",
+    }
+    const denied = {
+      ...owned,
+      id: "denied",
+      startStepPath: "/finance/expenses/Denied",
+    }
+    const deliver = (actor: DelegationPrincipal) =>
+      Effect.runPromise(
+        filterAuthorizedDrafts(
+          [owned, other, custom, denied],
+          actor,
+          "usr-owner",
+        ).pipe(Effect.provide(Layer.mergeAll(auth, roles, requestTimeTest))),
+      )
+    expect(await deliver(principal)).toEqual([owned, custom])
+    const attrs = {
+      owner: "owner@example.com",
+      name: "Agent",
+      roles: [],
+      orgUnitId: "/",
+    }
+    expect(await deliver(new DelegationPrincipal("delegate", attrs))).toEqual([
+      custom,
+    ])
+    expect(
+      await deliver(
+        new DelegationPrincipal("delegate", { ...attrs, viewOnly: true }),
+      ),
+    ).toEqual([])
   })
 })
 
-describe("workload capability boundaries", () => {
-  it.each([
-    {
-      field: "createDatabaseDownloadSession",
-      operation: "mutation",
-      directive: 'action: "databaseTransfer"',
-      workloadAllowed: true,
-    },
-    {
-      field: "createDatabaseShellSession",
-      operation: "mutation",
-      directive: 'action: "databaseShell"',
-      workloadAllowed: false,
-    },
-    {
-      field: "publicCompletionUrl",
-      operation: "query",
-      directive: 'tag: "ci"',
-      workloadAllowed: true,
-    },
-  ])(
-    "enforces workload and Cedar boundaries for $field",
-    async ({ field, operation, directive, workloadAllowed }) => {
-      let cedarAllowed = false
-      const runtime = ManagedRuntime.make(
-        Layer.mergeAll(
-          requestTimeTest,
-          Layer.succeed(UserDetails, { id: "owner", by: "owner@example.com" }),
-          Layer.succeed(CurrentPrincipal, null),
-          Layer.succeed(AuthorizationService, {
-            ...makeAuthorizationService(() => false),
-            canAccessFeature: () => Effect.succeed(cedarAllowed),
-            canAccessField: () => Effect.succeed(cedarAllowed),
-          }),
+describe("protected GraphQL operations with broad Cedar permits", () => {
+  const makeRuntime = (local = true) =>
+    ManagedRuntime.make(
+      Layer.mergeAll(
+        requestTimeTest,
+        local ? LocalDelegatedRealtime.layer : Layer.empty,
+        Layer.succeed(UserDetails, { id: "owner", by: "owner@example.com" }),
+        Layer.succeed(CurrentPrincipal, null),
+        LocalCedarAuthorizationLive.pipe(
+          Layer.provide(
+            Layer.succeed(LocalCedarConfig, {
+              schemaText: readFileSync(getDefaultSchemaPath(), "utf8"),
+              policiesText: [
+                readFileSync(getDefaultPoliciesPath(), "utf8"),
+                'permit(principal, action, resource) unless { principal == PF::ServiceAccount::"unpermitted" };',
+              ],
+            }),
+          ),
         ),
-      )
-      const base = buildSchema(`
+      ),
+    )
+
+  const workload = (clientId = "machine") => {
+    const context = makeContext(clientId)
+    context.jwt!.properties = acceptedWorkloadSession({
+      clientId,
+      userId: clientId,
+      workload: {
+        bindingId: "binding",
+        repositoryId: "123",
+        repositoryOwnerId: "456",
+        workflowRef: "workflow",
+        ref: "refs/heads/trunk",
+        event: "push",
+        environment: "test",
+        sha: "abc",
+        runId: "789",
+        runAttempt: "1",
+        expiresAt: Date.now() + 60_000,
+      },
+    })
+    return context
+  }
+  const aws = () => {
+    const context = makeContext("machine")
+    context.jwt!.properties = {
+      clientId: "machine",
+      userId: "aws:machine",
+      awsRole: {
+        provider: "aws",
+        accountId: "123456789012",
+        roleId: "role",
+        bindingId: "binding",
+        requestId: "proof",
+        expiresAt: Date.now() + 60_000,
+      },
+    }
+    return context
+  }
+
+  it("applies caller vetoes before effects without granting exceptions", async () => {
+    const runtime = makeRuntime()
+    const base = buildSchema(`
       directive @auth(action: String, tag: String) on FIELD_DEFINITION
-      type Query { ${operation === "query" ? `${field}: String @auth(${directive})` : "hello: String"} }
-      ${operation === "mutation" ? `type Mutation { ${field}: String @auth(${directive}) }` : ""}
-    `)
-      let issued = 0
-      const rootType =
-        operation === "query" ? base.getQueryType() : base.getMutationType()
-      rootType!.getFields()[field]!.resolve = () => {
-        issued++
-        return "capability"
+      type Query {
+        publicCompletionUrl: String @auth(tag: "ci")
+        subscriptionTransport: String
+        requestDownloadUrl: String
+        settingsUsers: String @auth(action: "administerUsers")
+        deploymentProbe: String
       }
-      const schema = transformSchemaWithAuthDirective(
-        base,
-        createResolverExecutor(runtime),
-      )
-      const context = makeProviderContext({
+      type Mutation {
+        requestRole: String
+        exportListCsv: String
+        requestUploadUrl: String
+        requestDatabaseUploadUrl: String @auth(action: "databaseTransfer")
+        createDatabaseDownloadSession: String @auth(action: "databaseTransfer")
+        createDatabaseShellSession: String @auth(action: "databaseShell")
+        updateNotificationPreferences: String @auth(action: "administerUsers")
+        createInvitation: String @auth(action: "administerUsers")
+        generateRegistrationLink: String @auth(action: "administerUsers")
+        updateProviderUser: String @auth(action: "administerUsers")
+        changeProvider: String @auth(action: "administerOAuthProviders")
+        startDeploymentProbe: String
+        cleanupDemoE2e: String @auth(action: "cleanupDemoE2e")
+      }
+    `)
+    let issued = 0
+    for (const root of [base.getQueryType(), base.getMutationType()]) {
+      for (const field of Object.values(root!.getFields())) {
+        field.resolve = () => {
+          issued++
+          return "capability"
+        }
+      }
+    }
+    const schema = transformSchemaWithAuthDirective(
+      base,
+      createResolverExecutor(runtime),
+    )
+    const check = async (
+      contextValue: UserContext,
+      field: string,
+      allowed: boolean,
+    ) => {
+      const operation = base.getQueryType()!.getFields()[field]
+        ? "query"
+        : "mutation"
+      const before = issued
+      const result = await graphql({
+        schema,
+        source: `${operation} { alias: ${field} }`,
+        contextValue,
+      })
+      expect(issued - before, field).toBe(allowed ? 1 : 0)
+      if (allowed) expect(result.data?.["alias"], field).toBe("capability")
+      else expect(result.errors, field).toHaveLength(1)
+    }
+    try {
+      const human = makeProviderContext({
         providerUserId: "owner",
         email: "owner@example.com",
         roles: ["/Administrator"],
       })
-      const human = context.jwt!.properties
-      context.jwt!.properties = {
-        ...human,
-        workload: {
-          clientId: "ci",
-          machineUserId: "machine",
-          bindingId: "binding",
-          repositoryId: "123",
-          repositoryOwnerId: "456",
-          workflowRef: "workflow",
-          ref: "refs/heads/trunk",
-          event: "push",
-          environment: "test",
-          sha: "abc",
-          runId: "789",
-          runAttempt: "1",
-          expiresAt: Date.now() + 60_000,
+      for (const [field, awsAllowed, workloadAllowed] of [
+        ["settingsUsers", true, true],
+        ["publicCompletionUrl", true, true],
+        ["createDatabaseDownloadSession", true, true],
+        ["createDatabaseShellSession", false, false],
+        ["updateNotificationPreferences", true, true],
+        ["updateProviderUser", false, false],
+        ["changeProvider", false, false],
+        ["requestRole", false, true],
+        ["subscriptionTransport", false, true],
+        ["requestUploadUrl", false, true],
+        ["requestDatabaseUploadUrl", false, true],
+        ["requestDownloadUrl", false, false],
+        ["exportListCsv", false, false],
+      ] as const) {
+        await check(aws(), field, awsAllowed)
+        await check(workload(), field, workloadAllowed)
+        await check(makeContext("machine"), field, true)
+        await check(human, field, true)
+      }
+      await check(
+        workload("unpermitted"),
+        "updateNotificationPreferences",
+        false,
+      )
+      const copied = workload()
+      copied.jwt!.properties = { ...copied.jwt!.properties }
+      const previousEnv = process.env
+      try {
+        process.env = {
+          ...previousEnv,
+          PF_RUNTIME_MODE: "deployed",
+          PF_ENV: "dev",
+          PF_STAGE: "dev",
+        }
+        for (const field of ["createInvitation", "generateRegistrationLink"]) {
+          delete process.env["PF_STAGE_RESOLVED"]
+          await check(workload(), field, false)
+          process.env["PF_STAGE_RESOLVED"] = "false"
+          await check(workload(), field, false)
+          process.env["PF_STAGE_RESOLVED"] = "true"
+          await check(aws(), field, false)
+          await check(copied, field, false)
+          await check(workload(), field, true)
+          // Stage names are open-ended; a resolved custom stage qualifies.
+          process.env["PF_STAGE"] = "preview-eu"
+          await check(workload(), field, true)
+          for (const stage of [" Production ", "PROD", "  "]) {
+            process.env["PF_STAGE"] = stage
+            await check(workload(), field, false)
+          }
+          process.env["PF_STAGE"] = "dev"
+        }
+
+        // Exercise the resolver's separate cleanup feature with no Demo policy.
+        process.env["PF_PROJECT"] = "0000-0000-0001"
+        await check(workload("github-demo-ci-pipeline"), "cleanupDemoE2e", true)
+        await check(
+          makeContext("github-demo-ci-pipeline"),
+          "cleanupDemoE2e",
+          false,
+        )
+        delete process.env["PF_PROJECT"]
+        process.env["PF_ENV"] = "local"
+        await check(makeContext("ci-pipeline"), "cleanupDemoE2e", true)
+        await check(human, "cleanupDemoE2e", false)
+        await check(makeContext("other"), "cleanupDemoE2e", false)
+        await check(
+          workload("github-demo-ci-pipeline"),
+          "cleanupDemoE2e",
+          false,
+        )
+      } finally {
+        process.env = previousEnv
+      }
+      const dashboard = makeContext("dashboard")
+      dashboard.jwt!.properties = {
+        clientId: "dashboard",
+        userId: "frontend:dashboard",
+      }
+      for (const field of ["deploymentProbe", "startDeploymentProbe"]) {
+        await check(
+          { ...human, jwt: undefined, userId: undefined },
+          field,
+          false,
+        )
+        await check(makeContext("scheduler", ["/Administrator"]), field, false)
+        await check(human, field, false)
+        await check(makeContext("dashboard"), field, false)
+        await check(workload("frontend"), field, false)
+        await check(dashboard, field, true)
+        await check(makeContext("frontend"), field, true)
+      }
+    } finally {
+      await runtime.dispose()
+    }
+  })
+
+  it.each([
+    "streamTodo",
+    "streamProcess",
+    "streamExecution",
+    "streamDraftProcessExecution",
+  ])("bounds broad machine permits for local replication: %s", async (name) => {
+    const runtime = makeRuntime()
+    const base = buildSchema(
+      readFileSync(
+        new URL(import.meta.resolve("@pf/graphql-schema/rxdb.graphql")),
+        "utf8",
+      ),
+    )
+    base.getSubscriptionType()!.getFields()[name]!.subscribe =
+      async function* () {
+        yield { [name]: { documents: [], checkpoint: null } }
+      }
+    try {
+      const result = await subscribe({
+        schema: transformSchemaWithAuthDirective(
+          base,
+          createResolverExecutor(runtime),
+        ),
+        document: parse(`subscription { ${name} { documents { id } } }`),
+        contextValue: makeContext("machine"),
+      })
+      expect(Symbol.asyncIterator in result).toBe(
+        name === "streamTodo" || name === "streamProcess",
+      )
+      if (Symbol.asyncIterator in result)
+        await result[Symbol.asyncIterator]().return?.()
+    } finally {
+      await runtime.dispose()
+    }
+  })
+
+  it("shares subscription admission and rechecks the delivery actor", async () => {
+    const runtime = makeRuntime()
+    const base = buildSchema(
+      "type Query { hello: String } type Subscription { streamTodo: String }",
+    )
+    let opened = 0
+    const field = base.getSubscriptionType()!.getFields()["streamTodo"]!
+    field.subscribe = () => {
+      opened++
+      return {
+        async *[Symbol.asyncIterator]() {
+          yield { streamTodo: "secret" }
         },
       }
+    }
+    const schema = transformSchemaWithAuthDirective(
+      base,
+      createResolverExecutor(runtime),
+    )
+    const document = parse("subscription { streamTodo }")
+    const contextValue = aws()
+    const admission = () =>
+      runtime.runPromise(
+        canSubscribeToGraphQLField(
+          contextValue.jwt!.properties,
+          new GraphQLField("Subscription.streamTodo"),
+        ),
+      )
+    try {
+      expect(await admission()).toBe(false)
+      const denied = await subscribe({ schema, document, contextValue })
+      expect(Symbol.asyncIterator in denied).toBe(false)
+      expect(opened).toBe(0)
+      contextValue.jwt = workload().jwt
+      expect(await admission()).toBe(true)
+      const unsupported = makeRuntime(false)
       try {
-        const denied = await graphql({
-          schema,
-          source: `${operation} { ${field} }`,
-          contextValue: context,
+        const result = await subscribe({
+          schema: transformSchemaWithAuthDirective(
+            base,
+            createResolverExecutor(unsupported),
+          ),
+          document,
+          contextValue,
         })
-        expect(denied.errors).toHaveLength(1)
-        expect(issued).toBe(0)
-        cedarAllowed = true
-        const workload = await graphql({
-          schema,
-          source: `${operation} { ${field} }`,
-          contextValue: context,
-        })
-        if (workloadAllowed) {
-          expect(workload.errors).toBeUndefined()
-          expect(workload.data?.[field]).toBe("capability")
-          expect(issued).toBe(1)
-        } else {
-          expect(workload.errors?.[0]?.message).toContain("Workload")
-          expect(issued).toBe(0)
-        }
-        context.jwt!.properties = human
-        const allowed = await graphql({
-          schema,
-          source: `${operation} { ${field} }`,
-          contextValue: context,
-        })
-        expect(allowed.errors).toBeUndefined()
-        expect(allowed.data?.[field]).toBe("capability")
-        expect(issued).toBe(workloadAllowed ? 2 : 1)
+        expect(Symbol.asyncIterator in result).toBe(false)
+        expect(opened).toBe(0)
       } finally {
-        await runtime.dispose()
+        await unsupported.dispose()
       }
-    },
-  )
+      const accepted = await subscribe({ schema, document, contextValue })
+      expect(opened).toBe(1)
+      if (!(Symbol.asyncIterator in accepted))
+        throw new Error("Expected subscription")
+      contextValue.jwt = aws().jwt
+      const iterator = accepted[Symbol.asyncIterator]()
+      const delivery = await iterator.next()
+      if (delivery.done) throw new Error("Expected authorization result")
+      expect(delivery.value.data?.["streamTodo"]).toBeNull()
+      expect(delivery.value.errors).toHaveLength(1)
+      await iterator.return?.()
+    } finally {
+      await runtime.dispose()
+    }
+  })
 })
 
 describe("root subscription authorization", () => {

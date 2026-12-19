@@ -1,4 +1,4 @@
-import { Context, type Effect } from "effect"
+import { Context, type DateTime, type Effect } from "effect"
 import type { SqlError } from "effect/sql/SqlError"
 import type {
   InvitationLifecycleStatus,
@@ -312,13 +312,29 @@ export class SettingsQueries extends Context.Service<
       providerUserId: string,
     ) => Effect.Effect<readonly string[], SqlError>
 
-    /**
-     * Replace all role assignments for a provider user
-     * Deletes existing and inserts new assignments
-     */
+    /** Serialize assignment edits before reading current membership. */
+    readonly lockRoleAssignments: (
+      providerUserId: string,
+      requiredRolePaths: readonly string[],
+    ) => Effect.Effect<void, SqlError>
+
+    readonly hasOtherRoleHolder: (
+      providerUserId: string,
+      roleId: string,
+    ) => Effect.Effect<boolean, SqlError>
+
+    readonly removeProviderUserRole: (
+      providerUserId: string,
+      roleId: string,
+      actor: string,
+      now: DateTime.Utc,
+    ) => Effect.Effect<void, SqlError>
+
+    /** Replace assignment identities, invalidating existing role preparations. */
     readonly replaceProviderUserRoles: (
       providerUserId: string,
       roleIds: readonly string[],
+      actor: string,
     ) => Effect.Effect<void, SqlError>
 
     /**

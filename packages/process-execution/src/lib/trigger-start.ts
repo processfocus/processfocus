@@ -12,11 +12,13 @@ import { InputValidationError, NotAuthorized } from "@pf/graphql-schema/errors"
 import {
   OrganisationProvider,
   type TriggerEvent,
+  isCronTriggerId,
   normalizePath,
   processTriggers,
 } from "@pf/process"
-import { startTriggeredProcess } from "../commands"
-import { buildStepPrincipal } from "./authorization"
+import { startScheduledProcess, startTriggeredProcess } from "../commands"
+import { buildPrincipal } from "./authorization"
+import { resolveOccurrence } from "./cron-trigger"
 import type { ExecutionIdentity } from "./identity"
 import { recoverTriggerDispatch } from "./process-operations"
 
@@ -59,7 +61,68 @@ export const acceptTriggerEvent = (
         resource: "Process Trigger",
         message: "No active Process Trigger binding",
       })
-    const { eventReference, source } = event
+    const triggerId = registration.triggerId
+    const id =
+      "pex-" +
+      createHash("sha256")
+        .update(JSON.stringify([triggerId, event.eventReference]))
+        .digest("hex")
+        .slice(0, 36)
+    yield* admitTriggerEvent({
+      id,
+      triggerId,
+      processPath: normalizePath(trigger.start.process.node.path),
+      eventReference: event.eventReference,
+      source: event.source,
+    })
+    return id
+  })
+
+/** Trusted clock adapter. Supply getCronBindingFingerprint(entry, organisationTimeZone). */
+export const acceptScheduledEvent = (event: {
+  readonly scheduleFingerprint: string
+  readonly scheduledFor: string
+}) =>
+  Effect.gen(function* () {
+    const { organisation } = yield* OrganisationProvider
+    if (
+      Object.keys(event).some(
+        (key) => key !== "scheduleFingerprint" && key !== "scheduledFor",
+      )
+    )
+      return yield* Effect.fail("binding")
+    const occurrence = yield* resolveOccurrence(
+      organisation,
+      event.scheduleFingerprint,
+      event.scheduledFor,
+    )
+    if (!(yield* admitTriggerEvent(occurrence))) {
+      // The legacy ID omits the inherited zone and starting Step. Only
+      // acknowledge a replay if the original binding is still the same.
+      const db = yield* ProcessExecutionOperations
+      const stored = (yield* db.getAttempt(occurrence.id))?.attemptDetails
+      if (
+        !stored ||
+        stored.triggerId !== occurrence.triggerId ||
+        stored.processPath !== occurrence.processPath ||
+        stored.eventReference !== occurrence.eventReference ||
+        stored.source["scheduleFingerprint"] !==
+          occurrence.source.scheduleFingerprint ||
+        stored.source["startStepPath"] !== occurrence.source.startStepPath
+      )
+        return yield* Effect.fail("binding")
+    }
+    return occurrence.id
+  })
+
+const admitTriggerEvent = ({
+  id,
+  triggerId,
+  processPath,
+  eventReference,
+  source,
+}: TriggerEvent & { id: string; triggerId: string; processPath: string }) =>
+  Effect.gen(function* () {
     if (
       !eventReference.trim() ||
       eventReference.length > 1024 ||
@@ -77,13 +140,6 @@ export const acceptTriggerEvent = (
           },
         ],
       })
-    const triggerId = registration.triggerId
-    const id =
-      "pex-" +
-      createHash("sha256")
-        .update(JSON.stringify([triggerId, eventReference]))
-        .digest("hex")
-        .slice(0, 36)
     const db = yield* ProcessExecutionOperations
     const now = yield* DateTime.now
     const inserted = yield* db.insertAttempt({
@@ -94,7 +150,7 @@ export const acceptTriggerEvent = (
         triggerId,
         eventReference,
         source,
-        processPath: normalizePath(trigger.start.process.node.path),
+        processPath,
         status: "Pending",
         queuedRevision: 0,
         acceptedAt: DateTime.formatIso(now),
@@ -106,7 +162,7 @@ export const acceptTriggerEvent = (
       },
     })
     if (inserted) yield* publish(id, 0)
-    return id
+    return inserted
   })
 
 const schedule = (row: TriggerAttempt) =>
@@ -140,7 +196,7 @@ export const attemptResource = (row: TriggerAttempt) =>
 
 export const retryFailedTrigger = (id: string, identity: ExecutionIdentity) =>
   Effect.gen(function* () {
-    const principal = yield* buildStepPrincipal(identity)
+    const principal = yield* buildPrincipal(identity)
     const auth = yield* AuthorizationService
     const db = yield* ProcessExecutionOperations
     const row = yield* db.getAttempt(id)
@@ -228,7 +284,7 @@ export const processTriggerStart = ({
         ],
       },
     })
-    const run = Effect.gen(function* () {
+    const resolveProvider = Effect.gen(function* () {
       const { organisation } = yield* OrganisationProvider
       const registrations = yield* Effect.try({
         try: () => processTriggers(organisation),
@@ -257,17 +313,27 @@ export const processTriggerStart = ({
         }),
         Effect.catchDefect(() => Effect.fail("mapping")),
       )
-      if (input === null) {
+      return input === null ? null : { trigger, input }
+    })
+    const run = Effect.gen(function* () {
+      const provider = isCronTriggerId(current.triggerId)
+        ? undefined
+        : yield* resolveProvider
+      if (provider === null) {
         yield* db.updateAttempt(outcome("Filtered"))
         return
       }
       const dispatch = yield* FlowExecutionOperations
-      yield* startTriggeredProcess(
-        trigger,
-        { ...input },
-        current.eventReference,
-        { attempt: outcome("Started"), dispatch },
-      ).pipe(Effect.catchDefect(() => Effect.fail("submission")))
+      const admission = { attempt: outcome("Started"), dispatch }
+      const start = provider
+        ? startTriggeredProcess(
+            provider.trigger,
+            { ...provider.input },
+            current.eventReference,
+            admission,
+          )
+        : startScheduledProcess(admission)
+      yield* start.pipe(Effect.catchDefect(() => Effect.fail("submission")))
       yield* recoverTriggerDispatch(id).pipe(
         Effect.catch(() =>
           Effect.logWarning("Trigger dispatch deferred to outbox recovery", {

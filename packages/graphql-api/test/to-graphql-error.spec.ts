@@ -138,6 +138,10 @@ describe("isExpectedGraphQLError", () => {
       message: "Environment access denied",
     },
     {
+      _tag: "ProjectConfigAccessError",
+      message: "Project not found or not authorized",
+    },
+    {
       _tag: "ProjectCreationAccessError",
       message: "Project creation access denied",
     },

@@ -29,34 +29,40 @@ import {
   FormTextAreaInput,
 } from "./form-annotations"
 
+// These keys cross SDK, CLI and Dashboard bundles. Keep them independent of
+// workspace import aliases, which are rewritten during packaging.
 // Symbol for marking schemas that should be flattened
-export const FLATTEN_SYMBOL = Symbol.for("@pf/form-schema/flatten")
+export const FLATTEN_SYMBOL = Symbol.for("processfocus/form-schema/flatten")
 
 // Symbol for marking structural-only elements (UI-only, excluded from submission)
 export const STRUCTURAL_ONLY_SYMBOL = Symbol.for(
-  "@pf/form-schema/structural-only",
+  "processfocus/form-schema/structural-only",
 )
 
 // Symbol for storing the structural element type
 export const STRUCTURAL_TYPE_SYMBOL = Symbol.for(
-  "@pf/form-schema/structural-type",
+  "processfocus/form-schema/structural-type",
 )
 
 export const TEXTBLOCK_CONTENT_SYMBOL = Symbol.for(
-  "@pf/form-schema/textblock-content",
+  "processfocus/form-schema/textblock-content",
 )
 export const TEXTBLOCK_DYNAMIC_CONTENT_SYMBOL = Symbol.for(
-  "@pf/form-schema/textblock-dynamic-content",
+  "processfocus/form-schema/textblock-dynamic-content",
 )
 
 export const METRIC_BREAKDOWN_SYMBOL = Symbol.for(
-  "@pf/form-schema/metric-breakdown",
+  "processfocus/form-schema/metric-breakdown",
 )
 
-export const LINK_URL_SYMBOL = Symbol.for("@pf/form-schema/link-url")
-export const LINK_TEXT_SYMBOL = Symbol.for("@pf/form-schema/link-text")
-export const LINK_DISPLAY_SYMBOL = Symbol.for("@pf/form-schema/link-display")
-export const LINK_COLOR_SYMBOL = Symbol.for("@pf/form-schema/link-color")
+export const LINK_URL_SYMBOL = Symbol.for("processfocus/form-schema/link-url")
+export const LINK_TEXT_SYMBOL = Symbol.for("processfocus/form-schema/link-text")
+export const LINK_DISPLAY_SYMBOL = Symbol.for(
+  "processfocus/form-schema/link-display",
+)
+export const LINK_COLOR_SYMBOL = Symbol.for(
+  "processfocus/form-schema/link-color",
+)
 
 export type LinkButtonColor = "blue"
 
@@ -151,7 +157,7 @@ export interface MetricBreakdownOptions {
 }
 
 export const CurrentProviderUser = Symbol.for(
-  "@pf/form-schema/current-provider-user",
+  "processfocus/form-schema/current-provider-user",
 )
 
 // Branded type to mark schemas for type-level flattening

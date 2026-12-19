@@ -15,7 +15,7 @@ import {
 
 export const org = new Organisation({
   name: "Shop",
-  maskedDownloads: true,
+  requireDataClassification: true,
   tableClassifications: [studentClassification, orderClassification, excluded],
 })
 new PoliciesConfig(org, "Policies", { policyFiles: ["cedar/example.cedar"] })

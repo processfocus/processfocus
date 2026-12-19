@@ -9,6 +9,12 @@ import {
   makePushResolver,
 } from "@pf/graphql-api"
 import {
+  DraftProcessExecutionQueries,
+  type DraftProcessExecutionRow,
+  ProcessExecutionOperations,
+  UserDetails,
+} from "@pf/graphql-db-operations"
+import {
   Form,
   OrgUnit,
   Organisation,
@@ -139,6 +145,38 @@ const runSuite = <R>(db: GraphqlDbCase<R>) => {
           expect(current).toBeDefined()
           if (!current) return
 
+          const queries = yield* DraftProcessExecutionQueries
+          const assertInaccessible = (master: DraftProcessExecutionRow) =>
+            Effect.gen(function* () {
+              const { id } = master
+              expect(yield* queries.getProcessStates([id])).toEqual([])
+              expect(
+                yield* Effect.isFailure(
+                  queries.updateProcessState(
+                    id,
+                    { value: "overwrite" },
+                    master,
+                  ),
+                ),
+              ).toBe(true)
+              expect(
+                yield* Effect.isFailure(queries.deleteProcessState(id, master)),
+              ).toBe(true)
+              expect(
+                yield* push([{ newDocumentState: { ...initial, id } }], schema),
+              ).toEqual({ conflicts: [], successful: [] })
+            })
+          const other = "other@example.com"
+          yield* db.ensureProviderUser({
+            email: other,
+            orgUnitPath: fixture.orgUnitPath,
+            rolePaths: [fixture.rolePath],
+          })
+          const [owned] = yield* queries.getProcessStates([id])
+          yield* assertInaccessible(owned!).pipe(
+            Effect.provideService(UserDetails, { id: other, by: other }),
+          )
+
           const staleUpdate = yield* push(
             [
               {
@@ -228,6 +266,18 @@ const runSuite = <R>(db: GraphqlDbCase<R>) => {
             schema,
           )
           expect(missing).toEqual({ conflicts: [], successful: [] })
+          const submitted = { ...initial, id: `submitted-${suffix}` }
+          yield* queries.insertProcessState(
+            submitted.id,
+            submitted.processId,
+            submitted.startStepPath,
+            submitted.state,
+          )
+          const [master] = yield* queries.getProcessStates([submitted.id])
+          yield* (yield* ProcessExecutionOperations).insertProcessExecution(
+            submitted.id,
+          )
+          yield* assertInaccessible(master!)
           expect(events).toHaveLength(3)
         }).pipe(Effect.provide(TestLayer)) as Effect.Effect<
           void,

@@ -1,10 +1,9 @@
 import { Console, Effect } from "effect"
 import { CliError } from "../errors"
-import { readWorkloadCredentials } from "../utils/credentials"
 import { graphqlRequestWithCredentials } from "../utils/graphql-client"
 
-const fields = `clientId targetEnvironmentId name enabled status repository ref workflowRef environment permissions events
-  targetIssuer assertionAudience enrollmentAudience repositoryId repositoryOwnerId workflowExample`
+const fields = `clientId targetEnvironmentId name enabled status repository ref workflowRef environment permissions
+  targetIssuer assertionAudience expiresAt repositoryId repositoryOwnerId workflowExample`
 
 export const runWorkloadList = (
   projectId: string,
@@ -39,7 +38,6 @@ export const runWorkloadSave = (
     workflow: string
     environment?: string | undefined
     permissions: readonly string[]
-    events: readonly string[]
     enabled: boolean
   },
 ) =>
@@ -66,17 +64,4 @@ export const runWorkloadRemove = (
       { projectId, targetEnvironmentId, clientId },
     )
     yield* Console.log("Federated identity removed.")
-  })
-
-export const runWorkloadEnroll = () =>
-  Effect.gen(function* () {
-    const credentials = yield* readWorkloadCredentials()
-    if (!credentials)
-      return yield* new CliError({
-        message:
-          "Enrollment requires GitHub Actions OIDC federation mode (PFCLI_AUTH_MODE=github-workload) and the generated enrollment audience.",
-      })
-    yield* Console.log(
-      "Enrollment exchange succeeded. Inspect the registration before deploying; remove the one-time enrollment step.",
-    )
   })

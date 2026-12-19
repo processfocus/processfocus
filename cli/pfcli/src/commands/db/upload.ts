@@ -239,7 +239,10 @@ export const runUploadDb = (
 
   return Effect.gen(function* () {
     const uploadFile = yield* readSqliteFileForUpload(inputPath)
-    const credentials = yield* readCredentialsOrFail("database-upload")
+    const credentials = yield* readCredentialsOrFail("database-upload", {
+      project: projectId,
+      environment: environmentId,
+    })
     const endpoint = resolveGraphqlEndpoint(credentials.baseUrl)
 
     yield* ensureKnownEnvironmentName(

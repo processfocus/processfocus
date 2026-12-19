@@ -14,7 +14,6 @@ import {
 import { SqlClient } from "effect/sql"
 import type { SqlError } from "effect/sql/SqlError"
 import { recordDeploymentAudit } from "@pf/audit/deployment"
-import { AuthorizationService, ProviderUserPrincipal } from "@pf/auth-policy"
 import {
   calculateBusinessDuration,
   makeBusinessCalendarService,
@@ -89,13 +88,15 @@ import {
   type StepMeta,
   buildFlowContext,
   getStepIdFromPath,
+  isCronTriggerId,
   mergeFormDefaults,
   normalizePath,
   resolveFormFieldDefaults,
   toCamelCase,
 } from "@pf/process"
 import { getRequestTime } from "@pf/request-time"
-import { buildStepPrincipal, canModifyField } from "./authorization"
+import { SCHEDULER_CLIENT_ID } from "../cron"
+import { canModifyField, providerUserSelection } from "./authorization"
 import { chatFields } from "./chat-form"
 import type { ExecutionIdentity } from "./identity"
 import {
@@ -782,12 +783,7 @@ export const checkProviderUserTargetFields = (
 
     if (providerUserFields.length === 0) return
 
-    const providerUserQueries = yield* ProviderUserQueries
-    const auth = yield* AuthorizationService
-    const principal = yield* buildStepPrincipal(context)
-    const currentUser = context.userId
-      ? yield* providerUserQueries.queryProviderUserByUserId(context.userId)
-      : Option.none()
+    const selection = yield* providerUserSelection(context)
 
     for (const field of providerUserFields) {
       const value = field.value
@@ -803,66 +799,11 @@ export const checkProviderUserTargetFields = (
         })
       }
 
-      const selfValues = new Set(
-        [
-          context.userId,
-          ...(Option.isSome(currentUser)
-            ? [
-                currentUser.value.id,
-                currentUser.value.userId,
-                currentUser.value.email,
-              ]
-            : []),
-        ].filter((item): item is string => typeof item === "string"),
-      )
-      if (selfValues.has(value)) continue
-
-      const byEmail = yield* providerUserQueries.queryProviderUserByEmail(value)
-      const target = Option.isSome(byEmail)
-        ? byEmail
-        : yield* providerUserQueries
-            .queryProviderUserByUserId(value)
-            .pipe(
-              Effect.flatMap((byUserId) =>
-                Option.isSome(byUserId)
-                  ? Effect.succeed(byUserId)
-                  : providerUserQueries.queryProviderUserByProviderUserId(
-                      value,
-                    ),
-              ),
-            )
-
-      if (Option.isNone(target)) {
+      if (!(yield* selection.resolve(value))) {
         return yield* new NotAuthorized({
           action: "actOnBehalfOf",
-          resource: value,
+          resource: field.fieldName,
           message: `Provider user target for field ${field.fieldName} is not authorized`,
-        })
-      }
-
-      const rolePaths = yield* providerUserQueries.queryProviderUserRolePaths(
-        target.value.id,
-      )
-
-      if (rolePaths.length === 0) {
-        return yield* new NotAuthorized({
-          action: "actOnBehalfOf",
-          resource: value,
-          message: `Provider user target for field ${field.fieldName} is not authorized`,
-        })
-      }
-
-      const targetPrincipal = new ProviderUserPrincipal(target.value.email, {
-        roles: rolePaths,
-        orgUnitId: target.value.orgUnitPath,
-      })
-      const allowed = yield* auth.canActOnBehalfOf(principal, targetPrincipal)
-
-      if (!allowed) {
-        return yield* new NotAuthorized({
-          action: "actOnBehalfOf",
-          resource: value,
-          message: `User is not authorized to act on behalf of ${value}`,
         })
       }
     }
@@ -1320,7 +1261,8 @@ export const startProcessExecution = (
             Effect.catchTag("SqlError", (sqlError) =>
               Effect.gen(function* () {
                 if (
-                  options.admission ||
+                  (options.admission &&
+                    !isCronTriggerId(options.triggerOrigin)) ||
                   !isProcessExecutionIdConflictSqlError(sqlError)
                 ) {
                   return yield* sqlError
@@ -1349,6 +1291,26 @@ export const startProcessExecution = (
                       existingExecution.executionId,
                     ),
                   )
+
+                // A legacy scheduler receipt keeps its original process-state
+                // actor. Link the validated run and attribute it atomically.
+                if (options.admission) {
+                  const { attempt } = options.admission
+                  yield* sqlClient.withTransaction(
+                    Effect.gen(function* () {
+                      if (
+                        !(yield* processExecutionOps.updateAttempt(attempt)) ||
+                        !(yield* processExecutionOps.attributeServiceAccountStart(
+                          callerExecutionId,
+                          SCHEDULER_CLIENT_ID,
+                        ))
+                      )
+                        return yield* new ExecutionIdConflictError({
+                          executionId: callerExecutionId,
+                        })
+                    }),
+                  )
+                }
 
                 return {
                   deduplicated: true as const,

@@ -126,7 +126,7 @@ export interface StepJobContext {
 export class CurrentStepJobContext extends Context.Service<
   CurrentStepJobContext,
   StepJobContext
->()("@pf/process/CurrentStepJobContext") {}
+>()("processfocus/process/CurrentStepJobContext") {}
 
 /**
  * Configuration for forEach (multi-instance) steps.

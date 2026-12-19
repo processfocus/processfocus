@@ -29,7 +29,7 @@ const Claims = Schema.Struct({
   workflow_ref: text,
   job_workflow_ref: Schema.optional(text),
   ref: text,
-  event_name: text,
+  event_name: Schema.optional(Schema.String),
   environment: Schema.optionalKey(text),
   sha: text,
   run_id: text,
@@ -67,14 +67,7 @@ export const makeWorkloadExchange: Effect.Effect<
   const http = yield* HttpClient.HttpClient
   const registry = yield* ClientRegistryService
   const keysService = yield* KeyManagementService
-  return (input: {
-    readonly assertion: string
-    readonly assertionType: string
-    readonly scope: string | undefined
-    readonly clientId: string | undefined
-    readonly audience: string | undefined
-    readonly issuer: string
-  }) =>
+  return (input) =>
     Effect.gen(function* () {
       if (
         input.assertionType === "urn:ietf:params:oauth:token-type:access_token"
@@ -135,11 +128,13 @@ export const makeWorkloadExchange: Effect.Effect<
         )
         if (result instanceof Response || result.type !== "user")
           return yield* rejected()
+        // A prepared role exchange issues a role-only credential.
+        const { oauthScope: _scope, ...provenance } = workload
         return {
           type: result.type,
           properties: {
             ...result.properties,
-            workload: { ...workload, expiresAt },
+            workload: { ...provenance, expiresAt },
           },
           subject: `user:${machine.userId}`,
           clientId: machine.clientId,
@@ -176,23 +171,22 @@ export const makeWorkloadExchange: Effect.Effect<
       })
       const claims = yield* Schema.decodeUnknownEffect(Claims)(payload)
       const clients = yield* db.findAllOAuthClients()
+      const projectMatches = []
       for (const client of clients) {
         const decoded = Schema.decodeUnknownOption(ProjectWorkloadSchema)(
           client.workloadTrust,
         )
         if (Option.isNone(decoded)) continue
         const registration = decoded.value
-        const identity = registration.identity
-        const audience =
-          identity.kind === "pending"
-            ? identity.enrollmentAudience
-            : registration.assertionAudience
-        if (claims.aud !== audience) continue
         if (
-          !registration.enabled ||
-          client.secretHash !== "" ||
-          registry.staticClients.has(client.clientId) ||
+          claims.aud !== input.issuer ||
           registration.targetIssuer !== input.issuer ||
+          (input.project !== undefined &&
+            input.project !== registration.projectNumber &&
+            input.project !== registration.projectId) ||
+          (input.environment !== undefined &&
+            input.environment !== registration.environmentName &&
+            input.environment !== registration.targetEnvironmentId) ||
           claims.repository !== registration.repository ||
           claims.workflow_ref !== registration.workflowRef ||
           claims.ref !== registration.ref ||
@@ -200,90 +194,10 @@ export const makeWorkloadExchange: Effect.Effect<
           // Direct jobs may include a self-reference; a different reusable
           // workflow still requires separate trust and must be rejected.
           (claims.job_workflow_ref !== undefined &&
-            claims.job_workflow_ref !== registration.workflowRef) ||
-          !registration.events.some((event) => event === claims.event_name) ||
-          (input.clientId !== undefined &&
-            input.clientId !== client.clientId) ||
-          (input.audience !== undefined && input.audience !== client.audience)
+            claims.job_workflow_ref !== registration.workflowRef)
         )
-          return yield* rejected()
-        if (identity.kind === "pending") {
-          const persistedTrust = client.workloadTrust
-          if (
-            !Schema.is(Schema.Record(Schema.String, Schema.Unknown))(
-              persistedTrust,
-            )
-          )
-            return yield* rejected()
-          if (
-            !(yield* db.enrollProjectWorkload(client.clientId, persistedTrust, {
-              ...persistedTrust,
-              ...registration,
-              identity: {
-                kind: "enrolled",
-                repositoryId: claims.repository_id,
-                repositoryOwnerId: claims.repository_owner_id,
-              },
-            }))
-          )
-            return yield* rejected()
-          // Enrollment returns only a short, roleless machine receipt. Deployment
-          // uses a fresh assertion for the distinct, permanent assertion audience.
-          const userId = yield* db.upsertM2MUser(client.clientId, now)
-          return {
-            type: "user",
-            properties: { userId, clientId: client.clientId, roles: [] },
-            subject: `user:${userId}`,
-            clientId: client.clientId,
-            audience: client.audience,
-            expiresAt: DateTime.toEpochMillis(now) + 30_000,
-          }
-        }
-        if (
-          identity.repositoryId !== claims.repository_id ||
-          identity.repositoryOwnerId !== claims.repository_owner_id
-        )
-          return yield* rejected()
-        if (purpose !== undefined) {
-          if (
-            !registration.permissions.some(
-              (permission) => permission === purpose,
-            )
-          )
-            return yield* rejected()
-          const userId = yield* db.upsertM2MUser(client.clientId, now)
-          const expiresAt = DateTime.toEpochMillis(now) + 15 * 60_000
-          return {
-            type: "user",
-            properties: {
-              userId,
-              clientId: client.clientId,
-              roles: ["/Project workload", `/Workload ${purpose}`],
-              workload: {
-                bindingId: client.clientId,
-                deploymentAuthorityVersion: workloadDeploymentAuthorityVersion(
-                  client.workloadTrust,
-                ),
-                repositoryId: claims.repository_id,
-                repositoryOwnerId: claims.repository_owner_id,
-                workflowRef: claims.workflow_ref,
-                ref: claims.ref,
-                event: claims.event_name,
-                environment: claims.environment,
-                sha: claims.sha,
-                runId: claims.run_id,
-                runAttempt: claims.run_attempt,
-                expiresAt,
-              },
-            },
-            subject: `user:${userId}`,
-            clientId: client.clientId,
-            audience: client.audience,
-            expiresAt,
-          }
-        }
-        // Enrolled project identities must select a granted machine purpose.
-        return yield* rejected()
+          continue
+        projectMatches.push({ client, registration })
       }
       const matches = []
       for (const client of clients) {
@@ -303,7 +217,6 @@ export const makeWorkloadExchange: Effect.Effect<
             binding.workflowRef === claims.workflow_ref &&
             binding.jobWorkflowRef === claims.job_workflow_ref &&
             binding.refs.includes(claims.ref) &&
-            binding.events.includes(claims.event_name) &&
             binding.environment === claims.environment
           )
             matches.push({
@@ -312,6 +225,93 @@ export const makeWorkloadExchange: Effect.Effect<
               deploymentProjects: config.deploymentProjects,
               databaseTransferProjects: config.databaseTransferProjects,
             })
+        }
+      }
+      const project = projectMatches[0]
+      if (project) {
+        const { client, registration } = project
+        if (
+          projectMatches.length !== 1 ||
+          matches.length !== 0 ||
+          !registration.enabled ||
+          client.secretHash !== "" ||
+          registry.staticClients.has(client.clientId) ||
+          (input.clientId !== undefined &&
+            input.clientId !== client.clientId) ||
+          (input.audience !== undefined &&
+            input.audience !== client.audience) ||
+          !purpose ||
+          !registration.permissions.some((permission) => permission === purpose)
+        )
+          return yield* rejected()
+        const identity = registration.identity
+        let trust = client.workloadTrust
+        let commit: Effect.Effect<void, OAuthEndpointError> = Effect.void
+        if (identity.kind === "pending") {
+          if (
+            identity.expiresAt <= (yield* Clock.currentTimeMillis) ||
+            !Schema.is(Schema.Record(Schema.String, Schema.Unknown))(trust)
+          )
+            return yield* rejected()
+          const expected = trust
+          const { events: _events, ...persisted } = expected
+          const validated = {
+            ...persisted,
+            identity: {
+              kind: "enrolled",
+              repositoryId: claims.repository_id,
+              repositoryOwnerId: claims.repository_owner_id,
+            },
+          }
+          // Keep pending trust intact if machine creation or token signing fails.
+          commit = Effect.gen(function* () {
+            if (
+              identity.expiresAt <= (yield* Clock.currentTimeMillis) ||
+              !(yield* db.enrollProjectWorkload(
+                client.clientId,
+                expected,
+                validated,
+              ))
+            )
+              return yield* rejected()
+          }).pipe(Effect.mapError(rejected))
+          // Live authorization checks the version written by the winning exchange.
+          trust = validated
+        } else if (
+          identity.repositoryId !== claims.repository_id ||
+          identity.repositoryOwnerId !== claims.repository_owner_id
+        )
+          return yield* rejected()
+        const userId = yield* db.upsertM2MUser(client.clientId, now)
+        const expiresAt = DateTime.toEpochMillis(now) + 15 * 60_000
+        return {
+          commit,
+          type: "user",
+          properties: {
+            userId,
+            clientId: client.clientId,
+            roles: [],
+            workload: {
+              bindingId: client.clientId,
+              oauthScope: purpose,
+              deploymentAuthorityVersion:
+                workloadDeploymentAuthorityVersion(trust),
+              repositoryId: claims.repository_id,
+              repositoryOwnerId: claims.repository_owner_id,
+              workflowRef: claims.workflow_ref,
+              ref: claims.ref,
+              event: claims.event_name,
+              environment: claims.environment,
+              sha: claims.sha,
+              runId: claims.run_id,
+              runAttempt: claims.run_attempt,
+              expiresAt,
+            },
+          },
+          subject: `user:${userId}`,
+          clientId: client.clientId,
+          audience: client.audience,
+          expiresAt,
         }
       }
       const match = matches[0]
@@ -344,14 +344,12 @@ export const makeWorkloadExchange: Effect.Effect<
       const properties: ServiceAccountSession = {
         userId,
         clientId: client.clientId,
-        roles:
-          purpose !== undefined
-            ? ["/Project workload", `/Workload ${purpose}`]
-            : [],
+        roles: [],
         workload: {
           bindingId: binding.id,
           ...(purpose !== undefined
             ? {
+                oauthScope: purpose,
                 deploymentAuthorityVersion: workloadDeploymentAuthorityVersion(
                   client.workloadTrust,
                 ),

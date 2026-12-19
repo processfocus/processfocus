@@ -101,6 +101,17 @@ when {
     principal.roles.contains(resource)
 };
 
+// Selecting the represented Provider User is ordinary form work.
+permit (
+    principal,
+    action == PF::Action::"selectSelf",
+    resource is PF::ProviderUser
+)
+when {
+    (principal is PF::ProviderUser && principal == resource) ||
+    (principal is PF::Delegation && principal.owner == resource)
+};
+
 // actOnBehalfOf has no default permit; custom deployment policies may grant it
 // to selected users or service accounts.
 
@@ -130,18 +141,6 @@ when {
 // explicitly grant it on the selected Process. Ordinary start permission is
 // still required independently.
 
-// Provider users can draft (view/edit draft process executions) for steps they can complete.
-permit (
-    principal,
-    action == PF::Action::"draft",
-    resource is PF::Step
-)
-when {
-    (principal is PF::ProviderUser || principal is PF::Delegation) &&
-    resource has role &&
-    principal.roles.contains(resource.role)
-};
-
 // Provider users with roles can access untagged or provider-user GraphQL fields.
 permit (
     principal,
@@ -155,6 +154,101 @@ when {
         !(resource has tag) ||
         resource.tag == "providerUser"
     )
+};
+
+// A tenant permit is still required. Unscoped clients can replicate only
+// Process and Todo; deployment credentials can only watch execution progress.
+forbid (principal is PF::ServiceAccount, action == PF::Action::"subscription", resource)
+unless {
+    (!(context has workloadGrants) && context.oauthScopes.isEmpty() &&
+     [PF::GraphQLField::"Subscription.streamProcess",
+      PF::GraphQLField::"Subscription.streamTodo"].contains(resource)) ||
+    (resource == PF::GraphQLField::"Subscription.streamExecution" &&
+     context.federatedSession && context has workloadGrants &&
+     context.oauthScopes.containsAny(["deploy", "destroy-environment", "database-upload"]) &&
+     ((context.workloadGrants.owner == "project" &&
+       context.workloadGrants has enabled && context.workloadGrants.enabled &&
+       context.workloadGrants has permissions &&
+       context.workloadGrants.permissions.containsAll(context.oauthScopes)) ||
+      (context.workloadGrants.owner == "operator" &&
+       ((context.oauthScopes.contains("deploy") &&
+         context.workloadGrants has deploymentProjects &&
+         !context.workloadGrants.deploymentProjects.isEmpty()) ||
+        (context.oauthScopes.contains("database-upload") &&
+         context.workloadGrants has databaseTransferProjects &&
+         !context.workloadGrants.databaseTransferProjects.isEmpty())))))
+};
+
+// AppSync-only operations require a human in addition to the transport's
+// ticket or deployment owner binding.
+forbid (principal, action == PF::Action::"subscription", resource)
+when {
+    [PF::GraphQLField::"Subscription.consoleProjects",
+     PF::GraphQLField::"Subscription.deployProgress"].contains(resource)
+}
+unless { principal is PF::ProviderUser && context has graphql && context.graphql.caller == "human" };
+
+// Root operation vetoes apply even under broad organisation permits. Feature
+// fields target Application, so use the schema field in the request context.
+forbid (principal, action, resource)
+when {
+    context has graphql &&
+    context.graphql.caller == "aws" &&
+    (context.graphql.kind == "subscription" ||
+     ["Mutation.requestRole", "Query.subscriptionTransport",
+      "Mutation.requestUploadUrl", "Mutation.requestDatabaseUploadUrl"].contains(context.graphql.field))
+};
+
+forbid (principal, action, resource)
+when {
+    context has graphql &&
+    (context.graphql.caller == "aws" || context.federatedSession) &&
+    (["Query.requestDownloadUrl", "Mutation.exportListCsv"].contains(context.graphql.field) ||
+     action == PF::Action::"databaseShell")
+};
+
+forbid (principal, action in [
+    PF::Action::"administerUsers",
+    PF::Action::"administerOAuthProviders",
+    PF::Action::"administerProjectStageConfig"
+], resource)
+when {
+    context has graphql && context.graphql.kind == "mutation" &&
+    (context.graphql.caller == "aws" || context.federatedSession)
+}
+unless {
+    context has graphql && action == PF::Action::"administerUsers" &&
+    (context.graphql.field == "Mutation.updateNotificationPreferences" ||
+     (context.graphql.caller == "workload" && context.federatedSession &&
+      context.graphql.stageResolved &&
+      !["", "production", "prod"].contains(context.graphql.normalizedStage) &&
+      ["Mutation.createInvitation", "Mutation.generateRegistrationLink"].contains(context.graphql.field)))
+};
+
+// The system mutation exists even without Demo's policies. A broad permit
+// must not allow other callers to run destructive fixture cleanup.
+forbid (principal, action == PF::Action::"cleanupDemoE2e", resource)
+unless {
+    context has graphql && context.graphql.field == "Mutation.cleanupDemoE2e" &&
+    ((context.graphql.project == "" && ["", "local"].contains(context.environment) &&
+      principal == PF::ServiceAccount::"ci-pipeline" && context.graphql.caller == "client") ||
+     (context.graphql.project == "0000-0000-0001" && context.environment == "dev" &&
+      principal == PF::ServiceAccount::"github-demo-ci-pipeline" &&
+      context.graphql.caller == "workload" && context.federatedSession))
+};
+
+// The Backend permits its Dashboard separately. A client name alone does
+// not establish that the credential was issued to the Dashboard application.
+forbid (principal, action, resource is PF::GraphQLField)
+when {
+    [PF::GraphQLField::"Query.deploymentProbe",
+     PF::GraphQLField::"Mutation.startDeploymentProbe"].contains(resource)
+}
+unless {
+    context has graphql && context.graphql.caller == "client" &&
+    (principal == PF::ServiceAccount::"frontend" ||
+     (principal == PF::ServiceAccount::"dashboard" &&
+      context.graphql has clientUserId && context.graphql.clientUserId == "frontend:dashboard"))
 };
 
 // Frontend service account can invoke and read inert deployment probes.
@@ -364,3 +458,10 @@ permit (
 
 // List creation has no default grant. Organisations explicitly permit
 // PF::Action::"create" on opted-in PF::List resources.
+
+// Assignment checks are additional to the mandatory administerUsers gate.
+permit (
+    principal,
+    action == PF::Action::"revokeRole",
+    resource is PF::RoleAssignment
+);

@@ -11,15 +11,20 @@ const TEST_FILE_TYPE = "text/plain"
 Then(
   "workload download handoffs and credential administration are denied",
   async function (this: TestWorld) {
-    for (const query of [
-      'query { requestDownloadUrl(stepPath: "/operations/file-upload-test/Upload document", documentStore: "/test-documents", fileId: "file-00000000000000000000000000") { downloadUrl } }',
-      'mutation { deleteInvitation(invitationId: "missing") { success } }',
-    ]) {
-      await assert.rejects(
-        () => this.executeGraphQL(query),
-        /Workload (capability handoff is unavailable|access cannot administer credentials)/,
-      )
-    }
+    await assert.rejects(
+      () =>
+        this.executeGraphQL(
+          'query { requestDownloadUrl(stepPath: "/operations/file-upload-test/Upload document", documentStore: "/test-documents", fileId: "file-00000000000000000000000000") { downloadUrl } }',
+        ),
+      /Not authorized: PF::ServiceAccount::github-demo-ci-pipeline has no permission to use field Query\.requestDownloadUrl/,
+    )
+    await assert.rejects(
+      () =>
+        this.executeGraphQL(
+          'mutation { deleteInvitation(invitationId: "missing") { success } }',
+        ),
+      /Not authorized: PF::ServiceAccount::github-demo-ci-pipeline has no permission to use feature administerUsers/,
+    )
   },
 )
 

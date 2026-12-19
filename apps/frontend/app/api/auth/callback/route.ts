@@ -285,6 +285,9 @@ export const GET = async (request: NextRequest) => {
     ).catch((error) => {
       console.error({
         message: "Authorization check failed",
+        route: "/api/auth/callback",
+        project: process.env["PF_PROJECT"] ?? "local",
+        orgUnitId: session.orgUnitId,
         error,
         userId: session.userId,
         email: isProviderUser ? session.email : undefined,
@@ -293,6 +296,7 @@ export const GET = async (request: NextRequest) => {
       return undefined
     })
 
+    if (authResult === undefined) return returnToLogin("auth_failed")
     if (authResult === false) {
       console.warn({
         message: "User denied access - no roles assigned",
@@ -300,9 +304,6 @@ export const GET = async (request: NextRequest) => {
         email: isProviderUser ? session.email : undefined,
         roles: session.roles,
       })
-    }
-
-    if (!authResult) {
       return returnToLogin("not_authorized")
     }
 

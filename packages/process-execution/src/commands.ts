@@ -1,16 +1,29 @@
 import { createHash } from "node:crypto"
-import { Effect, type Schema } from "effect"
-import { CurrentPrincipal, TriggerPrincipal } from "@pf/auth-policy"
+import { Effect, Option, type Schema } from "effect"
+import {
+  AnonymousPagePrincipal,
+  AuthorizationError,
+  CurrentPrincipal,
+  DatabaseTransferTargets,
+  DeploymentExecutionAccess,
+  ServiceAccountPrincipal,
+  TriggerPrincipal,
+  type UserPrincipal,
+  WorkloadTarget,
+  federatedEvidence,
+} from "@pf/auth-policy"
 import {
   ProcessQueries,
   type ProcessState,
   StepCompletionOperations,
+  StepRoleQueries,
   UserDetails,
 } from "@pf/graphql-db-operations"
 import { InputValidationError, NotAuthorized } from "@pf/graphql-schema/errors"
 import {
   OrganisationProvider,
   type ProcessTrigger,
+  anonymousPages,
   isForm,
   normalizePath,
   processTriggers,
@@ -18,10 +31,13 @@ import {
 import {
   checkScheduleModeAuthorization,
   checkStepAuthorization,
+  checkStepForPrincipal,
 } from "./lib/authorization"
+import { resolveOccurrence } from "./lib/cron-trigger"
 import type { ExecutionIdentity } from "./lib/identity"
 import {
   isProviderUserSession,
+  isServiceAccountSession,
   processStartTriggerForSession,
 } from "./lib/identity"
 import {
@@ -72,6 +88,23 @@ const resolveStart = (processPath: string) =>
     }
   })
 
+/**
+ * Check the live starting Step without submitting a form or starting work.
+ * Only denials become false; lookup and policy evaluation errors propagate.
+ */
+export const canCompleteProcessStart = (
+  principal: UserPrincipal | ServiceAccountPrincipal,
+  processPath: string,
+) =>
+  Effect.gen(function* () {
+    const { stepPath } = yield* resolveStart(processPath)
+    const queries = yield* StepRoleQueries
+    const info = yield* queries.queryRolePathsByStepPath(stepPath)
+    if (!info.startsProcess) return false
+    yield* checkStepForPrincipal(principal, stepPath, info, "complete")
+    return true
+  }).pipe(Effect.catchTag("NotAuthorized", () => Effect.succeed(false)))
+
 export const startProcess = (command: StartProcessCommand) => runStart(command)
 
 /** Trusted adapter boundary. Event data is only ever submitted as process input. */
@@ -115,11 +148,54 @@ export const startTriggeredProcess = <TInput extends object>(
           },
         ],
       })
-    const principal = new TriggerPrincipal(trigger.triggerId)
-    const origin = { triggerId: trigger.triggerId, eventReference }
+    return yield* runTrigger(
+      trigger.triggerId,
+      trigger.start.process.node.path,
+      input,
+      eventReference,
+      admission,
+    )
+  })
+
+/** Re-resolve the accepted schedule on every delivery, including operator retries. */
+export const startScheduledProcess = (admission: TriggerAdmission) =>
+  Effect.gen(function* () {
+    const { organisation } = yield* OrganisationProvider
+    const { id, attemptDetails: details } = admission.attempt
+    const occurrence = yield* resolveOccurrence(
+      organisation,
+      details.source["scheduleFingerprint"],
+      details.eventReference,
+    )
+    if (
+      id !== occurrence.id ||
+      details.triggerId !== occurrence.triggerId ||
+      details.processPath !== occurrence.processPath ||
+      details.source["startStepPath"] !== occurrence.source.startStepPath
+    )
+      return yield* Effect.fail("binding")
+    return yield* runTrigger(
+      occurrence.triggerId,
+      occurrence.processPath,
+      {},
+      occurrence.eventReference,
+      admission,
+    )
+  })
+
+const runTrigger = (
+  triggerId: string,
+  processPath: string,
+  input: ProcessState,
+  eventReference: string,
+  admission?: TriggerAdmission,
+) =>
+  Effect.gen(function* () {
+    const principal = new TriggerPrincipal(triggerId)
+    const origin = { triggerId, eventReference }
     const result = yield* runStart(
       {
-        processPath: trigger.start.process.node.path,
+        processPath,
         identity: { session: undefined, userId: undefined },
         input,
       },
@@ -144,13 +220,32 @@ const runStart = (
     const { process, step, path, stepPath, cronStart } = yield* resolveStart(
       command.processPath,
     )
+    const session = command.identity.session
+    const targets = yield* Effect.serviceOption(DatabaseTransferTargets)
+    const transferTarget =
+      isServiceAccountSession(session) && Option.isSome(targets)
+        ? yield* targets.value.resolveStart(
+            path,
+            command.input ?? {},
+            session.clientId,
+          )
+        : undefined
+    const grants = isServiceAccountSession(session)
+      ? federatedEvidence(ServiceAccountPrincipal.fromSession(session))?.grants
+      : undefined
+    const access = yield* Effect.serviceOption(DeploymentExecutionAccess)
+    const target =
+      transferTarget ??
+      (grants && Option.isSome(access)
+        ? yield* access.value.resolve(path, { input: command.input })
+        : undefined)
     const rolePath = yield* checkStepAuthorization(
       command.identity,
       stepPath,
       "complete",
       cronStart && !trigger ? { cronStart: true } : undefined,
       trigger,
-    )
+    ).pipe(Effect.provideService(WorkloadTarget, target))
     yield* checkScheduleModeAuthorization(
       command.identity,
       path,
@@ -178,7 +273,13 @@ const runStart = (
           process.id,
           path,
           stepPath,
-          command.input ?? {},
+          target
+            ? {
+                ...command.input,
+                projectId: target.projectId,
+                environmentId: target.environmentId,
+              }
+            : (command.input ?? {}),
           step.submissionEffectSchema,
           step,
           command.identity,
@@ -288,39 +389,64 @@ export const completeTodoFromChat = (command: {
     })
   })
 
+const unavailablePage = () =>
+  new NotAuthorized({
+    action: "anonymousPage",
+    resource: "Anonymous Page",
+    message: "This page is not available.",
+  })
+
+/** Resolve current registration and live Step before any page data or form effects. */
+export const resolveAnonymousPage = (address: string) =>
+  Effect.gen(function* () {
+    const { organisation } = yield* OrganisationProvider
+    const matches = anonymousPages(organisation).filter(
+      (page) => page.config.address === address,
+    )
+    const page = matches[0]
+    if (!address || !page || matches.length !== 1)
+      return yield* unavailablePage()
+    const start = yield* resolveStart(page.form.process.node.path)
+    if (start.step !== page.form) return yield* unavailablePage()
+    const queries = yield* StepRoleQueries
+    const info = yield* queries.queryRolePathsByStepPath(start.stepPath)
+    if (!info.startsProcess) return yield* unavailablePage()
+    yield* checkStepForPrincipal(
+      new AnonymousPagePrincipal(start.stepPath),
+      start.stepPath,
+      info,
+      "complete",
+    )
+    return { ...start, ...page }
+  }).pipe(
+    Effect.catchTags({
+      NotAuthorized: () => Effect.fail(unavailablePage()),
+      AuthorizationError: () =>
+        Effect.fail(
+          new AuthorizationError({ message: "Page authorization failed." }),
+        ),
+    }),
+  )
+
 export const submitAnonymousPage = (command: {
   readonly address: string
   readonly input: ProcessState
 }) =>
   Effect.gen(function* () {
-    const { organisation } = yield* OrganisationProvider
-    for (const model of organisation.processes()) {
-      const starts = model.startNodes()
-      const form = starts[0]
-      if (
-        starts.length !== 1 ||
-        !form ||
-        !isForm(form) ||
-        form.anonymousPage?.address !== command.address
-      )
-        continue
-      const { process, path, stepPath } = yield* resolveStart(model.node.path)
-      return yield* submitStartForm(
-        process.id,
-        path,
-        stepPath,
-        command.input,
-        form.submissionEffectSchema,
-        form,
-        { session: undefined, userId: undefined },
-        { trigger: "human" },
-      ).pipe(
-        Effect.provideService(UserDetails, { by: "Anonymous Page", id: null }),
-      )
-    }
-    return yield* new NotAuthorized({
-      action: "anonymousPage",
-      resource: "Anonymous Page",
-      message: "This page is not available.",
-    })
+    const { process, path, stepPath, form } = yield* resolveAnonymousPage(
+      command.address,
+    )
+    return yield* submitStartForm(
+      process.id,
+      path,
+      stepPath,
+      command.input,
+      form.submissionEffectSchema,
+      form,
+      { session: undefined, userId: undefined },
+      { trigger: "human" },
+    ).pipe(
+      Effect.provideService(UserDetails, { by: "Anonymous Page", id: null }),
+      Effect.provideService(CurrentPrincipal, null),
+    )
   })

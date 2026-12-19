@@ -27,6 +27,40 @@ const boundRequest = (value = scope) =>
     headers: { "x-pf-session-cache-scope": encodeURIComponent(value) },
   })
 
+test("legacy workload bindings survive a reader upgrade but cannot bind a scoped token", () => {
+  const session = {
+    userId: "machine",
+    clientId: "ci",
+    roles: ["/Project workload", "/Workload deploy"],
+    workload: {
+      bindingId: "ci",
+      deploymentAuthorityVersion: "current",
+      repositoryId: "1",
+      repositoryOwnerId: "2",
+      workflowRef: "workflow",
+      ref: "refs/heads/main",
+      sha: "abc",
+      runId: "3",
+      runAttempt: "1",
+      expiresAt: 2_000_000_000_000,
+    },
+  }
+  // Wire value sent by a client predating signed operation scopes.
+  const legacy =
+    '["machine",["service","ci"],null,null,["/Project workload","/Workload deploy"],null]'
+  const context = {
+    request: boundRequest(legacy),
+    connectionParams: { sessionCacheScope: legacy },
+  }
+  expect(() => assertGraphqlSessionBinding(context, session)).not.toThrow()
+  expect(() =>
+    assertGraphqlSessionBinding(context, {
+      ...session,
+      workload: { ...session.workload, oauthScope: "deploy" },
+    }),
+  ).toThrow("Session cache scope changed")
+})
+
 describe.each([
   {
     name: "WebSocket",

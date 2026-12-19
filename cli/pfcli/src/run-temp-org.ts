@@ -110,7 +110,7 @@ const main = async () => {
     if (mode === "copy") {
       // The child command is responsible for any build/import bootstrap.
     } else if (mode === "build") {
-      await runWithNodeContext(runBuild(tempOrgPath))
+      await runWithNodeContext(runBuild(tempOrgPath, "dist", "local"))
     } else {
       rmSync(resolve(tempOrgPath, "db"), { recursive: true, force: true })
       await runWithNodeContext(runImport(tempOrgPath))

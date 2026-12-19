@@ -14,12 +14,12 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import {
   RELEASE_PACKAGES,
-  RELEASE_TAG,
-  RELEASE_VERSION,
   assertReleaseManifest,
   parseManifest,
+  readReleaseVersion,
   record,
   releaseConfiguration,
+  releaseTag,
 } from "../tools/public-release/policy"
 import { cleanupTempPathSync } from "./test-temp.mjs"
 
@@ -101,6 +101,7 @@ export const packRelease = (
   output: string,
   mirrorLicense?: Buffer,
 ): PackedReleasePackage[] => {
+  const version = readReleaseVersion()
   mkdirSync(output, { recursive: true })
   console.info("Building and packing the fixed release group")
   console.info(
@@ -117,7 +118,7 @@ export const packRelease = (
   const packages = RELEASE_PACKAGES.map((name) => {
     // Bun's tarball filename drops the scope's @ and replaces / with -.
     const prefix = name.replace("@", "").replace("/", "-")
-    const tarball = `${prefix}-${RELEASE_VERSION}.tgz`
+    const tarball = `${prefix}-${version}.tgz`
     const source = resolve("dist/packages", prefix, tarball)
     // verify-distribution.ts preserves @ in the inspection directory name.
     const unpacked = resolve(
@@ -128,7 +129,7 @@ export const packRelease = (
     const manifest = parseManifest(
       readFileSync(join(unpacked, "package.json"), "utf8"),
     )
-    assertReleaseManifest(manifest, name)
+    assertReleaseManifest(manifest, name, version)
     // The reviewed mirror export normalizes each package to the root license.
     if (
       mirrorLicense &&
@@ -168,7 +169,15 @@ export const packRelease = (
     console.info(`Installing ${packages.length} tarballs outside the workspace`)
     writeFileSync(
       join(output, "consumer-install.txt"),
-      run(["bun", "install", "--ignore-scripts"], consumer),
+      run(
+        [
+          "bun",
+          "install",
+          "--ignore-scripts",
+          `--config=${resolve(import.meta.dir, "../bunfig.toml")}`,
+        ],
+        consumer,
+      ),
     )
     writeFileSync(
       join(output, "dependency-closure.txt"),
@@ -207,12 +216,13 @@ export const prepareRelease = (output: string): void => {
   if (existsSync(output)) throw new Error(`Release output exists: ${output}`)
   mkdirSync(output, { recursive: true })
   // No release/changelog/publish umbrella command: version planning has no writes.
+  const version = readReleaseVersion()
   const plan = run([
     "bun",
     "scripts/nx-quiet.ts",
     "release",
     "version",
-    RELEASE_VERSION,
+    version,
     "--dry-run",
     "--first-release",
     "--git-commit=false",
@@ -242,8 +252,8 @@ export const prepareRelease = (output: string): void => {
   )
   const receipt = {
     schemaVersion: 1,
-    version: RELEASE_VERSION,
-    tag: RELEASE_TAG,
+    version,
+    tag: releaseTag(version),
     sourceCommit: run(["git", "rev-parse", "HEAD"]).trim(),
     publicationApproved: false,
     packages,

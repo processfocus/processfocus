@@ -40,8 +40,8 @@ it("preserves targeted Process documents, statistics, and list paging", () =>
           formFieldCount: 3,
           // Preserve the view's Todo count (including failed/abandoned states).
           activeInstances: 8,
-          minDurationMs: 86400000,
-          maxDurationMs: 172800000,
+          minDurationMs: null,
+          maxDurationMs: null,
           deleted: false,
         })
       }

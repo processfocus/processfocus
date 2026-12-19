@@ -44,7 +44,7 @@ import {
 } from "graphql-yoga"
 import type { Audit } from "@pf/audit"
 import type { AuthorizationService, CurrentPrincipal } from "@pf/auth-policy"
-import { encodeWorkloadAudit } from "@pf/auth-session"
+import { encodeWorkloadAudit, sessionSpanAttributes } from "@pf/auth-session"
 import { DelegationIdentityFacts } from "@pf/delegation"
 import { makeDelegationManagementHandler } from "@pf/delegation/authorization"
 import type {
@@ -373,7 +373,7 @@ export const AppSchemaBuilderLive = Layer.effect(
       })
 
     return {
-      // Not executable alone: root Query/Mutation remain Effect-returning so
+      // Not executable alone: root operations remain Effect-returning so
       // YogaLive can compose @auth + resolve as one fiber via
       // transformSchemaWithAuthDirective(executor). Call that before serving.
       toSchema: Effect.gen(function* () {
@@ -393,8 +393,8 @@ export const AppSchemaBuilderLive = Layer.effect(
           dynamic,
         ])
 
-        // Nested type resolvers and Subscription.subscribe: Effect → Promise.
-        // Root Query/Mutation stay Effect-returning so @auth can compose
+        // Nested type resolvers: Effect → Promise.
+        // Root operations stay Effect-returning so @auth can compose
         // authorize-then-resolve as one fiber (see transformSchemaWithAuthDirective).
         const wrappedResolvers = executor.wrapResolvers(merged.resolvers)
 
@@ -612,6 +612,11 @@ export const YogaLive = Layer.effect(
           }
         })()
       }
+      const context = args.contextValue
+      const identity = graphqlLogIdentity(
+        context?._userDetails.id ?? null,
+        context?.jwt?.properties,
+      )
       const executeGraphql = Effect.gen(function* () {
         // Wrap the execution in a parent span and get it to pass to resolvers
         const result = yield* Effect.gen(function* () {
@@ -639,6 +644,7 @@ export const YogaLive = Layer.effect(
           Effect.withSpan("graphql.execute", {
             attributes: {
               "graphql.operation.name": args.operationName ?? "anonymous",
+              ...sessionSpanAttributes(identity),
             },
           }),
         )

@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { type DateTime, Effect } from "effect"
 import type { SqlError } from "effect/sql/SqlError"
 import type {
   RevokeRolePersistence,
@@ -20,15 +20,13 @@ export interface GrantRoleOutcome {
   readonly error: GrantRoleError | null
 }
 
-export const OWN_ADMINISTRATOR_ROLE_ERROR =
-  "cannot revoke your own /Administrator role" as const
-export const LAST_ADMINISTRATOR_ROLE_ERROR =
-  "cannot revoke the last /Administrator role" as const
+export const ROLE_REMOVAL_DENIED = "No permission to revoke this role"
+export const LAST_ROLE_HOLDER = "Cannot revoke the last assignment of this role"
 
 export type RevokeRoleError =
   | GrantRoleError
-  | typeof OWN_ADMINISTRATOR_ROLE_ERROR
-  | typeof LAST_ADMINISTRATOR_ROLE_ERROR
+  | typeof ROLE_REMOVAL_DENIED
+  | typeof LAST_ROLE_HOLDER
 
 export interface RevokeRoleOutcome {
   readonly success: boolean
@@ -99,15 +97,48 @@ export const grantRoleToProviderUser = (
     } satisfies GrantRoleOutcome
   })
 
+interface RemovalPolicy<E, R> {
+  readonly requiredRolePaths: readonly string[]
+  readonly canRevokeRole: (
+    email: string,
+    rolePath: string,
+    holderRolePaths: readonly string[],
+  ) => Effect.Effect<boolean, E, R>
+}
+
+/** Check a persisted assignment under the same writer lock as its removal. */
+export const checkRoleRemoval = <E, R>(
+  queries: Pick<RevokeRolePersistence, "hasOtherRoleHolder">,
+  policy: RemovalPolicy<E, R>,
+  user: { readonly id: string; readonly email: string },
+  role: { readonly id: string; readonly path: string },
+  holderRolePaths: readonly string[],
+): Effect.Effect<
+  typeof ROLE_REMOVAL_DENIED | typeof LAST_ROLE_HOLDER | null,
+  E | SqlError,
+  R
+> =>
+  Effect.gen(function* () {
+    if (!(yield* policy.canRevokeRole(user.email, role.path, holderRolePaths)))
+      return ROLE_REMOVAL_DENIED
+    if (
+      policy.requiredRolePaths.includes(role.path) &&
+      !(yield* queries.hasOtherRoleHolder(user.id, role.id))
+    )
+      return LAST_ROLE_HOLDER
+    return null
+  })
+
 /** The caller must reserve the database writer for the check and removal. */
-export const revokeRoleFromProviderUser = (
+export const revokeRoleFromProviderUser = <E, R>(
   queries: RevokeRolePersistence,
-  input: {
+  input: RemovalPolicy<E, R> & {
     readonly email: string
     readonly rolePath: string
-    readonly actorEmail: string
+    readonly actor: string
+    readonly now: DateTime.Utc
   },
-): Effect.Effect<RevokeRoleOutcome, SqlError> =>
+): Effect.Effect<RevokeRoleOutcome, SqlError | E, R> =>
   Effect.gen(function* () {
     const assignment = yield* resolveRoleAssignment(queries, input)
     const { email, rolePath } = assignment
@@ -122,19 +153,24 @@ export const revokeRoleFromProviderUser = (
 
     const providerUserId = assignment.providerUser.id
     const roleId = assignment.role.id
+    yield* queries.lockRoleAssignments(providerUserId, input.requiredRolePaths)
     const roleIds = yield* queries.queryProviderUserRoleIds(providerUserId)
     const didNotHaveRole = !roleIds.includes(roleId)
     if (!didNotHaveRole) {
-      if (rolePath === "/Administrator") {
-        if (email === normalizeEmail(input.actorEmail))
-          return failure(OWN_ADMINISTRATOR_ROLE_ERROR)
-        if (!(yield* queries.hasOtherRoleHolder(providerUserId, roleId)))
-          return failure(LAST_ADMINISTRATOR_ROLE_ERROR)
-      }
+      const roles = yield* queries.queryRolesByIds(roleIds)
+      const denial = yield* checkRoleRemoval(
+        queries,
+        input,
+        assignment.providerUser,
+        assignment.role,
+        roles.map((role) => role.path),
+      )
+      if (denial) return failure(denial)
       yield* queries.removeProviderUserRole(
         providerUserId,
         roleId,
-        input.actorEmail,
+        input.actor,
+        input.now,
       )
     }
 

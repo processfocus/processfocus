@@ -22,7 +22,7 @@ import { Console, Effect, FileSystem } from "effect"
 import {
   extractPolicyFiles,
   extractSchemaFiles,
-  processTriggerPolicies,
+  generatedStartPolicies,
 } from "@pf/auth-config"
 import {
   SYSTEM_MASKING_EXTENSION,
@@ -51,6 +51,7 @@ import {
   isOrganisation,
 } from "@pf/process"
 import { BuildError, GraphqlSchemaError, PolicyFileError } from "../errors"
+import { readGitPlatform } from "../git-platform"
 import { CLI_PRODUCER } from "../producer"
 import { customTableSchema } from "../utils/custom-table-schema"
 import { validateFlows } from "../utils/validate-flows"
@@ -493,7 +494,11 @@ const buildBrowserPluginArtifacts = (options: {
  * @param orgPath - Path to organisation directory
  * @param outputDir - Output directory (default: "dist")
  */
-export const runBuild = (orgPath: string, outputDir = "dist") =>
+export const runBuild = (
+  orgPath: string,
+  outputDir = "dist",
+  purpose: "local" | { readonly platformSha?: string | undefined } = {},
+) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const bundledDbImportPath = fileURLToPath(
@@ -685,6 +690,30 @@ export const runBuild = (orgPath: string, outputDir = "dist") =>
     }
 
     const org = orgModule.org
+    // Deploy already selected the commit for its mutation. Standalone builds
+    // resolve the same Git configuration; local imports need no remote access.
+    if (
+      purpose !== "local" &&
+      purpose.platformSha !== undefined &&
+      !/^[0-9a-f]{40}$/i.test(purpose.platformSha)
+    )
+      return yield* new BuildError({
+        message: "--platform-sha requires a full Git commit SHA.",
+      })
+    const platformRef =
+      purpose === "local"
+        ? undefined
+        : (purpose.platformSha ??
+          (yield* Effect.tryPromise({
+            try: async () =>
+              (await readGitPlatform(absoluteOrgPath, org))?.platform
+                .platformRef,
+            catch: (cause) =>
+              new BuildError({
+                message: `Failed to resolve build platform: ${cause instanceof Error ? cause.message : String(cause)}`,
+                cause,
+              }),
+          })))
     const customGraphqlSchema = orgModule.CustomGraphqlSchema
     const customGraphqlDir = path.join(absoluteOrgPath, "graphql")
 
@@ -698,9 +727,42 @@ export const runBuild = (orgPath: string, outputDir = "dist") =>
       ),
     )
 
+    const bundledOrgModule = yield* Effect.tryPromise({
+      try: async (): Promise<unknown> =>
+        // Bun drops query keys on file: URLs; use the absolute path to reload changed bundles.
+        import(`${bundledPath}?sha256=${orgBundleSha256}`),
+      catch: (error) =>
+        new GraphqlSchemaError({
+          message: "Failed to load bundled organisation schema generator",
+          cause: error,
+        }),
+    })
+
+    // Resolve all Cedar inputs from the same revision. Repeated builds can
+    // retain a cached source module even after the bundled model changes.
+    if (
+      typeof bundledOrgModule !== "object" ||
+      !bundledOrgModule ||
+      !("org" in bundledOrgModule) ||
+      !isOrganisation(bundledOrgModule.org)
+    )
+      return yield* new BuildError({ message: "Missing bundled Organisation" })
+    const cedarOrg = bundledOrgModule.org
+    const customPolicyFiles = extractPolicyFiles(cedarOrg)
+
+    // Source execution reads the workspace policy source; distribution builds
+    // replace the mode flag and use the immutable copy beside the executable.
+    const cedarPath = fileURLToPath(
+      typeof PFCLI_DISTRIBUTION_BUILD === "undefined"
+        ? new URL("../../../../packages/auth-policy/cedar/", import.meta.url)
+        : new URL("./resources/cedar/", import.meta.url),
+    )
+    const defaultPoliciesPath = path.join(cedarPath, "policies.cedar")
+    const defaultSchemaPath = path.join(cedarPath, "schema.cedarschema")
+
     const deployManifest = yield* Effect.try({
       try: () => {
-        const system = org.maskedDownloads
+        const system = org.requireDataClassification
           ? buildSystemMaskingPolicy(
               orgBundleSha256,
               absoluteOrgPath,
@@ -716,15 +778,26 @@ export const runBuild = (orgPath: string, outputDir = "dist") =>
             : { physicalColumns: [] }),
           producer: CLI_PRODUCER,
         })
-        return system
-          ? {
-              ...manifest,
-              extensions: {
-                ...manifest.extensions,
-                [SYSTEM_MASKING_EXTENSION]: system,
+        // A custom policies.cedar replaces the base, so retain its build-time
+        // platform fingerprint even when those bytes won't ship in dist/cedar.
+        const replacesPolicies = customPolicyFiles.some(
+          (file) =>
+            path.basename(file) === "policies.cedar" &&
+            existsSync(path.join(absoluteOrgPath, file)),
+        )
+        return {
+          ...manifest,
+          extensions: {
+            ...manifest.extensions,
+            ...(system && { [SYSTEM_MASKING_EXTENSION]: system }),
+            ...(platformRef && { "processfocus/platform": { platformRef } }),
+            ...(replacesPolicies && {
+              "processfocus/cedar-policy-override": {
+                baseSha256: sha256OfFile(defaultPoliciesPath),
               },
-            }
-          : manifest
+            }),
+          },
+        }
       },
       catch: (error) =>
         new BuildError({
@@ -968,16 +1041,6 @@ export const runBuild = (orgPath: string, outputDir = "dist") =>
           }
         : undefined
 
-    const bundledOrgModule = yield* Effect.tryPromise({
-      try: async (): Promise<unknown> =>
-        // Bun drops query keys on file: URLs; use the absolute path to reload changed bundles.
-        import(`${bundledPath}?sha256=${orgBundleSha256}`),
-      catch: (error) =>
-        new GraphqlSchemaError({
-          message: "Failed to load bundled organisation schema generator",
-          cause: error,
-        }),
-    })
     const buildBundledDynamicSchema = yield* Effect.try({
       try: () => parseBundledGraphqlSchemaBuilder(bundledOrgModule),
       catch: (error) =>
@@ -1022,35 +1085,15 @@ export const runBuild = (orgPath: string, outputDir = "dist") =>
     const cedarOutputDir = path.join(absoluteOutputDir, "cedar")
     yield* fs.makeDirectory(cedarOutputDir, { recursive: true })
 
-    // Source execution reads the workspace policy source; distribution builds
-    // replace the mode flag and use the immutable copy beside the executable.
-    const cedarPath = fileURLToPath(
-      typeof PFCLI_DISTRIBUTION_BUILD === "undefined"
-        ? new URL("../../../../packages/auth-policy/cedar/", import.meta.url)
-        : new URL("./resources/cedar/", import.meta.url),
-    )
-    const defaultPoliciesPath = path.join(cedarPath, "policies.cedar")
-    const defaultSchemaPath = path.join(cedarPath, "schema.cedarschema")
-
-    // Resolve all Cedar inputs from the same revision. Repeated builds can
-    // retain a cached source module even after the bundled model changes.
-    if (
-      typeof bundledOrgModule !== "object" ||
-      !bundledOrgModule ||
-      !("org" in bundledOrgModule) ||
-      !isOrganisation(bundledOrgModule.org)
-    )
-      return yield* new BuildError({ message: "Missing bundled Organisation" })
-    const cedarOrg = bundledOrgModule.org
     const grants = yield* Effect.try({
-      try: () => processTriggerPolicies(cedarOrg),
+      try: () => generatedStartPolicies(cedarOrg),
       catch: (cause) =>
         new BuildError({
-          message: `Invalid Process Trigger configuration: ${cause}`,
+          message: `Invalid process start configuration: ${cause}`,
           cause,
         }),
     })
-    const withTriggerGrants = (content: string) =>
+    const withStartGrants = (content: string) =>
       [content, ...grants].join("\n\n")
 
     // Copy default policies (atomic via temp+rename)
@@ -1062,7 +1105,7 @@ export const runBuild = (orgPath: string, outputDir = "dist") =>
       const policiesTmpPath = path.join(cedarOutputDir, "policies.cedar.tmp")
       yield* fs.writeFileString(
         policiesTmpPath,
-        withTriggerGrants(policiesContent),
+        withStartGrants(policiesContent),
       )
       yield* fs.rename(policiesTmpPath, policiesTargetPath)
       yield* Console.log(`✅ Copied: policies.cedar`)
@@ -1086,7 +1129,6 @@ export const runBuild = (orgPath: string, outputDir = "dist") =>
     }
 
     // Copy custom policy files from organisation's PoliciesConfig
-    const customPolicyFiles = extractPolicyFiles(cedarOrg)
     if (customPolicyFiles.length > 0) {
       yield* Console.log(
         `Found ${customPolicyFiles.length} custom policy file(s) in organisation`,
@@ -1120,7 +1162,7 @@ export const runBuild = (orgPath: string, outputDir = "dist") =>
         // rules and the grants from the current registrations.
         const content =
           fileName === "policies.cedar"
-            ? withTriggerGrants(policyContent)
+            ? withStartGrants(policyContent)
             : policyContent
         yield* fs.writeFileString(tmpPath, content)
         yield* fs.rename(tmpPath, targetPath)
@@ -1131,7 +1173,7 @@ export const runBuild = (orgPath: string, outputDir = "dist") =>
     if (grants.length > 0 && !packagedPolicies)
       return yield* new BuildError({
         message:
-          "Cannot package Process Trigger grants: restore the default policies.cedar or configure a custom policies.cedar",
+          "Cannot package process start grants: restore the default policies.cedar or configure a custom policies.cedar",
       })
 
     // Copy custom schema files from organisation's CustomEntitiesConfig

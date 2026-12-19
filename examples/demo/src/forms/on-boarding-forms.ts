@@ -1,10 +1,11 @@
 // Public executable definitions; runtime callbacks stay in the process module.
 import { Schema as ES } from "effect"
+import { DataClass, classifiedAs } from "@pf/form-schema"
 
 export const sendWelcomePackForm = ES.Struct({
-  first_name: ES.String,
-  last_name: ES.String,
-  start_date: ES.DateTimeUtcFromString,
+  first_name: ES.String.pipe(classifiedAs(DataClass.FirstName)),
+  last_name: ES.String.pipe(classifiedAs(DataClass.LastName)),
+  start_date: ES.DateTimeUtcFromString.pipe(classifiedAs(DataClass.FreeText)),
 })
 
 export const backgroundCheckForm = ES.Struct({})
@@ -30,13 +31,13 @@ export const complianceTrainingForm = ES.Struct({})
 export const day30CheckInForm = ES.Struct({})
 
 export const formalPerformanceReviewForm = ES.Struct({
-  passed: ES.Boolean,
+  passed: ES.Boolean.pipe(classifiedAs(DataClass.Category)),
 })
 
 export const passedForm = ES.Struct({})
 
 export const probationFailedForm = ES.Struct({
   // TODO: needs to become one selection, starts separate process
-  start_offboarding: ES.Boolean,
-  start_improvement_process: ES.Boolean,
+  start_offboarding: ES.Boolean.pipe(classifiedAs(DataClass.Category)),
+  start_improvement_process: ES.Boolean.pipe(classifiedAs(DataClass.Category)),
 })

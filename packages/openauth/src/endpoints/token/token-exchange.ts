@@ -18,7 +18,7 @@ export const handleTokenExchangeGrant = (form: Map<string, string>): Effect.Effe
     const callbacks = yield* IssuerCallbacks
     const request = yield* HttpServerRequest.HttpServerRequest
     const assertion = form.get("subject_token")
-    const allowed = new Set(["grant_type", "subject_token", "subject_token_type", "requested_token_type", "client_id", "audience", "scope"])
+    const allowed = new Set(["grant_type", "subject_token", "subject_token_type", "requested_token_type", "client_id", "audience", "scope", "project", "environment"])
     if (!assertion || assertion.length > 16_384 ||
       !["urn:ietf:params:oauth:token-type:id_token", accessTokenType].includes(form.get("subject_token_type") ?? "") ||
       (form.has("requested_token_type") && form.get("requested_token_type") !== accessTokenType) ||
@@ -29,6 +29,8 @@ export const handleTokenExchangeGrant = (form: Map<string, string>): Effect.Effe
     const admitted = yield* callbacks.exchange({
       assertion,
       assertionType: form.get("subject_token_type") ?? "",
+      project: form.get("project"),
+      environment: form.get("environment"),
       scope: form.get("scope"),
       clientId: form.get("client_id"),
       audience: form.get("audience"),
@@ -46,6 +48,7 @@ export const handleTokenExchangeGrant = (form: Map<string, string>): Effect.Effe
       timeUsed: undefined,
       nextToken: undefined,
     }, { generateRefreshToken: false })
+    if (admitted.commit) yield* admitted.commit
     return HttpServerResponse.jsonUnsafe({
       access_token: tokens.access,
       token_type: "Bearer",

@@ -1,5 +1,6 @@
 import { Effect, Option } from "effect"
 import {
+  type AnonymousPagePrincipal,
   Step as AuthStep,
   type AuthorizationError,
   AuthorizationService,
@@ -11,8 +12,13 @@ import {
   PublicLinkPrincipal,
   ServiceAccountPrincipal,
   type TriggerPrincipal,
+  type UserPrincipal,
+  isGeneratedStartPrincipal,
+  isUserPrincipal,
 } from "@pf/auth-policy"
 import {
+  ProviderUserQueries,
+  type ProviderUserRow,
   StepCompletionOperations,
   type StepRoleInfo,
   StepRoleQueries,
@@ -32,86 +38,101 @@ import {
 
 const getProcessPathFromStepPath = (path: string) =>
   path.slice(0, path.lastIndexOf("/"))
-export const buildPrincipal = (
-  context: ExecutionIdentity,
-): Effect.Effect<
-  ProviderUserPrincipal | DelegationPrincipal,
-  NoProviderUserID
-> =>
-  Effect.gen(function* () {
-    const props = context.session
-    if (hasDelegation(props)) {
-      if (!isProviderUserSession(props) || !props.delegation) {
-        return yield* new NoProviderUserID({
-          message: "Delegation principal validation is required",
-        })
-      }
-      return new DelegationPrincipal(props.delegation.id, {
-        owner: props.email,
-        name: props.delegation.name,
-        viewOnly: props.delegation.viewOnly,
-        roles: props.roles,
-        orgUnitId: props.orgUnitPath,
-      })
-    }
-    // Cedar ProviderUser entity ids are stable login emails. Invitations and
-    // custom Cedar policies know emails, not generated database provider_user.id.
-    const userId = isProviderUserSession(props) ? props.email : context.userId
-    const roles: readonly string[] = props?.roles ?? []
-    // Use orgUnitPath for Cedar entity id (path-based matching in policies)
-    // Only provider users have orgUnitPath/orgUnitId
-    const orgUnitPath = isProviderUserSession(props)
-      ? (props.orgUnitPath ?? props.orgUnitId ?? "")
-      : ""
 
-    if (!userId) {
-      yield* Effect.logError("User ID not found in context").pipe(
-        Effect.annotateLogs({
-          hasJwt: context.session !== undefined,
-          hasProperties: props !== undefined,
-          isProviderUserSession: isProviderUserSession(props),
-          contextUserId: context.userId,
-          propsUserId: isProviderUserSession(props) ? props.userId : undefined,
-          propsEmail: isProviderUserSession(props) ? props.email : undefined,
-        }),
-      )
-      return yield* new NoProviderUserID({
-        message: "User ID not found in context",
-      })
-    }
-
-    // Build principal from context
-    // Note: ProviderUserPrincipal.orgUnitId parameter is used as the Cedar entity id,
-    // which should be the path for policy matching
-    const principal = new ProviderUserPrincipal(userId, {
-      roles,
-      orgUnitId: orgUnitPath,
+/** Keep the exact accepted session: workload evidence is bound to its object identity. */
+export const principalFromSession = (
+  session: ExecutionIdentity["session"],
+):
+  | ProviderUserPrincipal
+  | DelegationPrincipal
+  | ServiceAccountPrincipal
+  | null => {
+  if (hasDelegation(session)) {
+    if (!isProviderUserSession(session) || !session.delegation) return null
+    return new DelegationPrincipal(session.delegation.id, {
+      owner: session.email,
+      name: session.delegation.name,
+      viewOnly: session.delegation.viewOnly,
+      roles: session.roles,
+      orgUnitId: session.orgUnitPath,
     })
-    return principal
+  }
+  if (isServiceAccountSession(session))
+    return ServiceAccountPrincipal.fromSession(session)
+  if (!isProviderUserSession(session) || !session.email) return null
+  return new ProviderUserPrincipal(session.email, {
+    roles: session.roles,
+    orgUnitId: session.orgUnitPath ?? session.orgUnitId ?? "",
   })
+}
 
-/**
- * Build the actual caller for step checks, process capabilities and execution
- * presentation. Service-account sessions stay service accounts so Cedar must
- * explicitly permit their actions.
- */
-export const buildStepPrincipal = (
+export const buildPrincipal = (
   context: ExecutionIdentity,
 ): Effect.Effect<
   ProviderUserPrincipal | DelegationPrincipal | ServiceAccountPrincipal,
   NoProviderUserID
-> =>
-  Effect.gen(function* () {
-    const props = context.session
+> => {
+  const principal = principalFromSession(context.session)
+  return principal
+    ? Effect.succeed(principal)
+    : Effect.fail(
+        new NoProviderUserID({
+          message: hasDelegation(context.session)
+            ? "Delegation principal validation is required"
+            : "User ID not found in context",
+        }),
+      )
+}
 
-    if (isServiceAccountSession(props)) {
-      return new ServiceAccountPrincipal(
-        props.clientId,
-        props.roles ?? [], // roles are optional on M2M tokens
+/** Resolve the represented identity once per lookup or submission, never from a field value. */
+export const providerUserSelection = (context: ExecutionIdentity) =>
+  Effect.gen(function* () {
+    const queries = yield* ProviderUserQueries
+    const auth = yield* AuthorizationService
+    const principal = yield* buildPrincipal(context)
+    const represented =
+      isUserPrincipal(principal) && context.userId
+        ? Option.getOrUndefined(
+            yield* queries.queryProviderUserByUserId(context.userId),
+          )
+        : undefined
+
+    const representedEmail =
+      "owner" in principal ? principal.owner.id : principal.uid.id
+
+    const allows = (target: ProviderUserRow, roles: readonly string[]) => {
+      if (roles.length === 0) return Effect.succeed(false)
+      return auth.canActOnBehalfOf(
+        principal,
+        new ProviderUserPrincipal(target.email, {
+          roles,
+          orgUnitId: target.orgUnitPath,
+        }),
+        represented?.id === target.id && representedEmail === target.email
+          ? "selectSelf"
+          : "actOnBehalfOf",
       )
     }
 
-    return yield* buildPrincipal(context)
+    const resolve = (value: string) =>
+      Effect.gen(function* () {
+        if (!value) return undefined
+        const target =
+          Option.getOrUndefined(
+            yield* queries.queryProviderUserByEmail(value),
+          ) ??
+          Option.getOrUndefined(
+            yield* queries.queryProviderUserByUserId(value),
+          ) ??
+          Option.getOrUndefined(
+            yield* queries.queryProviderUserByProviderUserId(value),
+          )
+        if (!target) return undefined
+        const roles = yield* queries.queryProviderUserRolePaths(target.id)
+        return (yield* allows(target, roles)) ? target : undefined
+      })
+
+    return { allows, resolve }
   })
 
 export const checkStepAuthorization = (
@@ -122,17 +143,36 @@ export const checkStepAuthorization = (
   trigger?: TriggerPrincipal,
 ) =>
   Effect.gen(function* () {
-    const auth = yield* AuthorizationService
     const stepRoleQueries = yield* StepRoleQueries
+    const info = yield* stepRoleQueries.queryRolePathsByStepPath(stepPath)
+    const principal = trigger ?? (yield* buildPrincipal(context))
+    return yield* checkStepForPrincipal(
+      principal,
+      stepPath,
+      info,
+      operation,
+      cronStart,
+    )
+  })
 
-    const stepRoleInfo =
-      yield* stepRoleQueries.queryRolePathsByStepPath(stepPath)
+export const checkStepForPrincipal = (
+  principal:
+    | UserPrincipal
+    | ServiceAccountPrincipal
+    | AnonymousPagePrincipal
+    | TriggerPrincipal,
+  stepPath: string,
+  stepRoleInfo: StepRoleInfo,
+  operation: "complete" | "viewEmbeddedForm",
+  cronStart?: CronStartContext,
+) =>
+  Effect.gen(function* () {
+    const auth = yield* AuthorizationService
     const processPath = getProcessPathFromStepPath(stepPath)
-    const principal = trigger ?? (yield* buildStepPrincipal(context))
     const authorize = (step: AuthStep) =>
       operation === "complete"
         ? auth.canCompleteStep(principal, step, cronStart)
-        : "triggerId" in principal
+        : isGeneratedStartPrincipal(principal)
           ? Effect.succeed(false)
           : auth.canViewEmbeddedForm(principal, step)
 
@@ -323,13 +363,15 @@ export const checkPublicCompletionCorrectionAuthorization = (
 ) =>
   Effect.gen(function* () {
     const principal = yield* buildPrincipal(context)
-    const result = yield* tryPublicCompletionCorrectionAuthorization(
-      principal,
-      todo,
-      prefetchedStepRoleInfo,
-    )
+    if (isUserPrincipal(principal)) {
+      const result = yield* tryPublicCompletionCorrectionAuthorization(
+        principal,
+        todo,
+        prefetchedStepRoleInfo,
+      )
 
-    if (result.authorized) return result.rolePath
+      if (result.authorized) return result.rolePath
+    }
 
     return yield* new NotAuthorized({
       action: "publicCompletionCorrection",
@@ -346,7 +388,7 @@ export const checkTodoAuthorization = (
   Effect.gen(function* () {
     const auth = yield* AuthorizationService
     const stepRoleQueries = yield* StepRoleQueries
-    const principal = yield* buildStepPrincipal(context)
+    const principal = yield* buildPrincipal(context)
     const stepPath = todoStepPath(todo)
     const stepRoleInfo =
       prefetchedStepRoleInfo ??
@@ -405,7 +447,10 @@ export const canModifyField = (
 
     const auth = yield* AuthorizationService
     const principal = yield* buildPrincipal(context)
-    return yield* auth.canModifyField(principal, new FormField(props))
+    return (
+      isUserPrincipal(principal) &&
+      (yield* auth.canModifyField(principal, new FormField(props)))
+    )
   })
 
 export const checkPublicTodoAuthorization = (
@@ -475,7 +520,7 @@ export const canSkipScheduleWaits = (
   processPath: string,
 ) =>
   Effect.gen(function* () {
-    const principal = yield* buildStepPrincipal(context)
+    const principal = yield* buildPrincipal(context)
     return yield* canPrincipalSkipScheduleWaits(principal, processPath)
   })
 

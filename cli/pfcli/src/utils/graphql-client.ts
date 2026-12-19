@@ -8,6 +8,7 @@ import {
 import { CliError } from "../errors"
 import {
   type Credentials,
+  type WorkloadTarget,
   acquireAccessToken,
   credentialsExpired,
   readCredentials,
@@ -288,10 +289,11 @@ export const ensureHostingContractCompatible = (
 
 export const readCredentialsOrFail = (
   purpose?: ProjectWorkloadPermission,
+  target?: WorkloadTarget,
 ): Effect.Effect<Credentials, CliError> =>
   Effect.gen(function* () {
     const credentials =
-      (yield* readWorkloadCredentials(purpose)) ?? readCredentials()
+      (yield* readWorkloadCredentials(purpose, target)) ?? readCredentials()
     if (!credentials || credentialsExpired(credentials)) {
       return yield* new CliError({ message: AUTH_LOGIN_HINT })
     }
@@ -306,9 +308,10 @@ export const graphqlRequestWithCredentials = <TData>(
   variables: Record<string, unknown> = {},
   options: GraphqlRequestOptions = {},
   purpose?: ProjectWorkloadPermission,
+  target?: WorkloadTarget,
 ): Effect.Effect<TData, CliError> =>
   Effect.gen(function* () {
-    const credentials = yield* readCredentialsOrFail(purpose)
+    const credentials = yield* readCredentialsOrFail(purpose, target)
     const endpoint = resolveGraphqlEndpoint(credentials.baseUrl)
 
     return yield* graphqlRequest<TData>(

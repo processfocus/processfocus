@@ -1,5 +1,6 @@
 import { appendFile, readFile } from "node:fs/promises"
 import { Data, DateTime, Effect, Option, Schema } from "effect"
+import { DataClass, classifiedAs } from "@pf/form-schema"
 import {
   Form,
   NodeStep,
@@ -33,7 +34,9 @@ export const addLifecycleFixtures = (org: Organisation, role: Role): void => {
     const start = process.start(submit)
     const action = new NodeStep(start, "Action", {
       input: (state) => Effect.succeed({ control: state.control }),
-      output: { action_count: Schema.Number },
+      output: {
+        action_count: Schema.Number.pipe(classifiedAs(DataClass.Quantity)),
+      },
       execute: ({ control }) =>
         Effect.gen(function* () {
           const now = yield* DateTime.now
