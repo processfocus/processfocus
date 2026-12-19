@@ -1,6 +1,6 @@
 # Process Focus
 
-Open-source toolkit for modelling and executing business processes.
+Toolkit for modelling and executing business processes in TypeScript.
 
 ## Prerequisites
 
