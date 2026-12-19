@@ -16,8 +16,10 @@ import {
   type DelegationPrincipal,
   type ProviderUserPrincipal,
   type ServiceAccountPrincipal,
+  isUserPrincipal,
 } from "@pf/auth-policy"
 import {
+  type DraftProcessExecutionRow,
   ProcessCollectionQueries,
   StepRoleQueries,
   TodoQueries,
@@ -30,7 +32,6 @@ import {
   canPrincipalSkipScheduleWaits,
   tryPublicCompletionCorrectionAuthorization,
 } from "../authorization"
-import type { DraftProcessExecutionEventDocument } from "../draft-process-events"
 import type { ExecutionEventDocument } from "../execution-events"
 import { canSaveStartForm } from "./draft-process-execution"
 import { mapProcessMetadataToGraphql } from "./process"
@@ -39,15 +40,6 @@ import {
   replicatedProcessRows,
 } from "./process-visibility"
 import { withProcessVisibilityTransaction } from "./process-visibility-transaction"
-
-const isProviderUserPrincipal = (
-  principal:
-    | ProviderUserPrincipal
-    | DelegationPrincipal
-    | ServiceAccountPrincipal,
-): principal is ProviderUserPrincipal | DelegationPrincipal =>
-  principal.uid.type === "PF::ProviderUser" ||
-  principal.uid.type === "PF::Delegation"
 
 /**
  * Filter todos by authorization.
@@ -98,7 +90,7 @@ export const filterAuthorizedTodos = (
       if (row.status === "Correction Required") {
         // Correction Todos use their own Cedar action; normal complete auth must
         // not leak them to service accounts or public-completion callers.
-        if (!isProviderUserPrincipal(principal)) {
+        if (!isUserPrincipal(principal)) {
           continue
         }
 
@@ -252,6 +244,26 @@ export const filterAuthorizedProcesses = (
     }),
   )
 
+type DraftFacts = Pick<
+  DraftProcessExecutionRow,
+  "startedByEmail" | "startedByUserId" | "startStepPath"
+>
+
+export const isDraftOwnedBy = (
+  draft: DraftFacts,
+  principal:
+    | ProviderUserPrincipal
+    | DelegationPrincipal
+    | ServiceAccountPrincipal,
+  userId: string | undefined,
+): boolean => {
+  if (!userId || draft.startedByUserId !== userId) return false
+  if (!isUserPrincipal(principal)) return true
+  const ownerEmail =
+    "owner" in principal ? principal.owner.id : principal.uid.id
+  return draft.startedByEmail === ownerEmail
+}
+
 /**
  * Filter draft process executions by authorization.
  * Saved form values go only to their owner, who must still be allowed to
@@ -261,14 +273,16 @@ export const filterAuthorizedProcesses = (
  * @param principal - The user principal performing the action
  * @returns Filtered array of authorized draft process executions
  */
-export const filterAuthorizedDrafts = (
-  documents: readonly DraftProcessExecutionEventDocument[],
-  principal: ProviderUserPrincipal | DelegationPrincipal,
+export const filterAuthorizedDrafts = <T extends DraftFacts>(
+  documents: readonly T[],
+  principal:
+    | ProviderUserPrincipal
+    | DelegationPrincipal
+    | ServiceAccountPrincipal,
+  userId: string | undefined,
 ) =>
   Effect.gen(function* () {
-    if (documents.length === 0) {
-      return []
-    }
+    if (documents.length === 0) return []
 
     const stepRoleQueries = yield* StepRoleQueries
     // Batch fetch allowed roles for all start steps
@@ -276,16 +290,9 @@ export const filterAuthorizedDrafts = (
     const stepRolesMap =
       yield* stepRoleQueries.queryRolePathsByStepPaths(startStepPaths)
 
-    const authorizedDocs: DraftProcessExecutionEventDocument[] = []
-    const effectiveOwner =
-      "owner" in principal ? principal.owner.id : principal.uid.id
+    const authorizedDocs: T[] = []
     for (const doc of documents) {
-      if (
-        doc.startedByEmail !== effectiveOwner &&
-        doc.startedByUserId !== effectiveOwner
-      ) {
-        continue
-      }
+      if (!isDraftOwnedBy(doc, principal, userId)) continue
 
       const allowed = yield* canSaveStartForm(
         principal,

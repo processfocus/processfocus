@@ -4,6 +4,8 @@ import { Config, Context, Data, Effect, FileSystem, Layer } from "effect"
 import {
   type Organisation,
   OrganisationProvider,
+  anonymousPages,
+  cronTriggers,
   normalizePath,
   processTriggers,
 } from "@pf/process"
@@ -59,18 +61,33 @@ export const extractPolicyFiles = (org: Organisation): ReadonlyArray<string> =>
     isPoliciesConfig(child) ? [...child.policyFiles] : [],
   )
 
-/** One stable, narrow grant per registration. Never merge with a previous revision. */
-export const processTriggerPolicies = (org: Organisation): string[] =>
-  processTriggers(org)
-    .map(
-      ({ triggerId, start }) =>
-        `permit (
-  principal == PF::Trigger::${JSON.stringify(triggerId)},
+const startPermit = (
+  type: "Trigger" | "AnonymousPage",
+  id: string,
+  stepPath: string,
+): string => `permit (
+  principal == PF::${type}::${JSON.stringify(id)},
   action == PF::Action::"complete",
-  resource == PF::Step::${JSON.stringify(normalizePath(start.step.node.path))}
-) when { resource.startsProcess && !(context has todoId) };`,
+  resource == PF::Step::${JSON.stringify(stepPath)}
+) when { resource.startsProcess && !(context has todoId) };`
+
+export const processTriggerPolicies = (org: Organisation): string[] =>
+  [...processTriggers(org), ...cronTriggers(org)]
+    .map(({ triggerId, start }) =>
+      startPermit("Trigger", triggerId, normalizePath(start.step.node.path)),
     )
     .sort()
+
+/** Recompute all model grants for each local load or packaged build. */
+export const generatedStartPolicies = (org: Organisation): string[] => [
+  ...processTriggerPolicies(org),
+  ...anonymousPages(org)
+    .map(({ form }) => {
+      const step = normalizePath(form.node.path)
+      return startPermit("AnonymousPage", step, step)
+    })
+    .sort(),
+]
 
 /**
  * Extract schema files from all CustomEntitiesConfig children in the organisation.

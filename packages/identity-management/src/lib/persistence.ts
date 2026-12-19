@@ -1,4 +1,4 @@
-import type { Effect } from "effect"
+import type { DateTime, Effect } from "effect"
 import type { SqlError } from "effect/sql/SqlError"
 
 /** Durable Invitation outcomes; soft deletion is not a stored status. */
@@ -113,10 +113,16 @@ export interface RegistrationLinkPersistenceQueries {
 export interface RoleManagementPersistence {
   readonly queryProviderUserByEmail: (
     email: string,
-  ) => Effect.Effect<{ readonly id: string } | null, SqlError>
+  ) => Effect.Effect<
+    { readonly id: string; readonly email: string } | null,
+    SqlError
+  >
   readonly queryRoleByPath: (
     path: string,
-  ) => Effect.Effect<{ readonly id: string } | null, SqlError>
+  ) => Effect.Effect<
+    { readonly id: string; readonly path: string } | null,
+    SqlError
+  >
   readonly grantProviderUserRole: (
     providerUserId: string,
     roleId: string,
@@ -129,9 +135,16 @@ export interface RevokeRolePersistence
     RoleManagementPersistence,
     "queryProviderUserByEmail" | "queryRoleByPath"
   > {
+  readonly lockRoleAssignments: (
+    providerUserId: string,
+    requiredRolePaths: readonly string[],
+  ) => Effect.Effect<void, SqlError>
   readonly queryProviderUserRoleIds: (
     providerUserId: string,
   ) => Effect.Effect<readonly string[], SqlError>
+  readonly queryRolesByIds: (
+    roleIds: readonly string[],
+  ) => Effect.Effect<readonly { readonly path: string }[], SqlError>
   readonly hasOtherRoleHolder: (
     providerUserId: string,
     roleId: string,
@@ -140,5 +153,6 @@ export interface RevokeRolePersistence
     providerUserId: string,
     roleId: string,
     actor: string,
+    now: DateTime.Utc,
   ) => Effect.Effect<void, SqlError>
 }

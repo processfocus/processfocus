@@ -24,6 +24,7 @@ namespace PF {
     };
 
     entity Trigger {};
+    entity AnonymousPage {};
 
     entity PublicLink {
         todoId: String,
@@ -57,7 +58,6 @@ namespace PF {
     entity Execution in [Process, OrgUnit] {
         startedBy?: ProviderUser,
         startedByServiceAccount?: ServiceAccount,
-        deploymentProjectGranted?: Bool,
         startedByRole?: Role,
     };
 
@@ -74,9 +74,42 @@ namespace PF {
         step?: Step,
     };
 
+    type WorkloadGrants = {
+        owner: String,
+        projectId?: String,
+        targetEnvironmentId?: String,
+        enabled?: Bool,
+        permissions?: Set<String>,
+        deploymentProjects?: Set<String>,
+        databaseTransferProjects?: Set<String>,
+    };
+    type WorkloadTarget = {
+        projectId: String,
+        projectNumber: String,
+        environmentId?: String,
+        environmentDeleted?: Bool,
+    };
+
+    type GraphQLOperation = {
+        field: String,
+        kind: String,
+        caller: String,
+        clientUserId?: String,
+        stageResolved: Bool,
+        normalizedStage: String,
+        project: String,
+    };
+
     // Context available for all authorization requests
     type RequestContext = {
         requestTime: datetime,
+        // The view decision for the same principal and execution during state inspection.
+        executionVisible?: Bool,
+        graphql?: GraphQLOperation,
+        federatedSession: Bool,
+        oauthScopes: Set<String>,
+        workloadGrants?: WorkloadGrants,
+        workloadTarget?: WorkloadTarget,
         // Lowercase English weekday of requestTime's configured local date.
         weekday: String,
         nodeEnv: String,
@@ -88,6 +121,11 @@ namespace PF {
     // Instance facts resolved by the runtime, never supplied by the client.
     type CompletionContext = {
         requestTime: datetime,
+        graphql?: GraphQLOperation,
+        federatedSession: Bool,
+        oauthScopes: Set<String>,
+        workloadGrants?: WorkloadGrants,
+        workloadTarget?: WorkloadTarget,
         weekday: String,
         nodeEnv: String,
         runtimeMode: String,
@@ -95,6 +133,7 @@ namespace PF {
         environment: String,
         todoId?: String,
         inspectingStep?: Bool,
+        stagingArtifact?: Bool,
         assignedTo?: ProviderUser,
         cronStart?: Bool,
     };
@@ -107,7 +146,7 @@ namespace PF {
     };
 
     action complete appliesTo {
-        principal: [ProviderUser, Delegation, ServiceAccount, PublicLink, Trigger],
+        principal: [ProviderUser, Delegation, ServiceAccount, PublicLink, Trigger, AnonymousPage],
         resource: Step,
         context: CompletionContext,
     };
@@ -158,6 +197,25 @@ namespace PF {
         context: RequestContext,
     };
 
+    // Persisted memberships are distinct from the ProviderUser's selected
+    // session roles, even when the caller manages their own assignments.
+    entity RoleHolder in [Role] {
+        user: ProviderUser,
+        roles: Set<Role>,
+    };
+
+    entity RoleAssignment {
+        holder: RoleHolder,
+        isOwnAssignment: Bool,
+        role: Role,
+    };
+
+    action revokeRole appliesTo {
+        principal: [ProviderUser, Delegation, ServiceAccount],
+        resource: RoleAssignment,
+        context: RequestContext,
+    };
+
     action requestRole appliesTo {
         principal: [ProviderUser, Delegation, ServiceAccount],
         resource: Role,
@@ -167,6 +225,12 @@ namespace PF {
     action useRoleWithoutWorkspaceSignIn appliesTo {
         principal: [ProviderUser, Delegation],
         resource: Role,
+        context: RequestContext,
+    };
+
+    action selectSelf appliesTo {
+        principal: [ProviderUser, Delegation],
+        resource: ProviderUser,
         context: RequestContext,
     };
 
@@ -181,6 +245,11 @@ namespace PF {
         resource: ProviderUser,
         context: {
             requestTime: datetime,
+            graphql?: GraphQLOperation,
+            federatedSession: Bool,
+            oauthScopes: Set<String>,
+            workloadGrants?: WorkloadGrants,
+            workloadTarget?: WorkloadTarget,
             weekday: String,
             nodeEnv: String,
             runtimeMode: String,
@@ -208,7 +277,7 @@ namespace PF {
         context: RequestContext,
     };
 
-    // Draft action for viewing/editing draft process executions
+    // Deprecated: retained for existing policy bundles. Saved start forms use complete.
     action draft appliesTo {
         principal: [ProviderUser, Delegation],
         resource: Step,
@@ -255,6 +324,12 @@ namespace PF {
     };
 
     // Feature-level authorization actions targeting Application
+    action cleanupDemoE2e appliesTo {
+        principal: [ProviderUser, Delegation, ServiceAccount],
+        resource: Application,
+        context: RequestContext,
+    };
+
     action administerUsers appliesTo {
         principal: [ProviderUser, Delegation, ServiceAccount],
         resource: Application,
@@ -281,7 +356,7 @@ namespace PF {
 
     action showProcessState in [viewOnlyAllowed] appliesTo {
         principal: [ProviderUser, Delegation, ServiceAccount],
-        resource: Application,
+        resource: [Application, Execution],
         context: RequestContext,
     };
 
@@ -293,6 +368,12 @@ namespace PF {
 
     action databaseShell appliesTo {
         principal: [ProviderUser, Delegation, ServiceAccount],
+        resource: Application,
+        context: RequestContext,
+    };
+
+    action startDatabaseDownload, requestDatabaseUploadUrl appliesTo {
+        principal: [ProviderUser, ServiceAccount],
         resource: Application,
         context: RequestContext,
     };

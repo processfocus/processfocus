@@ -36,7 +36,6 @@ import { runSkillsGet, runSkillsList } from "./commands/skills"
 import { runStageAdd } from "./commands/stage/add"
 import { runStageList } from "./commands/stage/list"
 import {
-  runWorkloadEnroll,
   runWorkloadList,
   runWorkloadRemove,
   runWorkloadSave,
@@ -311,9 +310,20 @@ const importCommand = Command.make(
 
 const buildCommand = Command.make(
   "build",
-  { orgPath, outputDir },
-  ({ orgPath, outputDir }) =>
-    runBuild(orgPath, outputDir).pipe(
+  {
+    orgPath,
+    outputDir,
+    platformSha: Flag.String("platform-sha").pipe(
+      Flag.optional,
+      Flag.withDescription(
+        "Pin this build to an exact platform commit instead of resolving a branch",
+      ),
+    ),
+  },
+  ({ orgPath, outputDir, platformSha }) =>
+    runBuild(orgPath, outputDir, {
+      platformSha: Option.getOrUndefined(platformSha),
+    }).pipe(
       Effect.catchIf(
         (error): error is BuildError | GraphqlSchemaError | PolicyFileError =>
           error instanceof BuildError ||
@@ -362,7 +372,9 @@ const workloadCommand = Command.make("workload").pipe(
         name: Flag.String("name"),
         repository: Flag.String("repository"),
         branch: Flag.String("branch"),
-        workflow: Flag.String("workflow"),
+        workflow: Flag.String("workflow").pipe(
+          Flag.withDescription("Workflow filename only (e.g., deploy.yml)"),
+        ),
         environment: Flag.String("environment").pipe(
           Flag.optional,
           Flag.withDescription(
@@ -375,9 +387,6 @@ const workloadCommand = Command.make("workload").pipe(
           ),
         ),
         disabled: Flag.Boolean("disabled").pipe(Flag.withDefault(false)),
-        events: Flag.String("events").pipe(
-          Flag.withDefault("push,workflow_dispatch"),
-        ),
       },
       ({
         project,
@@ -385,7 +394,6 @@ const workloadCommand = Command.make("workload").pipe(
         clientId,
         environment,
         permissions,
-        events,
         disabled,
         ...input
       }) =>
@@ -393,7 +401,6 @@ const workloadCommand = Command.make("workload").pipe(
           ...input,
           environment: Option.getOrUndefined(environment),
           permissions: permissions.split(","),
-          events: events.split(","),
           enabled: !disabled,
         }),
     ),
@@ -407,9 +414,6 @@ const workloadCommand = Command.make("workload").pipe(
         clientId: Flag.String("client-id"),
       },
       ({ project, env, clientId }) => runWorkloadRemove(project, env, clientId),
-    ),
-    Command.make("enroll", {}, () => runWorkloadEnroll()).pipe(
-      Command.withDescription("Enroll federated identity"),
     ),
   ]),
 )
@@ -485,7 +489,12 @@ const deployStatusCommand = Command.make(
 const deployCommand = Command.make(
   "deploy",
   {
-    orgPath,
+    orgPath: orgPath.pipe(
+      Argument.withDescription(
+        "Organisation directory (defaults to . in GitHub Actions only)",
+      ),
+      Argument.optional,
+    ),
     projectId,
     environmentId,
     noWait,
@@ -497,8 +506,21 @@ const deployCommand = Command.make(
       ),
     ),
   },
-  ({ orgPath, projectId, environmentId, noWait, executionId, waitTimeoutMs }) =>
+  ({
+    orgPath: path,
+    projectId,
+    environmentId,
+    noWait,
+    executionId,
+    waitTimeoutMs,
+  }) =>
     Effect.gen(function* () {
+      if (Option.isNone(path) && !process.env["ACTIONS_ID_TOKEN_REQUEST_URL"])
+        return yield* new CliError({
+          message:
+            "Missing required argument: org-path. The current directory (.) is the default only in GitHub Actions.",
+        })
+      const orgPath = Option.getOrElse(path, () => ".")
       const missing: string[] = []
       if (Option.isNone(projectId)) {
         missing.push("--project")
@@ -671,7 +693,9 @@ const downloadDbCommand = Command.make(
     outputPath: downloadOutputPath,
     masked: Flag.Boolean("masked").pipe(
       Flag.withDefault(false),
-      Flag.withDescription("Request a separately authorised masked copy"),
+      Flag.withDescription(
+        "Capture a fresh masked TursoDB copy without receiving a database credential",
+      ),
     ),
   },
   ({ projectId, environmentId, outputPath, masked }) =>
@@ -715,7 +739,7 @@ Example: pfcli db download --project <project-number> --env <environment-name> [
     ),
 ).pipe(
   Command.withDescription(
-    "Download a hosted environment database to a local path",
+    "Capture a fresh snapshot of the hosted database, replacing the local file on success",
   ),
 )
 
@@ -1190,7 +1214,11 @@ const authLoginCommand = Command.make(
   },
   ({ baseUrl: explicitBaseUrl }) =>
     Effect.gen(function* () {
-      if (Option.isSome(explicitBaseUrl) && process.env["PFCLI_AUTH_MODE"]) {
+      if (
+        Option.isSome(explicitBaseUrl) &&
+        (process.env["PFCLI_AUTH_MODE"] ||
+          process.env["ACTIONS_ID_TOKEN_REQUEST_URL"])
+      ) {
         return yield* new CliError({
           message:
             "--base-url is not available in OIDC federation auth mode; use its configured endpoint.",

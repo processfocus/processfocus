@@ -11,6 +11,8 @@
       "inputs": [
         "production",
         "^production",
+        { "env": "GITHUB_ACTIONS" },
+        { "env": "GITHUB_SHA" },
         { "input": "production", "projects": ["@processfocus/cli"] }
       ],
       "outputs": ["{projectRoot}/dist"],

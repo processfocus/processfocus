@@ -10,6 +10,7 @@ import {
   getDefaultSchemaPath,
 } from "@pf/auth-local-cedar"
 import * as dbSchema from "@pf/drizzle-sqlite"
+import { Organisation, OrganisationProviderTest } from "@pf/process"
 import { TypedSqliteDrizzle } from "@pf/service-drizzle-sqlite"
 import { DatabaseTest } from "@pf/service-drizzle-sqlite/test"
 import {
@@ -27,9 +28,13 @@ import { expect, test } from "bun:test"
 // transaction rollback. UI tests cannot detect a direct-mutation bypass.
 test("administrator name updates preserve identity ownership and atomically persist names and roles", async () => {
   let requestTime = DateTime.makeUnsafe("2026-11-12T10:00:00Z")
+  // Older organisation bundles predate the optional last-holder configuration.
+  const organisation = new Organisation({ name: "Names" })
+  Reflect.deleteProperty(organisation, "requiredRolePaths")
   const runtime = ManagedRuntime.make(
     Layer.mergeAll(
       NodeFileSystem.layer,
+      OrganisationProviderTest(organisation),
       Layer.merge(
         SqliteGraphqlDbOperationsLive,
         SqliteAuthenticationDatabaseLive,
@@ -41,6 +46,7 @@ test("administrator name updates preserve identity ownership and atomically pers
             policiesText: [
               readFileSync(getDefaultPoliciesPath(), "utf8"),
               'permit(principal, action == PF::Action::"administerUsers", resource);',
+              'forbid(principal == PF::ProviderUser::"Passkey@Example.com", action == PF::Action::"revokeRole", resource is PF::RoleAssignment) when { resource.role == PF::Role::"/Tester" && resource.holder.user == PF::ProviderUser::"passkey@example.com" };',
               'forbid(principal == PF::ProviderUser::"denied@example.com", action == PF::Action::"administerUsers", resource);',
             ],
           }),
@@ -182,7 +188,7 @@ test("administrator name updates preserve identity ownership and atomically pers
                 ids.passkey.profileId,
               ),
             )
-          return { profile, roles: roles.map((r) => r.roleId) }
+          return { profile, roles }
         }),
       )
 
@@ -213,7 +219,13 @@ test("administrator name updates preserve identity ownership and atomically pers
       })
       expect(await read()).toMatchObject({
         profile: { ...expected, updatedBy: "admin@example.com" },
-        roles: [ids.role],
+        roles: [
+          {
+            roleId: ids.role,
+            createdBy: "admin@example.com",
+            updatedBy: "admin@example.com",
+          },
+        ],
       })
       if (expected.name === "Ada Lovelace") {
         const signedIn = await runtime.runPromise(
@@ -257,6 +269,18 @@ test("administrator name updates preserve identity ownership and atomically pers
       },
     })
 
+    // The verified principal and persisted holder must retain their distinct
+    // spellings for both exact Cedar comparisons to match.
+    const restricted = await save(
+      { roleIds: [], firstName: "Forbidden" },
+      ids.passkey.profileId,
+      "Passkey@Example.com",
+    )
+    expect(restricted.data.updateProviderUser).toMatchObject({
+      __typename: "UpdateProviderUserFailure",
+      error: expect.stringContaining("permission"),
+    })
+    expect(await read()).toEqual(persisted)
     const denied = await save(
       { roleIds: [], firstName: "Forbidden" },
       ids.passkey.profileId,
@@ -312,6 +336,12 @@ test("administrator name updates preserve identity ownership and atomically pers
       ).toBeGreaterThan(0)
       expect(await read()).toEqual(persisted)
     }
+    expect((await save({ roleIds: [] })).data.updateProviderUser).toMatchObject(
+      {
+        __typename: "UpdateProviderUserSuccess",
+        providerUser: { roleIds: [] },
+      },
+    )
   } finally {
     await runtime.dispose()
   }

@@ -41,7 +41,6 @@ const binding: WorkloadTrustBinding = {
   repositoryOwnerId: "456",
   workflowRef: "owner/repo/.github/workflows/deploy.yml@refs/heads/trunk",
   refs: ["refs/heads/trunk"],
-  events: ["push"],
   environment: "smoke-test",
   lifetimeSeconds: 300,
 }
@@ -177,6 +176,19 @@ it("exchanges exact workload evidence into bounded machine access", async () => 
     Effect.gen(function* () {
       const db = yield* TypedSqliteDrizzle
       yield* storeOrganisation(organisation([binding]))
+      // Older organisation artifacts still supply events on every import.
+      const legacy = { ...binding, events: ["push"] }
+      const reader = eq(schema.oauthClient.clientId, "workload-reader")
+      yield* db
+        .update(schema.oauthClient)
+        .set({ workloadTrust: { bindings: [legacy] } })
+        .where(reader)
+      yield* storeOrganisation(organisation([legacy]))
+      const [reimported] = yield* db
+        .select()
+        .from(schema.oauthClient)
+        .where(reader)
+      expect(reimported?.workloadTrust).toEqual({ bindings: [binding] })
       const server = yield* createAuthenticationServer({
         dummyConfig: {},
         clients: [
@@ -202,7 +214,6 @@ it("exchanges exact workload evidence into bounded machine access", async () => 
         repository_owner_id: "456",
         workflow_ref: binding.workflowRef,
         ref: "refs/heads/trunk",
-        event_name: "push",
         environment: "smoke-test",
         sha: "abc123",
         run_id: "789",
@@ -323,6 +334,9 @@ it("exchanges exact workload evidence into bounded machine access", async () => 
         ).pipe(Effect.isFailure),
       ).toBe(true)
 
+      expect(
+        (yield* exchange(yield* sign({ event_name: "pull_request" }))).status,
+      ).toBe(200)
       for (const overrides of [
         { iss: "https://attacker.invalid" },
         { aud: "other-target" },
@@ -336,7 +350,6 @@ it("exchanges exact workload evidence into bounded machine access", async () => 
             "owner/repo/.github/workflows/review.yml@refs/heads/trunk",
         },
         { ref: "refs/heads/other" },
-        { event_name: "pull_request" },
         { environment: "production" },
         {
           job_workflow_ref:

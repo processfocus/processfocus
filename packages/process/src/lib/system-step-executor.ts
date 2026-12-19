@@ -107,7 +107,7 @@ export class StepProcessStateReader extends Context.Service<
       todoId: string,
     ) => Effect.Effect<Record<string, unknown>>
   }
->()("@pf/process/StepProcessStateReader") {}
+>()("processfocus/process/StepProcessStateReader") {}
 
 /**
  * Service interface for executing system steps.

@@ -13,12 +13,14 @@ import {
   Sunday,
   Weekdays,
 } from "@pf/business-calendar"
+import { DataClass, Mask, defineMaskingPolicy, mask } from "@pf/form-schema"
 import {
   DocumentStore,
   Invitation,
   OrgUnit,
   Organisation,
   Role,
+  excludeTable,
 } from "@pf/process"
 import { demoConfiguration } from "./configuration"
 import { testDocumentsId } from "./forms/file-upload-test-forms"
@@ -38,7 +40,11 @@ import { ScheduledStart } from "./processes/scheduled-start"
 import { registerStartRequestDemo } from "./processes/start-request-demo"
 import { TimeOffRequest } from "./processes/time-off-request"
 import { VendorOnboarding } from "./processes/vendor-onboarding"
-import { DemoOperationsLive, TypedDemoDrizzleLayer } from "./schema"
+import {
+  DemoOperationsLive,
+  TypedDemoDrizzleLayer,
+  purchaseOrder,
+} from "./schema"
 
 const demoPostHogConfiguration = makePostHogConfiguration({}, { enabled: true })
 
@@ -64,6 +70,10 @@ const businessCalendar: BusinessCalendarConfig = {
 
 export const org = new Organisation({
   name: "Demo Org",
+  requireDataClassification: true,
+  maskingPolicy: defineMaskingPolicy([mask(DataClass.Category, Mask.keep())]),
+  // The masking policy does not support REAL currency columns.
+  tableClassifications: [excludeTable(purchaseOrder)],
   acronym: "Demo",
   timeZone: "Pacific/Auckland",
   businessCalendar,

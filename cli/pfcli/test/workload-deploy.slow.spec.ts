@@ -51,7 +51,7 @@ it.each([false, true])(
     writeFileSync(join(root, "src/index.ts"), "export const org = {}\n")
     writeFileSync(
       join(root, "src/cloud-deploy.ts"),
-      'export const cloudDeploy = { platformRef: "trunk" }\n',
+      'export const cloudDeploy = { platformRef: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }\n',
     )
     const key = generateKeyPairSync("rsa", { modulusLength: 2048 })
     const jwk = {
@@ -128,14 +128,12 @@ it.each([false, true])(
                 expect(request.headers.get("authorization")).toBe(
                   "Bearer job-only-capability",
                 )
-                expect(url.searchParams.get("audience")).toBe(
-                  "pf:local:renewal",
-                )
+                expect(url.searchParams.get("audience")).toBe(baseUrl)
                 assertions++
                 const now = Math.floor(Date.now() / 1000)
                 const claims = {
                   iss: "https://token.actions.githubusercontent.com",
-                  aud: "pf:local:renewal",
+                  aud: baseUrl,
                   sub: "repo:owner/repo:environment:test",
                   iat: now,
                   nbf: now,
@@ -321,13 +319,12 @@ it.each([false, true])(
             id: "deploy",
             targetIssuer: baseUrl,
             issuer: "https://token.actions.githubusercontent.com",
-            assertionAudience: "pf:local:renewal",
+            assertionAudience: baseUrl,
             repositoryId: "123",
             repositoryOwnerId: "456",
             workflowRef:
               "owner/repo/.github/workflows/deploy.yml@refs/heads/trunk",
             refs: ["refs/heads/trunk"],
-            events: ["push"],
             environment: "test",
             lifetimeSeconds,
           }
@@ -347,10 +344,8 @@ it.each([false, true])(
             yield* Effect.promise(() =>
               withEnv(
                 {
-                  PFCLI_AUTH_MODE: "github-workload",
                   PFCLI_WORKLOAD_PROVIDER_USER: undefined,
                   PFCLI_BASE_URL: baseUrl,
-                  PFCLI_GITHUB_AUDIENCE: "pf:local:renewal",
                   ACTIONS_ID_TOKEN_REQUEST_URL: `${baseUrl}/github`,
                   ACTIONS_ID_TOKEN_REQUEST_TOKEN: "job-only-capability",
                   CI_PIPELINE_SECRET: "must-not-be-used",

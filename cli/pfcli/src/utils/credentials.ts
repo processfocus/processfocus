@@ -3,7 +3,10 @@ import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { Effect } from "effect"
 import { FetchHttpClient } from "effect/http"
-import type { ProjectWorkloadPermission } from "@pf/auth-config/runtime"
+import {
+  type ProjectWorkloadPermission,
+  STANDARD_BACKEND_BASE_URL,
+} from "@pf/auth-config/runtime"
 import { getAuthUrlFromPortFile } from "@pf/frontend-endpoints/port-files"
 import {
   type GitHubWorkloadCredentialSource,
@@ -44,8 +47,14 @@ let workloadSource:
   | { key: string; source: GitHubWorkloadCredentialSource }
   | undefined
 
+export interface WorkloadTarget {
+  project: string
+  environment: string
+}
+
 export const readWorkloadCredentials = (
   purpose?: ProjectWorkloadPermission,
+  target?: WorkloadTarget,
 ): Effect.Effect<Credentials | undefined, CliError> =>
   Effect.gen(function* () {
     if (process.env["PFCLI_WORKLOAD_PROVIDER_USER"] !== undefined)
@@ -54,39 +63,31 @@ export const readWorkloadCredentials = (
           "PFCLI_WORKLOAD_PROVIDER_USER is retired. Machines must use direct authority.",
       })
     const mode = process.env["PFCLI_AUTH_MODE"]
-    if (!mode) return undefined
-    if (mode !== "github-workload") {
+    if (!mode && !process.env["ACTIONS_ID_TOKEN_REQUEST_URL"]) return undefined
+    if (mode && mode !== "github-workload") {
       return yield* new CliError({
         message: "PFCLI_AUTH_MODE must be github-workload when set.",
       })
     }
-    const baseUrl = process.env["PFCLI_BASE_URL"]
-    const assertionAudience = process.env["PFCLI_GITHUB_AUDIENCE"]
-    const clientId = process.env["PFCLI_WORKLOAD_CLIENT_ID"]
-    if (!baseUrl || !assertionAudience) {
-      return yield* new CliError({
-        message:
-          "GitHub Actions OIDC federation mode requires PFCLI_BASE_URL and PFCLI_GITHUB_AUDIENCE.",
-      })
-    }
-    const tokenEndpoint = yield* Effect.try({
+    const baseUrl = (
+      process.env["PFCLI_BASE_URL"] ?? STANDARD_BACKEND_BASE_URL
+    ).replace(/\/+$/, "")
+    const assertionAudience = yield* Effect.try({
       try: () => {
         const url = new URL(baseUrl)
-        return `${["localhost", "127.0.0.1"].includes(url.hostname) ? getAuthUrlFromPortFile() : baseUrl.replace(/\/+$/, "")}/oauth/token`
+        return ["localhost", "127.0.0.1"].includes(url.hostname)
+          ? getAuthUrlFromPortFile()
+          : baseUrl
       },
       catch: () => new CliError({ message: "Invalid PFCLI_BASE_URL." }),
     })
-    const key = JSON.stringify([
-      tokenEndpoint,
-      assertionAudience,
-      clientId,
-      purpose,
-    ])
+    const tokenEndpoint = `${assertionAudience}/oauth/token`
+    const key = JSON.stringify([tokenEndpoint, target, purpose])
     if (!workloadSource || workloadSource.key !== key) {
       const options = {
         tokenEndpoint,
         assertionAudience,
-        ...(clientId ? { clientId } : {}),
+        ...(target ? { target } : {}),
         ...(purpose ? { scope: purpose } : {}),
         jobCapability: () => ({
           requestUrl: process.env["ACTIONS_ID_TOKEN_REQUEST_URL"],

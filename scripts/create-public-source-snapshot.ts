@@ -136,6 +136,37 @@ export type SnapshotReceipt = {
   files: { path: string; mode: string; sha256: string; bytes: number }[]
 }
 
+const resolveRevision = (
+  sourceRoot: string,
+  revision: string,
+  requireTrunk: boolean,
+): string => {
+  const sourceRevision = snapshotGit(sourceRoot, [
+    "rev-parse",
+    "--verify",
+    "--end-of-options",
+    `${revision}^{commit}`,
+  ])
+    .toString()
+    .trim()
+  if (requireTrunk) {
+    try {
+      snapshotGit(sourceRoot, [
+        "merge-base",
+        "--is-ancestor",
+        sourceRevision,
+        "refs/remotes/origin/trunk",
+      ])
+    } catch (cause) {
+      throw new Error(
+        `Cannot use ${sourceRevision}: expected an ancestor of origin/trunk. Run git fetch origin trunk and check the revision.`,
+        { cause },
+      )
+    }
+  }
+  return sourceRevision
+}
+
 export const createPublicSourceSnapshot = (
   destination: string,
   {
@@ -152,14 +183,12 @@ export const createPublicSourceSnapshot = (
 ): SnapshotReceipt => {
   const errors = validatePublicSnapshotInputs(inputs)
   if (errors.length > 0) throw new Error(errors.join("\n"))
-  const sourceRevision = snapshotGit(sourceRoot, [
-    "rev-parse",
-    "--verify",
-    "--end-of-options",
-    `${revision}^{commit}`,
-  ])
-    .toString()
-    .trim()
+  // Worktree snapshots are local verification candidates, not mirror revisions.
+  const sourceRevision = resolveRevision(
+    sourceRoot,
+    revision,
+    sourceTree === undefined,
+  )
   const tree = snapshotGit(sourceRoot, [
     "rev-parse",
     "--verify",
@@ -349,12 +378,15 @@ if (import.meta.main) {
   const [argument, revision, ...extraArguments] = process.argv.slice(2)
   if (!argument || extraArguments.length > 0) {
     throw new Error(
-      "Usage: bun scripts/create-public-source-snapshot.ts <destination> [revision | --worktree] | --check",
+      "Usage: bun scripts/create-public-source-snapshot.ts <destination> [revision | --worktree] | --check | --check-trunk <revision>",
     )
   }
   const errors = validatePublicSnapshotInputs()
   if (errors.length > 0) throw new Error(errors.join("\n"))
-  if (argument === "--check") {
+  if (argument === "--check-trunk") {
+    if (!revision) throw new Error("Missing canonical revision")
+    console.info(resolveRevision(workspaceRoot, revision, true))
+  } else if (argument === "--check") {
     console.info(
       `Public snapshot allowlist is valid (${PUBLIC_SNAPSHOT_INPUTS.length} inputs).`,
     )

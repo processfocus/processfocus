@@ -555,7 +555,7 @@ export const validateRuntimeContractOwnership = (
       )
     // Also reject renamed service classes that reuse the stable identifiers.
     const identifier =
-      /["']@pf\/(?:document-store-service\/DocumentStoreService|job-handler\/(?:EmailSender|NotificationDeliveryConfig))["']/.test(
+      /["']processfocus\/(?:document-store-service\/DocumentStoreService|job-handler\/(?:EmailSender|NotificationDeliveryConfig))["']/.test(
         content,
       )
     return declaration || identifier

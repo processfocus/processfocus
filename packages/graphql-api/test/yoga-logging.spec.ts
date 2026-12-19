@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Logger, ManagedRuntime } from "effect"
+import { Context, Effect, Layer, Logger, ManagedRuntime, Tracer } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { createSchema } from "graphql-yoga"
 import { SignJWT, exportJWK, generateKeyPair } from "jose"
@@ -43,6 +43,7 @@ test("Lambda GraphQL logs request and field failures at the right level with ver
   const previousFunctionName = process.env["AWS_LAMBDA_FUNCTION_NAME"]
   const stubServices = Context.makeUnsafe<unknown>(new Map())
   const projectMissing = 'Project "unrelated-project" was not found.'
+  const projectDenied = "Project not found or not authorized"
   const stageMissing = "Stage not found in project: unrelated-stage"
   const environmentMissing = "Environment not found."
   const projectFailure = "Failed to generate the registration link."
@@ -68,10 +69,21 @@ test("Lambda GraphQL logs request and field failures at the right level with ver
     ),
   )
   const resolverLogs: Array<ReturnType<typeof Logger.formatStructured.log>> = []
+  const executions: Tracer.Span[] = []
   const runtime = ManagedRuntime.make(
     Layer.mergeAll(
       Layer.succeedContext(stubServices),
       cedar,
+      Layer.succeed(
+        Tracer.Tracer,
+        Tracer.make({
+          span(options) {
+            const span = Tracer.nativeTracer.span(options)
+            if (span.name === "graphql.execute") executions.push(span)
+            return span
+          },
+        }),
+      ),
       Logger.layer([
         Logger.map(Logger.formatStructured, (entry) => {
           resolverLogs.push(entry)
@@ -120,6 +132,7 @@ test("Lambda GraphQL logs request and field failures at the right level with ver
                 type Query {
                   denied: String
                   missingProject: String
+                  listProjectEnvironments: String
                   missingStage: String
                   missingEnvironment: String
                   projectFailure: String
@@ -134,6 +147,8 @@ test("Lambda GraphQL logs request and field failures at the right level with ver
               resolvers: {
                 Query: {
                   missingProject: () => projectConfigError(projectMissing),
+                  listProjectEnvironments: () =>
+                    projectConfigError(projectDenied),
                   missingStage: () => projectConfigError(stageMissing),
                   missingEnvironment: () =>
                     projectConfigError(environmentMissing),
@@ -269,6 +284,14 @@ test("Lambda GraphQL logs request and field failures at the right level with ver
         },
       },
       {
+        query: "{ listProjectEnvironments }",
+        authenticated: true,
+        error: {
+          message: projectDenied,
+          extensions: { code: "ProjectConfigAccessError" },
+        },
+      },
+      {
         query: "{ missingStage }",
         authenticated: true,
         error: {
@@ -304,6 +327,7 @@ test("Lambda GraphQL logs request and field failures at the right level with ver
         error: { extensions: { code: "UNAUTHENTICATED" } },
       },
     ]) {
+      executions.length = 0
       writes.length = 0
       resolverLogs.length = 0
       const response = await yoga.fetch("http://localhost/graphql", {
@@ -319,6 +343,21 @@ test("Lambda GraphQL logs request and field failures at the right level with ver
       expect(body).toMatchObject({ errors: [error] })
       expect(JSON.stringify(body)).not.toContain(identity.userId)
       expect(writes.join("")).not.toContain(token)
+
+      expect(
+        executions.map((span) => Object.fromEntries(span.attributes)),
+      ).toEqual(
+        authenticated
+          ? [
+              {
+                "graphql.operation.name": "anonymous",
+                "enduser.id": identity.userId,
+                "pf.org_unit.id": identity.orgUnitId,
+                "pf.org_unit.path": identity.orgUnitPath,
+              },
+            ]
+          : [],
+      )
 
       const lines = writes.filter((line) => line.startsWith("{"))
       for (const line of lines) expect(line).toMatch(/^\{[^\r\n]*\}\n$/)

@@ -6,76 +6,30 @@ import type {
   GraphQLSchema,
 } from "graphql"
 import {
-  Application,
-  AuthorizationService,
   type FeatureAction,
   GraphQLField,
+  GraphQLOperation,
   InspectingStep,
-  ProviderUserPrincipal,
-  ServiceAccountPrincipal,
   Step,
 } from "@pf/auth-policy"
 import { StepRoleQueries } from "@pf/graphql-db-operations"
 import { NotAuthorized } from "@pf/graphql-schema"
-import { delegatedRealtimeEnabled } from "./delegated-realtime"
 import { isProcessPermissionResolver } from "./dynamic-resolvers"
 import {
   type ResolverExecutor,
   type ResolverExecutorContext,
-  buildCurrentPrincipal,
   getProcessPathFromStepPath,
 } from "./resolver-utils"
 import {
-  hasDelegation,
-  isProviderUserSession,
-  isServiceAccountSession,
+  DEFAULT_APPLICATION_ID,
+  checkRoot,
+  operationActor,
+} from "./root-authorization"
+import {
   rejectUnsupportedDelegationHandoff,
+  requireRealtimeTransport,
 } from "./session-guards"
 import type { UserContext } from "./types"
-
-/** Default application ID for feature-based authorization checks */
-const DEFAULT_APPLICATION_ID = "default"
-
-/**
- * Build a principal for field authorization based on the user context.
- * Returns ProviderUserPrincipal if the user has an email (provider user),
- * otherwise returns ServiceAccountPrincipal (M2M token).
- */
-const buildFieldPrincipal = (
-  context: UserContext,
-): ProviderUserPrincipal | ServiceAccountPrincipal => {
-  const props = context.jwt?.properties
-  const roles: readonly string[] = props?.roles ?? []
-  if (hasDelegation(props)) {
-    const principal = buildCurrentPrincipal(context)
-    if (!principal)
-      throw new Error("Delegation principal validation is required")
-    return principal
-  }
-
-  if (isProviderUserSession(props)) {
-    // Provider user session - has email
-    const orgUnitPath = props.orgUnitPath ?? props.orgUnitId ?? ""
-    return new ProviderUserPrincipal(props.email, {
-      roles,
-      orgUnitId: orgUnitPath,
-    })
-  }
-
-  // M2M/ServiceAccount session - use clientId for Cedar entity matching
-  if (isServiceAccountSession(props)) {
-    return new ServiceAccountPrincipal(props.clientId, roles)
-  }
-
-  // This should be unreachable: JWT plugin rejects missing/invalid tokens
-  // before resolvers run (configured with reject.missingToken: true).
-  // Defensive fallback returns anonymous principal which Cedar will deny.
-  console.warn(
-    "Unexpected: buildFieldPrincipal reached without valid session. " +
-      "JWT plugin should have rejected this request.",
-  )
-  return new ServiceAccountPrincipal("anonymous", [])
-}
 
 /**
  * Determine the GraphQL operation type for a field based on its parent type.
@@ -259,53 +213,27 @@ export const transformSchemaWithAuthDirective = <R>(
         ): GraphQLFieldResolver<unknown, UserContext> =>
         (source, args, context, info) => {
           const operationType = getOperationType(typeName)
-          const principal = buildFieldPrincipal(context)
+          const actor = operationActor(
+            context.jwt?.properties,
+            fieldKey,
+            operationType,
+          )
+          const principal = actor?.principal ?? null
           const parentSpan = context._effectParentSpan
 
           const authCheck = Effect.gen(function* () {
-            if (
-              context.jwt?.properties &&
-              "awsRole" in context.jwt.properties &&
-              (fieldName === "requestRole" || operationType === "subscription")
-            ) {
-              yield* rejectUnsupportedDelegationHandoff(
-                context.jwt.properties,
+            if (!actor || !principal)
+              return yield* new NotAuthorized({
+                action: operationType,
+                resource: fieldKey,
+                message: "Authentication is required",
+              })
+            if (operationType === "subscription") {
+              yield* requireRealtimeTransport(
+                context.jwt?.properties,
                 fieldName,
               )
-            }
-            if (
-              (context.jwt?.properties.workload ||
-                (context.jwt?.properties &&
-                  "awsRole" in context.jwt.properties)) &&
-              ((operationType === "mutation" &&
-                featureAction?.startsWith("administer") &&
-                // Preferences neither issue credentials nor change authority.
-                // The ordinary Cedar feature check below still applies.
-                fieldName !== "updateNotificationPreferences" &&
-                // Non-production workload setup may invite fresh users through
-                // normal registration. This never authorizes the operation:
-                // administerUsers still passes through Cedar below.
-                !(
-                  context.jwt?.properties.workload &&
-                  isServiceAccountSession(context.jwt.properties) &&
-                  process.env["PF_STAGE"] &&
-                  process.env["PF_STAGE"] !== "production" &&
-                  process.env["PF_STAGE"] !== "prod" &&
-                  ["createInvitation", "generateRegistrationLink"].includes(
-                    fieldName,
-                  )
-                )) ||
-                featureAction === "databaseShell")
-            ) {
-              return yield* new NotAuthorized({
-                action: fieldName,
-                resource: fieldKey,
-                message: "Workload access cannot administer credentials",
-              })
-            }
-            if (
-              (operationType === "subscription" &&
-                !(yield* delegatedRealtimeEnabled)) ||
+            } else if (
               [
                 "subscriptionTransport",
                 "requestDownloadUrl",
@@ -319,49 +247,25 @@ export const transformSchemaWithAuthDirective = <R>(
                 fieldName,
               )
             }
-            if (processPermission) {
-              if (!context.jwt) {
-                return yield* new NotAuthorized({
-                  action: operationType,
-                  resource: fieldKey,
-                  message: "Authentication is required",
-                })
-              }
-              return
-            }
+            if (processPermission) return
 
-            const auth = yield* AuthorizationService
-
-            let allowed: boolean
-            if (featureAction) {
-              // Feature-based authorization: use semantic action on Application
-              const application = new Application(DEFAULT_APPLICATION_ID)
-              allowed = yield* auth.canAccessFeature(
-                principal,
-                application,
-                featureAction,
-              )
-            } else {
-              // Tag-based authorization: use field with optional tag
-              let step: Step | undefined
-              if (stepPath) {
-                const queries = yield* StepRoleQueries
-                const info = yield* queries.queryRolePathsByStepPath(stepPath)
-                step = new Step({
-                  stepPath,
-                  processPath: getProcessPathFromStepPath(stepPath),
-                  rolePath: info.rolePath,
-                  startsProcess: info.startsProcess,
-                  embedded: info.embedded,
-                })
-              }
-              const resource = new GraphQLField(fieldKey, tag, step)
-              allowed = yield* auth.canAccessField(
-                principal,
-                resource,
-                operationType,
-              )
+            let step: Step | undefined
+            if (!featureAction && stepPath) {
+              const queries = yield* StepRoleQueries
+              const info = yield* queries.queryRolePathsByStepPath(stepPath)
+              step = new Step({
+                stepPath,
+                processPath: getProcessPathFromStepPath(stepPath),
+                rolePath: info.rolePath,
+                startsProcess: info.startsProcess,
+                embedded: info.embedded,
+              })
             }
+            const allowed = yield* checkRoot(
+              actor,
+              new GraphQLField(fieldKey, tag, step),
+              featureAction,
+            )
 
             if (!allowed) {
               yield* Effect.logWarning("Field authorization denied").pipe(
@@ -394,8 +298,8 @@ export const transformSchemaWithAuthDirective = <R>(
               attributes: {
                 "cedar.field": fieldKey,
                 "cedar.action": featureAction ?? operationType,
-                "cedar.principal.type": principal.uid.type,
-                "cedar.principal.id": principal.uid.id,
+                "cedar.principal.type": principal?.uid.type ?? "none",
+                "cedar.principal.id": principal?.uid.id ?? "none",
                 "cedar.authMethod": featureAction ? "feature" : "tag",
                 "cedar.authValue": featureAction ?? tag ?? "none",
               },
@@ -433,6 +337,7 @@ export const transformSchemaWithAuthDirective = <R>(
                   )
                 : resolverEffect,
             ),
+            Effect.provideService(GraphQLOperation, actor?.operation),
           )
 
           return executor.runWithFieldContext(
@@ -448,7 +353,7 @@ export const transformSchemaWithAuthDirective = <R>(
               requestTime: context._requestTime,
               userDetails: context._userDetails,
               session: context.jwt?.properties,
-              principal: buildCurrentPrincipal(context),
+              principal,
               signal: context._realtimeAbortSignal,
               // Neutral label: failures may be auth or post-auth resolver body.
               logLabel: "GraphQL field failure",

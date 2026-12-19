@@ -2,7 +2,10 @@ import "server-only"
 
 import { Data, DateTime, Effect, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
+import { ClientError } from "graphql-request"
 import { cacheLife, cacheTag } from "next/cache"
+import { PHASE_PRODUCTION_BUILD } from "next/constants"
+import { headers } from "next/headers"
 import {
   LocalCedarAuthorizationLive,
   LocalCedarConfig,
@@ -16,31 +19,31 @@ import {
 } from "@pf/auth-policy"
 import { type ProviderUserSession, getFrontendJwt } from "@pf/auth-session"
 import { RequestTime } from "@pf/request-time"
-import {
-  type FeaturePermissions,
-  noFeaturePermissions,
-} from "@/lib/feature-permissions"
+import type { FeaturePermissions } from "@/lib/feature-permissions"
 import { fetchCedarPolicies } from "@/lib/graphql/queries"
 import {
-  createServerGraphqlClient,
+  isTransientReadError,
   retryGraphqlRead,
 } from "@/lib/graphql/server-client"
 
 export class CedarConfigError extends Data.TaggedError("@pf/CedarConfigError")<{
   readonly message: string
   readonly cause?: unknown
+  readonly status?: number | null
 }> {}
 
 const FRONTEND_JWT_TOKEN = getFrontendJwt()
+
+type CedarPolicies = { policiesText: readonly string[]; schemaText: string }
+let lastGood: CedarPolicies | undefined
 
 /**
  * Fetch Cedar policies. Hosted policy artifacts refresh with a new deployment;
  * the local runtime's policy watcher invalidates this tag via /api/revalidate.
  */
-async function getCedarPolicies(): Promise<{
-  policiesText: readonly string[]
-  schemaText: string
-}> {
+async function cachedCedarPolicies(): Promise<
+  CedarPolicies | { reason: string; status: number | null }
+> {
   "use cache"
   cacheLife("max")
   cacheTag("cedar-policies")
@@ -54,16 +57,42 @@ async function getCedarPolicies(): Promise<{
 
   console.log("[Cedar] Fetching policies from GraphQL cedarPolicies query")
 
-  const client = createServerGraphqlClient(FRONTEND_JWT_TOKEN)
-  const data = await retryGraphqlRead(() => fetchCedarPolicies(client))
-  if (!data) {
-    throw new Error("GraphQL cedarPolicies query returned no data")
+  try {
+    const data = await retryGraphqlRead(
+      FRONTEND_JWT_TOKEN,
+      "CedarPolicies",
+      fetchCedarPolicies,
+    )
+    if (!data) throw new Error("GraphQL cedarPolicies query returned no data")
+    return { policiesText: data.policies, schemaText: data.schema }
+  } catch (error) {
+    if (process.env["NEXT_PHASE"] === PHASE_PRODUCTION_BUILD) throw error
+    // Don't let Next cache a failure or log an unhandled cache error before
+    // the request boundary can attach identity. Retry on the next request.
+    cacheLife({ revalidate: 0, expire: 0 })
+    if (lastGood && isTransientReadError(error)) {
+      console.warn({ message: "Using last good Cedar policies" })
+      return lastGood
+    }
+    // Carry safe diagnostics across the cache boundary, never the request or response body.
+    return {
+      reason: error instanceof Error ? error.name : "UnknownError",
+      status: error instanceof ClientError ? error.response.status : null,
+    }
   }
-  console.log(`[Cedar] Policies cached: ${data.policies.length} file(s)`)
-  return {
-    policiesText: data.policies,
-    schemaText: data.schema,
-  }
+}
+
+async function getCedarPolicies(): Promise<CedarPolicies> {
+  const policies = await cachedCedarPolicies()
+  if ("reason" in policies)
+    throw new CedarConfigError({
+      message: `Failed to fetch Cedar policies: ${policies.reason}`,
+      status: policies.status,
+    })
+  // Hosted artifacts are immutable per deployment. Never resurrect policies
+  // invalidated by the local policy watcher.
+  if (process.env["AWS_LAMBDA_FUNCTION_NAME"]) lastGood = policies
+  return policies
 }
 
 /**
@@ -73,13 +102,15 @@ const fetchCedarPoliciesWithCache = Effect.gen(function* () {
   return yield* Effect.tryPromise({
     try: () => getCedarPolicies(),
     catch: (error) =>
-      new CedarConfigError({
-        message:
-          error instanceof Error
-            ? error.message
-            : "Failed to fetch Cedar policies",
-        cause: error,
-      }),
+      error instanceof CedarConfigError
+        ? error
+        : new CedarConfigError({
+            message:
+              error instanceof Error
+                ? error.message
+                : "Failed to fetch Cedar policies",
+            cause: error,
+          }),
   })
 })
 
@@ -186,14 +217,27 @@ export const hasAnySettingsPermission = (
  * Get feature permissions for a provider user session.
  * This is a convenience function that runs the Effect with the Cedar layer.
  *
- * Returns default (all false) permissions if Cedar check fails.
+ * A failed policy load is distinct from a successful denial.
  */
 export const getFeaturePermissions = async (
   session: ProviderUserSession,
-): Promise<FeaturePermissions> => {
+): Promise<FeaturePermissions | null> => {
   const effect = checkFeaturePermissions(session).pipe(
     Effect.provide(CedarAuthorizationLayer),
-    Effect.catch(() => Effect.succeed(noFeaturePermissions)),
+    Effect.catch((error) =>
+      Effect.promise(async () => {
+        console.error({
+          message: "Unable to load Cedar permissions",
+          reason: error.message,
+          status: error instanceof CedarConfigError ? error.status : undefined,
+          userId: session.userId,
+          orgUnitId: session.orgUnitId,
+          route: (await headers()).get("x-pathname"),
+          project: process.env["PF_PROJECT"] ?? "local",
+        })
+        return null
+      }),
+    ),
   )
 
   return Effect.runPromise(effect)

@@ -108,7 +108,6 @@ export const PRIVATE_SOURCE_PROJECT_ROOTS = [
   "cloud/console-e2e",
   "cloud/scripts",
   "examples/school",
-  "examples/tbsnz",
   "fixtures/private-consumer",
   "infra/demo-lambda",
   "infra/github",
@@ -238,7 +237,6 @@ export const VERIFIED_BUNDLED_DEPENDENCIES = {
 } as const
 
 export const PUBLIC_SNAPSHOT_ROOT_INPUTS = [
-  "docs/public-release.md",
   "LICENSE.md",
   ".gitignore",
   "GLOSSARY-MAP.md",

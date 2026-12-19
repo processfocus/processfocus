@@ -242,6 +242,7 @@ it("searches authorized lookup labels and authored text, reports truncation and 
         }),
       }),
       dependent: LookupField({ mode: "local", maxItems: 500 }),
+      protectedCity: LookupField({ permission: { modify: manager } }),
       dependentServer: LookupField({ mode: "server" }),
     }),
   })
@@ -273,6 +274,11 @@ it("searches authorized lookup labels and authored text, reports truncation and 
         })).slice(0, limit),
       ),
     )
+  let protectedCalls = 0
+  form.lookups.protectedCity.dependsOn([form.lookups.choice]).setQuery(() => {
+    protectedCalls++
+    return Effect.succeed([{ value: "city", label: "City" }])
+  })
   const flow = process.start(form)
   form.lookups.dependentServer
     .dependsOn([form.lookups.choice])
@@ -294,6 +300,9 @@ it("searches authorized lookup labels and authored text, reports truncation and 
       }),
     }),
   })
+  continuation.lookups.choice.setQuery(() =>
+    Effect.succeed([{ value: "id", label: "Todo label" }]),
+  )
   flow.next(continuation).end()
   const list = new List(org, "choices", {
     name: "Choices",
@@ -378,6 +387,7 @@ it("searches authorized lookup labels and authored text, reports truncation and 
     const definition = await runtime.runPromise(systemSchema)
     const dynamic = await runtime.runPromise(dynamicSchema)
     const dependentQuery = form.lookupQueryName("dependent")
+    const protectedQuery = form.lookupQueryName("protectedCity")
     const serverQuery = form.lookupQueryName("dependentServer")
     const schema = transformSchemaWithAuthDirective(
       createSchema({
@@ -394,6 +404,7 @@ it("searches authorized lookup labels and authored text, reports truncation and 
           `input DependentInput { choice: String!, filter: String }
           extend type Query {
             ${dependentQuery}(input: DependentInput!, limit: Int): [LookupItem!]!
+            ${protectedQuery}(input: DependentInput!, limit: Int): [LookupItem!]!
             ${serverQuery}(input: DependentInput!, limit: Int): [LookupItem!]!
           }`,
         ],
@@ -402,6 +413,7 @@ it("searches authorized lookup labels and authored text, reports truncation and 
           {
             Query: {
               [dependentQuery]: dynamic.resolvers?.Query?.[dependentQuery],
+              [protectedQuery]: dynamic.resolvers?.Query?.[protectedQuery],
               [serverQuery]: dynamic.resolvers?.Query?.[serverQuery],
             },
           },
@@ -420,6 +432,18 @@ it("searches authorized lookup labels and authored text, reports truncation and 
         variableValues: { stepPath, filter, limit },
         contextValue: context,
       })
+    for (const source of [
+      `{ lookupSuggestions(stepPath: "${stepPath}", field: "protectedCity") { value } }`,
+      `{ ${protectedQuery}(input: { choice: "north" }) { value } }`,
+    ]) {
+      const result = await graphql({
+        schema,
+        source,
+        contextValue: makeContext(["/Employee"]),
+      })
+      expect(result.errors?.[0]?.extensions["code"]).toBe("NotAuthorized")
+      expect(protectedCalls).toBe(0)
+    }
     const ranked = await execute("CaFe", 2)
     const searchDependent = (
       choice: string,
@@ -584,7 +608,20 @@ it("searches authorized lookup labels and authored text, reports truncation and 
         )
       ).data?.["lookupSelection"],
     ).toEqual({ value: "id", label: "Todo label" })
+    const suggestions = (todoId: string) =>
+      graphql({
+        schema,
+        source: `{ lookupSuggestions(stepPath: "${continuationPath}", field: "choice", todoId: "${todoId}") { label } }`,
+        contextValue: makeContext(["/Employee"]),
+      })
+    expect((await suggestions("todo-1")).data?.["lookupSuggestions"]).toEqual([
+      { label: "Todo label" },
+    ])
     for (const todoId of [undefined, "wrong-step", "other-user"]) {
+      if (todoId)
+        expect(
+          (await suggestions(todoId)).errors?.[0]?.extensions["code"],
+        ).toBe("NotAuthorized")
       expect(
         (
           await resolve(
@@ -1581,6 +1618,25 @@ describe("systemSchema formMetadata", () => {
 })
 
 describe("systemSchema provider-user lookupSuggestions", () => {
+  const lookupTodo = (stepPath: string) => ({
+    id: "todo-1",
+    processExecutionId: "execution-1",
+    processStateId: "state-1",
+    startedByUserId: null,
+    targetStepId: "step-choose",
+    targetStepPath: stepPath,
+    processPath: "/operations/state-backed-lookup",
+    orgUnitPath: "/operations",
+    assignedToProviderUserId: null,
+    assignedToProviderUserEmail: null,
+    correctionRequiredAt: null,
+    createdAtMs: 0,
+    orgUnitId: "/operations",
+    itemData: null,
+    hasForEach: false,
+    barrierScheduledFlowId: null,
+  })
+
   it("uses todo process state for state-backed lookup fields", async () => {
     const { org, stepPath } = makeStateBackedLookupOrganisation()
 
@@ -1612,25 +1668,7 @@ describe("systemSchema provider-user lookupSuggestions", () => {
               },
             }),
           getCompletedStepsForExecution: () => Effect.succeed([]),
-          queryTodoById: () =>
-            Effect.succeed({
-              id: "todo-1",
-              processExecutionId: "execution-1",
-              processStateId: "state-1",
-              startedByUserId: null,
-              targetStepId: "step-choose",
-              targetStepPath: stepPath,
-              processPath: "/operations/state-backed-lookup",
-              orgUnitPath: "/operations",
-              assignedToProviderUserId: null,
-              assignedToProviderUserEmail: null,
-              correctionRequiredAt: null,
-              createdAtMs: 0,
-              orgUnitId: "/operations",
-              itemData: null,
-              hasForEach: false,
-              barrierScheduledFlowId: null,
-            }),
+          queryTodoById: () => Effect.succeed(lookupTodo(stepPath)),
         },
       ),
     )
@@ -1669,27 +1707,13 @@ describe("systemSchema provider-user lookupSuggestions", () => {
             getCompletedStepsForExecution: () => Effect.succeed([]),
             queryTodoById: () =>
               Effect.succeed({
-                id: "todo-1",
-                processExecutionId: "execution-1",
-                processStateId: "state-1",
-                startedByUserId: null,
-                targetStepId: "step-other",
+                ...lookupTodo(stepPath),
                 targetStepPath: "/operations/other/step",
-                processPath: "/operations/other",
-                orgUnitPath: "/operations",
-                assignedToProviderUserId: null,
-                assignedToProviderUserEmail: null,
-                correctionRequiredAt: null,
-                createdAtMs: 0,
-                orgUnitId: "/operations",
-                itemData: null,
-                hasForEach: false,
-                barrierScheduledFlowId: null,
               }),
           },
         ),
       ),
-    ).rejects.toThrow("Lookup todo todo-1 is not authorized")
+    ).rejects.toThrow("This To-Do form is not available.")
   })
 
   it("fails state-backed lookup when todo process state is missing", async () => {
@@ -1710,6 +1734,7 @@ describe("systemSchema provider-user lookupSuggestions", () => {
           {},
           {},
           {
+            queryTodoById: () => Effect.succeed(lookupTodo(stepPath)),
             getProcessStateByTodoId: () => Effect.succeed(null),
           },
         ),
@@ -1748,27 +1773,13 @@ describe("systemSchema provider-user lookupSuggestions", () => {
             getCompletedStepsForExecution: () => Effect.succeed([]),
             queryTodoById: () =>
               Effect.succeed({
-                id: "todo-1",
+                ...lookupTodo(stepPath),
                 processExecutionId: "execution-2",
-                processStateId: "state-1",
-                startedByUserId: null,
-                targetStepId: "step-choose",
-                targetStepPath: stepPath,
-                processPath: "/operations/state-backed-lookup",
-                orgUnitPath: "/operations",
-                assignedToProviderUserId: null,
-                assignedToProviderUserEmail: null,
-                correctionRequiredAt: null,
-                createdAtMs: 0,
-                orgUnitId: "/operations",
-                itemData: null,
-                hasForEach: false,
-                barrierScheduledFlowId: null,
               }),
           },
         ),
       ),
-    ).rejects.toThrow("Lookup todo todo-1 is not authorized")
+    ).rejects.toThrow("This To-Do form is not available.")
   })
 
   it("denies lookup for provider-user fields hidden by field permissions", async () => {
@@ -1798,7 +1809,10 @@ describe("systemSchema provider-user lookupSuggestions", () => {
         org,
         { stepPath, field: "requestedFor", filter: "current", limit: 20 },
         makeContext(),
-        { canActOnBehalfOf: () => Effect.succeed(false) },
+        {
+          canActOnBehalfOf: (_, _target, action) =>
+            Effect.succeed(action === "selectSelf"),
+        },
         makeProviderUserLookupQueries(),
       ),
     )
@@ -2202,6 +2216,7 @@ it("resolves create-only List lookups with create rather than update permission"
             policiesText: [
               readFileSync(getDefaultPoliciesPath(), "utf8"),
               `permit(principal in PF::Role::"/Employee", action == PF::Action::"create", resource == PF::List::"/attendance");
+               permit(principal in PF::Role::"/Employee", action == PF::Action::"actOnBehalfOf", resource == PF::ProviderUser::"manager@example.com");
                forbid(principal in PF::Role::"/Employee", action == PF::Action::"update", resource == PF::List::"/attendance");`,
             ],
           }),
@@ -2247,12 +2262,18 @@ it("resolves create-only List lookups with create rather than update permission"
     const searchAndSelection = await execute(`
       lookupSearch(stepPath: $path, field: "studentNumber", filter: "student", listCreate: $create) { items { value label } hasMore }
       lookupSelection(stepPath: $path, field: "studentNumber", value: "123", listCreate: $create) { value label }
+      owner: lookupSelection(stepPath: $path, field: "owner", value: "user-pu-current", listCreate: $create) { value label }
+      manager: lookupSelection(stepPath: $path, field: "owner", value: "pu-manager", listCreate: $create) { value label }
+      denied: lookupSelection(stepPath: $path, field: "owner", value: "pu-denied", listCreate: $create) { value label }
       owners: lookupSuggestions(stepPath: $path, field: "owner", filter: "Current", listCreate: $create) { label }
     `)
     expect(searchAndSelection.errors).toBeUndefined()
     expect(searchAndSelection.data).toEqual({
       lookupSearch: { items: [item], hasMore: false },
       lookupSelection: item,
+      owner: { value: "user-pu-current", label: "Current User" },
+      manager: { value: "pu-manager", label: "Manager User" },
+      denied: null,
       owners: [{ label: "Current User" }],
     })
     expect(
@@ -2299,16 +2320,16 @@ describe("systemSchema listCreateFormMetadata", () => {
     {
       session: "provider user",
       context: makeContext(),
-      expectedOwner: "current@example.com",
+      expected: { defaultValues: { owner: "current@example.com" } },
     },
     {
       session: "service account",
       context: makeServiceAccountContext(),
-      expectedOwner: "",
+      expected: null,
     },
   ])(
-    "resolves current-user defaults for a $session",
-    async ({ context, expectedOwner }) => {
+    "returns create defaults only for an eligible caller: $session",
+    async ({ context, expected }) => {
       const org = new Organisation({ name: "Test Org" })
       const role = new Role(org, "Employee")
       const list = new List(org, "contacts", {
@@ -2349,7 +2370,8 @@ describe("systemSchema listCreateFormMetadata", () => {
           ),
         ),
       )
-      expect(result).toMatchObject({ defaultValues: { owner: expectedOwner } })
+      if (expected === null) expect(result).toBeNull()
+      else expect(result).toMatchObject(expected)
     },
   )
 })

@@ -1,5 +1,4 @@
 import { Context, Data, Effect, Option, Schema } from "effect"
-import type { UserContext } from "./types"
 
 export const DeploymentProbeRequest = Schema.Struct({
   correlation: Schema.String.pipe(Schema.check(Schema.isUUID())),
@@ -42,27 +41,11 @@ export class DeploymentProbe extends Context.Service<
   }
 >()("@pf/graphql-api/DeploymentProbe") {}
 
-/** Cedar also gates the fields; no user/admin role substitutes for the frontend credential. */
 export const resolveDeploymentProbe = (
   operation: "start" | "status",
   input: unknown,
-  context: UserContext,
 ) =>
   Effect.gen(function* () {
-    const principal = context.jwt?.properties
-    if (
-      !principal ||
-      !("clientId" in principal) ||
-      (principal.clientId !== "frontend" &&
-        !(
-          principal.clientId === "dashboard" &&
-          principal.userId === "frontend:dashboard"
-        ))
-    ) {
-      return yield* new DeploymentProbeError({
-        message: "Frontend service credential required",
-      })
-    }
     const request = yield* Schema.decodeUnknownEffect(DeploymentProbeRequest)(
       input,
     ).pipe(

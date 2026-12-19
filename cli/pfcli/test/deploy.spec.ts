@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -167,7 +167,7 @@ const createTempOrg = (
         platformRef:
           options.platformRef === null
             ? undefined
-            : (options.platformRef ?? "trunk"),
+            : (options.platformRef ?? "a".repeat(40)),
         platformSource: options.platformSource,
       })}`,
     )
@@ -430,7 +430,10 @@ describe("pfcli deploy", () => {
   const originalReceiptPath = process.env["PFCLI_START_RECEIPT_PATH"]
   const originalRuntimeRoot = process.env["PF_RUNTIME_ROOT"]
 
+  const hookEnvironment = new Map<string, string>()
   afterEach(() => {
+    for (const [name, value] of hookEnvironment) process.env[name] = value
+    hookEnvironment.clear()
     if (originalReceiptPath === undefined)
       delete process.env["PFCLI_START_RECEIPT_PATH"]
     else process.env["PFCLI_START_RECEIPT_PATH"] = originalReceiptPath
@@ -764,9 +767,90 @@ const entry = new Form(process, "Submit", {
 process.start(entry).end()
 `,
       )
+      // Resolve the configured branches against a real, local Git remote.
+      // Both fixture Git and the CLI child must discover the fixture's own index and repository.
+      const localVars = execFileSync("git", ["rev-parse", "--local-env-vars"], {
+        encoding: "utf8",
+      })
+      for (const name of localVars.trim().split("\n")) {
+        const value = process.env[name]
+        if (value === undefined) continue
+        hookEnvironment.set(name, value)
+        delete process.env[name]
+      }
+      const git = (...args: string[]) => {
+        const result = spawnSync("git", args, {
+          cwd: orgPath,
+          encoding: "utf8",
+        })
+        expect(result.status, result.stderr).toBe(0)
+        return result.stdout.trim()
+      }
+      git("init", "-q", "-b", "fixture")
+      git("config", "core.hooksPath", "/dev/null")
+      git("config", "commit.gpgsign", "false")
+      git(
+        "config",
+        `url.${orgPath}.insteadOf`,
+        "https://github.com/processfocus/monorepo.git",
+      )
+      // The customer repository has no platform origin. Only SSH can reach
+      // the private platform in the distribution case.
+      if (mode === "distribution") {
+        git(
+          "config",
+          `url.${orgPath}.insteadOf`,
+          "git@github.com:processfocus/monorepo.git",
+        )
+        git(
+          "config",
+          `url.${orgPath}/missing.insteadOf`,
+          "https://github.com/processfocus/monorepo.git",
+        )
+      }
+      const revisions = new Map<string, string>()
+      for (const branch of ["dev", "prd"]) {
+        git(
+          "-c",
+          "user.name=Test",
+          "-c",
+          "user.email=test@example.com",
+          "commit",
+          "--allow-empty",
+          "-qm",
+          branch,
+        )
+        git("branch", "-f", branch, "HEAD")
+        revisions.set(branch, git("rev-parse", "HEAD"))
+      }
+      if (mode === "source") {
+        const standalone = spawnSync(
+          process.execPath,
+          [PFCLI, "build", orgPath],
+          {
+            encoding: "utf8",
+            env: {
+              ...process.env,
+              PF_ENV: "dev",
+              PF_DEPLOY_PLATFORM_SHA: "f".repeat(40),
+            },
+          },
+        )
+        expect(standalone.status, standalone.stderr).toBe(0)
+        const manifest = JSON.parse(
+          readFileSync(join(orgPath, "dist/deploy-manifest.json"), "utf8"),
+        )
+        expect(manifest.extensions["processfocus/platform"]).toEqual({
+          platformRef: revisions.get("dev"),
+        })
+      }
       const platforms: string[] = []
       const fetchMock = createDeployFetchMock()
       const capturePlatform = (body: string) => {
+        // Advance dev after packaging but before CodeBuild receives the mutation.
+        if (body.includes("requestUploadUrl") && platforms.length === 0) {
+          git("branch", "-f", "dev", "prd")
+        }
         if (body.includes("startOperationsDeploy")) {
           platforms.push(JSON.parse(body).variables.platformRef)
         }
@@ -849,7 +933,13 @@ process.start(entry).end()
               ),
             ),
           ).toMatchObject({ embed: { entries: [{ sites: [origin] }] } })
-          expect(platforms.at(-1)).toBe(environment)
+          const revision = revisions.get(environment!)
+          expect(platforms.at(-1)).toBe(revision)
+          expect(
+            JSON.parse(
+              readFileSync(join(orgPath, "dist/deploy-manifest.json"), "utf8"),
+            ).extensions["processfocus/platform"],
+          ).toEqual({ platformRef: revision })
           expect(process.env["PF_ENV"]).toBe("wrong-environment")
         }
       } finally {
@@ -1106,8 +1196,8 @@ process.start(entry).end()
 
   it.each([
     [
-      { platformRef: "trunk", platformSource: "private" },
-      { platformRef: "trunk" },
+      { platformRef: "a".repeat(40), platformSource: "private" },
+      { platformRef: "a".repeat(40) },
     ],
     [
       { platformRef: "1".repeat(40), platformSource: "public" },
@@ -1118,8 +1208,8 @@ process.start(entry).end()
       { processfocusVersion: "0.1.0-next.3" },
     ],
     [
-      { platformRef: null, legacyPlatformRef: "trunk" },
-      { platformRef: "trunk" },
+      { platformRef: null, legacyPlatformRef: "b".repeat(40) },
+      { platformRef: "b".repeat(40) },
     ],
   ] as const)(
     "uploads artifact and deploys with %o",

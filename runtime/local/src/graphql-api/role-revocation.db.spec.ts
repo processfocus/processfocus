@@ -40,10 +40,12 @@ import { createClient } from "@pf/openauth/client"
 import { storeOrganisation } from "@pf/org-to-db"
 import { buildDynamicSchema } from "@pf/org-to-graphql-schema"
 import {
+  Form,
   List,
   OrgUnit,
   Organisation,
   OrganisationProviderTest,
+  Process,
   Role,
   markRawSqlWrite,
 } from "@pf/process"
@@ -94,7 +96,15 @@ async function fixture(additionalPolicy = "") {
   const dir = await mkdtemp("/tmp/opencode/role-revocation-")
   const org = new Organisation({ name: "Role revocation" })
   const adminRole = new Role(org, "Administrator", { name: "Administrator" })
-  for (const name of ["Employee", "Never"]) new Role(org, name, { name })
+  new Role(org, "Employee", { name: "Employee" })
+  const never = new Role(org, "Never", { name: "Never" })
+  const claims = new Process(org, "Claims", {
+    name: "Claims",
+    purpose: "Private claims",
+  })
+  claims
+    .start(new Form(claims, "Submit", { role: never, form: () => ({}) }))
+    .end()
   new List(org, "watched", {
     name: "Watched",
     roles: [adminRole],
@@ -565,6 +575,49 @@ test("a marked raw write refreshes an authorised List and delivery checks live a
   }
 }, 60_000)
 
+test("private start forms follow a custom complete grant and its revocation", async () => {
+  const f = await fixture(
+    'permit(principal is PF::ProviderUser, action == PF::Action::"complete", resource == PF::Step::"/Claims/Submit");',
+  )
+  try {
+    const owner = (await f.login()).access_token
+    const other = (await f.login("other@example.test")).access_token
+    const [claim] = await f.runtime.runPromise(
+      Effect.flatMap(TypedSqliteDrizzle, (db) =>
+        db
+          .select({ id: schema.process.id })
+          .from(schema.process)
+          .where(eq(schema.process.path, "/Claims")),
+      ),
+    )
+    const save = `mutation { pushDraftProcessExecution(writeRows: [{newDocumentState: {
+      id: "pst-claim", processId: "${claim!.id}", name: "Claims", startStepPath: "/Claims/Submit",
+      state: {amount: 42}, updatedAt: 0, lastSaved: "2026-04-01T00:00:00Z",
+      fieldsCompleted: 0, totalFields: 0, deleted: false
+    }}]) { state } }`
+    const pull =
+      "{ pullDraftProcessExecution(limit: 10) { documents { state } } }"
+    const empty = { pullDraftProcessExecution: { documents: [] } }
+    expect((await f.query(owner, save)).data).toEqual({
+      pushDraftProcessExecution: [],
+    })
+    expect((await f.query(other, save)).data).toEqual({
+      pushDraftProcessExecution: [],
+    })
+    expect((await f.query(other, pull)).data).toEqual(empty)
+    expect((await f.query(owner, pull)).data).toEqual({
+      pullDraftProcessExecution: { documents: [{ state: { amount: 42 } }] },
+    })
+    await f.withdrawPolicy()
+    expect((await f.query(owner, pull)).data).toEqual(empty)
+    expect((await f.query(owner, save)).errors?.[0]?.message).toContain(
+      "not accessible",
+    )
+  } finally {
+    await f.close()
+  }
+}, 60_000)
+
 test("time-dependent role permission is rechecked at protected use after mechanical redemption and renewal", async () => {
   const f = await fixture(
     `forbid(principal, action == PF::Action::"requestRole", resource == PF::Role::"/Administrator") when { context.requestTime.toTime() >= duration("12h") };`,
@@ -725,11 +778,22 @@ test("role removal at the real mutation revokes existing access and ordinary, sc
 }, 30_000)
 
 test("assignment replacement and Cedar withdrawal invalidate preparations and separate temporary authority", async () => {
-  const f = await fixture()
+  const f = await fixture(`
+    forbid(principal, action == PF::Action::"revokeRole", resource is PF::RoleAssignment)
+    when { resource.role == PF::Role::"/Administrator" && resource.holder in PF::Role::"/Employee" }
+    unless { resource.isOwnAssignment && principal in PF::Role::"/Employee" };
+  `)
   try {
-    const first = await f.login()
+    // The holder has Employee assigned but the caller selected only Administrator.
+    const first = await f.switchRole(await f.login(), "/Administrator")
+    expect((await f.removeAdmin(first.access_token)).data).toEqual({
+      updateProviderUser: { __typename: "UpdateProviderUserFailure" },
+    })
     const other = await f.login("other@example.test")
     await f.prepare(first.access_token, "/Employee")
+    expect((await f.removeAdmin(other.access_token)).data).toEqual({
+      updateProviderUser: { __typename: "UpdateProviderUserFailure" },
+    })
     // Even replacing identical assignments invalidates the old preparation identities.
     expect(
       (

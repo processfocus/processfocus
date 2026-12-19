@@ -1,7 +1,9 @@
-import { Context, type Effect } from "effect"
+import { Context, Effect } from "effect"
 import type { RequestTime } from "@pf/request-time"
+import { CurrentPrincipal } from "./current-principal"
 import type { AuthorizationError } from "./errors"
 import type {
+  AnonymousPagePrincipal,
   CompletionContext,
   CronStartContext,
   DelegationIssuanceContext,
@@ -65,6 +67,7 @@ export class AuthorizationService extends Context.Service<
         | UserPrincipal
         | ServiceAccountPrincipal
         | PublicLinkPrincipalType
+        | AnonymousPagePrincipal
         | TriggerPrincipal,
       resource: StepResource,
       context?: CompletionContext | CronStartContext,
@@ -98,11 +101,12 @@ export class AuthorizationService extends Context.Service<
 
     /**
      * Check if the principal can act on behalf of a provider user.
-     * Custom policies grant this to selected users or service accounts.
+     * Defaults to actOnBehalfOf. Only verified own-field selections use selectSelf.
      */
     readonly canActOnBehalfOf: (
       principal: UserPrincipal | ServiceAccountPrincipalType,
       resource: ProviderUserPrincipal,
+      action?: "actOnBehalfOf" | "selectSelf",
     ) => Effect.Effect<boolean, AuthorizationError, RequestTime>
 
     /**
@@ -135,9 +139,8 @@ export class AuthorizationService extends Context.Service<
     ) => Effect.Effect<boolean, AuthorizationError, RequestTime>
 
     /**
-     * Check if the principal can draft (view/edit) a draft process execution.
-     * Uses Cedar policy: principal.roles.contains(resource.role)
-     * This is used for filtering draft process executions in pull and subscription queries.
+     * @deprecated Legacy Cedar action for compatibility with custom policies.
+     * Saved start forms require private ownership and canCompleteStep.
      */
     readonly canDraftStep: (
       principal: UserPrincipal,
@@ -169,7 +172,7 @@ export class AuthorizationService extends Context.Service<
      * Check if the principal can access a feature (semantic action).
      * Uses Cedar policies for feature-level authorization:
      * - Action is a semantic action like "administerUsers" or "administerOAuthProviders"
-     * - Resource is the Application entity
+     * - Resource is the Application or, for showProcessState, a specific Execution
      * Provides coarse-grained feature authorization alternative to field-level tags.
      */
     readonly canAccessFeature: (
@@ -184,7 +187,7 @@ export class AuthorizationService extends Context.Service<
      * This is used for filtering lists the user can access.
      */
     readonly canAccessList: (
-      principal: UserPrincipal,
+      principal: UserPrincipal | ServiceAccountPrincipalType,
       resource: ListResource,
     ) => Effect.Effect<boolean, AuthorizationError, RequestTime>
 
@@ -206,7 +209,7 @@ export class AuthorizationService extends Context.Service<
      * This is used for authorizing list item delete mutations.
      */
     readonly canDeleteList: (
-      principal: UserPrincipal,
+      principal: UserPrincipal | ServiceAccountPrincipalType,
       resource: ListResource,
     ) => Effect.Effect<boolean, AuthorizationError, RequestTime>
 
@@ -242,6 +245,44 @@ export class AuthorizationService extends Context.Service<
       principal: UserPrincipal | ServiceAccountPrincipalType,
       resource: Resource,
       action: { type: string; id: string },
+      roleHolder?: {
+        readonly email: string
+        readonly rolePaths: readonly string[]
+      },
     ) => Effect.Effect<boolean, AuthorizationError, RequestTime>
   }
 >()("@pf/auth-policy/AuthorizationService") {}
+
+/** Additional assignment-level decision after the administerUsers gate. */
+export const canRevokeRole = (
+  email: string,
+  rolePath: string,
+  holderRolePaths: readonly string[],
+) =>
+  Effect.gen(function* () {
+    const principal = yield* CurrentPrincipal
+    if (!principal) return false
+    const auth = yield* AuthorizationService
+    // Login emails are case-insensitive, but Cedar policies can name either
+    // entity by its exact ID. Keep the ownership fact separate from both IDs.
+    const user = "owner" in principal ? principal.owner : principal.uid
+    const isOwnAssignment =
+      user.type === "PF::ProviderUser" &&
+      user.id.trim().toLowerCase() === email.trim().toLowerCase()
+    return yield* auth.canPerformAction(
+      principal,
+      {
+        uid: {
+          type: "PF::RoleAssignment",
+          id: JSON.stringify([email, rolePath]),
+        },
+        attrs: {
+          holder: { __entity: { type: "PF::RoleHolder", id: email } },
+          isOwnAssignment,
+          role: { __entity: { type: "PF::Role", id: rolePath } },
+        },
+      },
+      { type: "PF::Action", id: "revokeRole" },
+      { email, rolePaths: holderRolePaths },
+    )
+  })

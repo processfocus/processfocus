@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect"
 import {
+  DataClass,
   FileField,
   ListField,
   LookupField,
@@ -12,6 +13,7 @@ import { testDocumentsId } from "./file-upload-test-forms"
 export const processStartDemoForm = withFormRules(
   Schema.Struct({
     kind: RadioField({
+      classification: DataClass.Category,
       label: "Request type",
       options: [
         { value: "standard", label: "Standard request" },
@@ -23,18 +25,28 @@ export const processStartDemoForm = withFormRules(
       ],
       default: "standard",
     }),
-    reason: Schema.optional(TextField({ label: "Exception reason" })),
+    reason: Schema.optional(
+      TextField({
+        classification: DataClass.FreeText,
+        label: "Exception reason",
+      }),
+    ),
     attachment: Schema.optional(
       FileField({
+        classification: DataClass.RecordId,
         label: "Supporting document",
         documentStore: { node: { path: `/${testDocumentsId}` } },
       }),
     ),
     items: Schema.optional(
-      ListField({ name: TextField() }, { label: "Items", default: [] }),
+      ListField(
+        { name: TextField({ classification: DataClass.FreeText }) },
+        { label: "Items", default: [] },
+      ),
     ),
     region: Schema.optional(
       LookupField({
+        classification: DataClass.RecordId,
         label: "Region",
         default: "region-1",
         query: () =>

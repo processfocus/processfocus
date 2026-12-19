@@ -73,7 +73,12 @@ try {
     if (result.exitCode !== 0) throw new Error(`${command.join(" ")} failed`)
   }
 
-  run(["bun", "install", "--ignore-scripts"])
+  run([
+    "bun",
+    "install",
+    "--ignore-scripts",
+    `--config=${resolve(import.meta.dir, "../bunfig.toml")}`,
+  ])
   await cp(
     join(directory, "node_modules/processfocus"),
     join(directory, "node_modules/processfocus-copy"),

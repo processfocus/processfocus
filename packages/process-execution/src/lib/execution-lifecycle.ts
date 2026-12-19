@@ -21,7 +21,7 @@ import {
   getUserDetails,
 } from "@pf/graphql-db-operations"
 import { OrganisationProvider } from "@pf/process"
-import { buildStepPrincipal } from "./authorization"
+import { buildPrincipal } from "./authorization"
 import {
   checkExecutionAbandonAuthorization,
   isAbandonableExecutionStatus,
@@ -54,7 +54,7 @@ export const restartExecution = (args: {
       }
     }
 
-    const principal = yield* buildStepPrincipal(args.identity)
+    const principal = yield* buildPrincipal(args.identity)
     const resource = new AuthExecution(
       args.executionId,
       execution.startedByEmail,
@@ -297,7 +297,7 @@ export const abandonExecution = (args: {
       }
     }
 
-    const principal = yield* buildStepPrincipal(args.identity)
+    const principal = yield* buildPrincipal(args.identity)
 
     // 4. Step-based authorization check
     const abandonAuthorization = yield* checkExecutionAbandonAuthorization(

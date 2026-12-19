@@ -1,5 +1,6 @@
 import { AwsFunctionStep } from "@processfocus/plugin-aws-lambda"
 import { Schema as ES, Effect } from "effect"
+import { DataClass, classifiedAs } from "@pf/form-schema"
 import { Form, type OrgUnit, Process, type Role, Sla } from "@pf/process"
 import {
   enterNumbersForm,
@@ -45,7 +46,7 @@ export class CalculatorDemo extends Process {
       functionName: "demo-add-numbers",
       input: (state: CalculatorInputState) =>
         Effect.succeed({ a: state.a, b: state.b }),
-      output: { result: ES.Number },
+      output: { result: ES.Number.pipe(classifiedAs(DataClass.Quantity)) },
     })
 
     const flow2 = flow.next(add_numbers)

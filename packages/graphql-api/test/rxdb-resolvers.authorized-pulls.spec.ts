@@ -1,7 +1,17 @@
+import { readFileSync } from "node:fs"
 import type { Context } from "effect"
+import {
+  LocalCedarAuthorizationLive,
+  LocalCedarConfig,
+  getDefaultPoliciesPath,
+  getDefaultSchemaPath,
+} from "@pf/auth-local-cedar"
+import { RequestTime } from "@pf/request-time"
+import type { RealtimeEvent } from "../src/lib/delegated-realtime"
+import { TodoEvents } from "../src/lib/todo-events"
 /// <reference types="bun" />
 
-import { DateTime, Effect, FileSystem, Layer } from "effect"
+import { DateTime, Effect, FileSystem, Layer, ManagedRuntime } from "effect"
 import { AuthorizationService } from "@pf/auth-policy"
 import {
   type DraftProcessExecutionRow,
@@ -10,7 +20,11 @@ import {
   TodoQueries,
   type TodoRow,
 } from "@pf/graphql-db-operations"
-import { PullCheckpointMode, type QueryPullTodoArgs } from "@pf/graphql-schema"
+import {
+  PullCheckpointMode,
+  type QueryPullTodoArgs,
+  type TodoPullBulk,
+} from "@pf/graphql-schema"
 import { TodoSummaryComputation } from "@pf/todo-summary"
 import { ResolverRuntime } from "../src/lib/graphql-api"
 import { ProcessDurationService } from "../src/lib/process-duration-service"
@@ -26,7 +40,7 @@ const context: UserContext = {
   _requestTime: undefined as never,
   _userDetails: {
     by: "reviewer@example.com",
-    id: "reviewer@example.com",
+    id: "usr-reviewer",
   } as UserContext["_userDetails"],
   jwt: {
     mode: "access",
@@ -225,8 +239,8 @@ describe("authorized pull resolvers", () => {
       id,
       processId: `process-${id}`,
       startStepId: `step-${id}`,
-      startedByUserId: "usr-owner",
-      startedByEmail: "owner@example.com",
+      startedByUserId: "usr-reviewer",
+      startedByEmail: "reviewer@example.com",
       name: id,
       startStepPath: `/process/${id}`,
       state: {},
@@ -234,7 +248,10 @@ describe("authorized pull resolvers", () => {
       updatedAt,
       deleted: false,
     })
-    const denied = [makeRow("01-denied", 1), makeRow("02-denied", 1)]
+    const denied = [
+      { ...makeRow("01-allowed", 1), startedByUserId: "usr-other" },
+      makeRow("02-denied", 1),
+    ]
     const allowed = makeRow("03-allowed", 1)
     const checkpoints: Array<PullCheckpoint | null> = []
     const layer = Layer.succeed(DraftProcessExecutionCollectionOps, {
@@ -261,6 +278,137 @@ describe("authorized pull resolvers", () => {
       checkpoint: PullCheckpoint | null
     }>("pullDraftProcessExecution", layer, result.checkpoint ?? undefined)
     expect(finalResult).toEqual({ documents: [], checkpoint: null })
+  })
+
+  it("matches local delivery to pull for role, directly assigned and correction Todos", async () => {
+    const rows: TodoRow[] = [
+      makeTodoRow("role", 1),
+      {
+        ...makeTodoRow("assigned", 2),
+        assignedToProviderUserId: "pu-reviewer",
+        assignedToProviderUserEmail: "reviewer@example.com",
+      },
+      { ...makeTodoRow("correction", 3), status: "Correction Required" },
+    ]
+    const step = { ...roleInfo, rolePath: "/Employee", startsProcess: false }
+    const now = DateTime.makeUnsafe("2026-07-23T00:00:00Z")
+    const runtime = ManagedRuntime.make(
+      Layer.mergeAll(
+        commonLayers,
+        makeTodoResolverLayer({
+          pullTodo: (checkpoint) => Effect.succeed(checkpoint ? [] : rows),
+          getTodos: () => rows,
+          getReplicationHead: () => null,
+        }),
+        Layer.succeed(StepRoleQueries, {
+          queryRolePathsByStepPath: () => Effect.succeed(step),
+          queryRolePathsByStepPaths: (paths = []) =>
+            Effect.succeed(new Map(paths.map((path) => [path, step]))),
+          queryRoleIdByPath: () => Effect.succeed(undefined),
+        }),
+        Layer.succeed(RequestTime, now),
+        LocalCedarAuthorizationLive.pipe(
+          Layer.provide(
+            Layer.succeed(LocalCedarConfig, {
+              schemaText: readFileSync(getDefaultSchemaPath(), "utf8"),
+              policiesText: [readFileSync(getDefaultPoliciesPath(), "utf8")],
+            }),
+          ),
+        ),
+      ),
+    )
+    try {
+      const documents = await runtime.runPromise(
+        Effect.gen(function* () {
+          const ops = yield* TodoCollectionOps
+          return yield* Effect.forEach(rows, (row) => ops.mapToGraphql(row))
+        }),
+      )
+      const schema = await runtime.runPromise(
+        rxdbSchema.pipe(
+          Effect.provideService(
+            ResolverRuntime,
+            runtime as unknown as Context.Service.Shape<typeof ResolverRuntime>,
+          ),
+        ),
+      )
+      // The schema resolver map erases the Effect signatures.
+      const pull = schema.resolvers.Query?.["pullTodo"] as (
+        parent: unknown,
+        args: { limit: number },
+        context: UserContext,
+      ) => Effect.Effect<TodoPullBulk>
+      const stream = schema.resolvers.Subscription?.[
+        "streamTodo"
+      ] as unknown as {
+        subscribe: () => Effect.Effect<
+          AsyncIterable<RealtimeEvent>,
+          unknown,
+          TodoEvents
+        >
+      }
+      const source = await Effect.runPromise(
+        stream.subscribe().pipe(
+          Effect.provideService(TodoEvents, {
+            emit: () => Effect.void,
+            subscribe: () =>
+              Effect.succeed({
+                async *[Symbol.asyncIterator]() {
+                  yield { documents, checkpoint: null }
+                },
+              }),
+          }),
+        ),
+      )
+      const event = await source[Symbol.asyncIterator]().next()
+      if (event.done) throw new Error("Missing Todo event")
+      const jwt = context.jwt
+      if (!jwt || !("email" in jwt.properties))
+        throw new Error("Missing reviewer")
+      const owner = jwt.properties
+      const delegate = (viewOnly: boolean) => ({
+        ...owner,
+        delegation: {
+          id: "del-reviewer",
+          generationId: "gen-reviewer",
+          name: "agent",
+          viewOnly,
+          expiresAt: 2_000_000_000_000,
+        },
+      })
+      const all = ["role", "assigned", "correction"]
+      for (const [properties, ids] of [
+        [
+          { clientId: "sync", userId: "usr-sync", roles: ["/Employee"] },
+          ["role"],
+        ],
+        [owner, all],
+        [delegate(false), all],
+        [delegate(true), []],
+      ] as const) {
+        const caller: UserContext = {
+          ...context,
+          _requestTime: now,
+          userId: properties.userId,
+          jwt: {
+            ...jwt,
+            type: "clientId" in properties ? "user" : "providerUser",
+            properties,
+          },
+        }
+        const pulled = await runtime.runPromise(
+          pull(undefined, { limit: 10 }, caller),
+        )
+        expect(pulled.documents.map((doc) => doc.id)).toEqual([...ids])
+        expect(await event.value.prepare(caller)).toEqual(
+          ids.length
+            ? { streamTodo: { documents: pulled.documents, checkpoint: null } }
+            : null,
+        )
+      }
+    } finally {
+      await runtime.dispose()
+    }
   })
 
   it("pullTodo scans beyond an unauthorized raw page", async () => {

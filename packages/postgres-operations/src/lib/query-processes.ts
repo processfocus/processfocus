@@ -1,14 +1,4 @@
-import {
-  type SQL,
-  and,
-  eq,
-  gt,
-  inArray,
-  isNotNull,
-  notExists,
-  or,
-  sql,
-} from "drizzle-orm"
+import { type SQL, and, eq, gt, inArray, notExists, or, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { DateTime, Effect, Layer } from "effect"
 import type { SqlError } from "effect/sql/SqlError"
@@ -160,49 +150,10 @@ export const PostgresProcessCollectionQueriesLive = Layer.effect(
       limit?: number,
     ): Effect.Effect<ProcessCollectionRow[], SqlError> =>
       Effect.gen(function* () {
-        // CTE for duration stats - single scan of process_execution table
-        // instead of two correlated subqueries per process row
-        const durationStats = db.$with("duration_stats").as(
-          db
-            .select({
-              processId: schema.processState.processId,
-              minDurationMs:
-                sql<number>`EXTRACT(EPOCH FROM MIN(${schema.processExecution.finishedAt} - ${schema.processExecution.createdAt})) * 1000`.as(
-                  "min_duration_ms",
-                ),
-              maxDurationMs:
-                sql<number>`EXTRACT(EPOCH FROM MAX(${schema.processExecution.finishedAt} - ${schema.processExecution.createdAt})) * 1000`.as(
-                  "max_duration_ms",
-                ),
-            })
-            .from(schema.processExecution)
-            .innerJoin(
-              schema.processState,
-              eq(
-                schema.processExecution.processStateId,
-                schema.processState.id,
-              ),
-            )
-            .where(
-              and(
-                isNotNull(schema.processExecution.finishedAt),
-                eq(schema.processExecution._deleted, false),
-                eq(schema.processState._deleted, false),
-              ),
-            )
-            .groupBy(schema.processState.processId),
-        )
-
-        // Query with raw SQL conversion for updatedAt
-        // Join processItsStartStep view and step table to get start step path and form fields
-        // Inner join ensures only processes with valid start steps are returned
         const baseQuery = db
-          .with(durationStats)
           .select({
             ...metadataFields,
             activeInstances: schema.processItsActiveProcesses.activeProcesses,
-            minDurationMs: durationStats.minDurationMs,
-            maxDurationMs: durationStats.maxDurationMs,
           })
           .from(schema.process)
           .innerJoin(
@@ -220,10 +171,6 @@ export const PostgresProcessCollectionQueriesLive = Layer.effect(
           .leftJoin(
             schema.processItsActiveProcesses,
             eq(schema.process.id, schema.processItsActiveProcesses.id),
-          )
-          .leftJoin(
-            durationStats,
-            eq(schema.process.id, durationStats.processId),
           )
           .where(whereClause)
           .orderBy(sql`updated_at_millis`, schema.process.id)
@@ -248,8 +195,9 @@ export const PostgresProcessCollectionQueriesLive = Layer.effect(
             startStepPath: row.startStepPath ?? "",
             formFieldCount: row.formFieldCount ?? 0,
             activeInstances: row.activeInstances ?? 0,
-            minDurationMs: row.minDurationMs,
-            maxDurationMs: row.maxDurationMs,
+            // Pull supplies sampled business durations; stream events trigger resync.
+            minDurationMs: null,
+            maxDurationMs: null,
           }),
         )
       })

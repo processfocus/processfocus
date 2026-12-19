@@ -3,8 +3,10 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  mkdtempDisposableSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -186,10 +188,22 @@ export const stageDashboardSource = (
   mkdirSync(output, { recursive: true, mode: 0o700 })
   writeFileSync(resolve(output, ".gitignore"), "*\n")
   const stage = dashboardSourceDirectory(root, mode)
+  // Keep only the compiler cache across production builds. Next also stores
+  // encryption keys in .next/cache, which must be fresh on every rebuild.
+  const cache = resolve(stage, "apps/frontend/.next/cache/turbopack")
+  using saved =
+    mode === "production" && existsSync(cache)
+      ? mkdtempDisposableSync(resolve(output, "rebuild-"))
+      : undefined
+  if (saved) renameSync(cache, resolve(saved.path, "turbopack"))
   rmSync(stage, { recursive: true, force: true })
   cpSync(resolve(distribution(), "dashboard-source"), stage, {
     recursive: true,
   })
+  if (saved) {
+    mkdirSync(dirname(cache), { recursive: true })
+    renameSync(resolve(saved.path, "turbopack"), cache)
+  }
   // Resolve through the installed runtime package, including nested npm/Bun
   // dependencies. All links remain inside the consumer's installation.
   for (const name of Object.keys(sourceManifest().dependencies)) {

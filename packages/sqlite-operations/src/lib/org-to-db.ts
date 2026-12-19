@@ -1044,6 +1044,18 @@ export const SqliteDbOperationsLive = Layer.succeed(DbOperations, {
       const db = yield* TypedSqliteDrizzle
       const requestTime = yield* getRequestTime()
 
+      // Project registrations survive import. Retire only the old event
+      // allowlist, preserving enrollment, audiences and grant generation.
+      yield* db
+        .update(schema.oauthClient)
+        .set({
+          workloadTrust: sql`json_remove(${schema.oauthClient.workloadTrust}, '$.events')`,
+          updatedAt: requestTime,
+        })
+        .where(
+          sql`json_extract(${schema.oauthClient.workloadTrust}, '$.owner') = 'project' AND json_type(${schema.oauthClient.workloadTrust}, '$.events') IS NOT NULL`,
+        )
+
       if (currentClientIds.length === 0) {
         // Soft delete all OAuth clients
         yield* db

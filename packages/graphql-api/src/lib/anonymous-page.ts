@@ -1,38 +1,16 @@
 import { Effect, Option, Schema } from "effect"
+import type { SqlError } from "effect/sql/SqlError"
+import type { AuthorizationError } from "@pf/auth-policy"
 import { FormLookupInput, type FormRequestData } from "@pf/form-schema"
 import { InputValidationError, NotAuthorized } from "@pf/graphql-schema"
+import { type Form, normalizePath } from "@pf/process"
 import {
-  type Form,
-  OrganisationProvider,
-  isForm,
-  normalizePath,
-} from "@pf/process"
-import { submitAnonymousPage as executeAnonymousPage } from "@pf/process-execution"
+  submitAnonymousPage as executeAnonymousPage,
+  resolveAnonymousPage,
+} from "@pf/process-execution"
 import { getSchemaAnnotationDeep, getSubmissionFields } from "./resolver-utils"
 import { startFormContext } from "./start-form-context"
 import type { UserContext } from "./types"
-
-/** Capability validation is shared by metadata, lookups, and submission. */
-const resolveAnonymousPage = (address: string) =>
-  Effect.gen(function* () {
-    const { organisation } = yield* OrganisationProvider
-    for (const process of organisation.processes()) {
-      const starts = process.startNodes()
-      const form = starts[0]
-      if (
-        starts.length === 1 &&
-        isForm(form) &&
-        form.anonymousPage?.address === address
-      ) {
-        return { form, config: form.anonymousPage }
-      }
-    }
-    return yield* new NotAuthorized({
-      action: "anonymousPage",
-      resource: "Anonymous Page",
-      message: "This page is not available.",
-    })
-  })
 
 export const anonymousPage = (
   address: string,
@@ -47,7 +25,7 @@ export const anonymousPage = (
     pluginConfiguration: Readonly<Record<string, unknown>>
     defaultValues: Record<string, unknown>
   },
-  NotAuthorized,
+  NotAuthorized | SqlError | AuthorizationError,
   unknown
 > =>
   Effect.gen(function* () {

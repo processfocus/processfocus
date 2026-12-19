@@ -1,4 +1,5 @@
 import { Duration, Effect, Schema } from "effect"
+import { DataClass, classifiedAs } from "@pf/form-schema"
 import { Form, NodeStep, type OrgUnit, Process, type Role } from "@pf/process"
 import {
   deadlineCompleteForm,
@@ -42,7 +43,9 @@ export class DeadlineDemo extends Process {
     const reminder = new NodeStep(started, "Reminder", {
       name: "Record reminder",
       input: (state) => Effect.succeed({ subject: state.subject }),
-      output: { reminderRecorded: Schema.Boolean },
+      output: {
+        reminderRecorded: Schema.Boolean.pipe(classifiedAs(DataClass.Category)),
+      },
       execute: ({ subject }) =>
         Effect.gen(function* () {
           yield* Effect.log("Deadline reminder", { subject })
@@ -75,7 +78,11 @@ export class DeadlineDemo extends Process {
     const managerReminder = new NodeStep(started, "ManagerReminder", {
       name: "Record manager reminder",
       input: (state) => Effect.succeed({ subject: state.subject }),
-      output: { managerReminderRecorded: Schema.Boolean },
+      output: {
+        managerReminderRecorded: Schema.Boolean.pipe(
+          classifiedAs(DataClass.Category),
+        ),
+      },
       execute: ({ subject }) =>
         Effect.log("Manager deadline reminder", { subject }).pipe(
           Effect.as({ managerReminderRecorded: true }),

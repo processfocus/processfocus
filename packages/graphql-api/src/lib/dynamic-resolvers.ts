@@ -30,6 +30,7 @@ import { completeTodo, startProcess } from "@pf/process-execution"
 import { checkProviderUserTargetFields } from "@pf/process-execution/authorization"
 import { presentListActors } from "./actor-presentation"
 import {
+  checkFormLookupField,
   checkListAuthorization,
   checkListCreateAuthorization,
   checkListDeleteAuthorization,
@@ -455,6 +456,7 @@ const createLookupQueryResolver = (
 
       const filter = args.input["filter"] ?? ""
       const field = getSubmissionFields(form.output)[fieldName]
+      yield* checkFormLookupField(context, form, fieldName, field)
       const metadata = field
         ? Option.getOrUndefined(getSchemaAnnotationDeep(field, FormLookupInput))
         : undefined

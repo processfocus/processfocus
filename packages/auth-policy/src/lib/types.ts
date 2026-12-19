@@ -1,3 +1,5 @@
+import type { ServiceAccountSession, WorkloadGrants } from "@pf/auth-session"
+
 /**
  * Implements the schema.cedarschema entity schema as typescript.
  */
@@ -51,6 +53,12 @@ export interface DelegationPrincipalType extends ProviderUserPrincipalType {
 
 export type UserPrincipal = ProviderUserPrincipalType | DelegationPrincipalType
 
+export const isUserPrincipal = (
+  principal: UserPrincipal | ServiceAccountPrincipalType,
+): principal is UserPrincipal =>
+  principal.uid.type === "PF::ProviderUser" ||
+  principal.uid.type === "PF::Delegation"
+
 /** Trusted owner facts must be resolved by the accepting authentication boundary.
  * The immutable id identifies the Delegation, never its mutable display name.
  */
@@ -81,12 +89,12 @@ export class DelegationPrincipal implements DelegationPrincipalType {
   }
 }
 
-/**
- * Resource for login authorization check
- * Represents the application being accessed
- */
+/** Resource identity and trusted attributes supplied by the protected boundary. */
 export interface Resource {
-  readonly uid: EntityRef // type: "PF::Application"
+  readonly uid: EntityRef
+  readonly attrs?: Readonly<
+    Record<string, boolean | string | { readonly __entity: EntityRef }>
+  >
   readonly parents?: readonly EntityRef[]
 }
 
@@ -291,6 +299,15 @@ export class Step implements StepResource {
   }
 }
 
+/** The registered starting Step identifies the page, never its address. */
+export class AnonymousPagePrincipal {
+  readonly uid: EntityRef
+
+  constructor(readonly pageStepPath: string) {
+    this.uid = { type: "PF::AnonymousPage", id: pageStepPath }
+  }
+}
+
 export class TriggerPrincipal {
   readonly uid: EntityRef
 
@@ -298,6 +315,16 @@ export class TriggerPrincipal {
     this.uid = { type: "PF::Trigger", id: triggerId }
   }
 }
+
+export const isGeneratedStartPrincipal = (
+  principal:
+    | UserPrincipal
+    | ServiceAccountPrincipalType
+    | PublicLinkPrincipalType
+    | AnonymousPagePrincipal
+    | TriggerPrincipal,
+): principal is AnonymousPagePrincipal | TriggerPrincipal =>
+  "triggerId" in principal || "pageStepPath" in principal
 
 export interface PublicLinkPrincipalType {
   readonly uid: EntityRef // type: "PF::PublicLink"
@@ -410,6 +437,54 @@ export class RoleRef implements RoleResource {
   }
 }
 
+interface FederatedEvidence {
+  readonly authorityVersion: string | undefined
+  readonly oauthScope: NonNullable<
+    ServiceAccountSession["workload"]
+  >["oauthScope"]
+  readonly grants: WorkloadGrants | undefined
+}
+
+// The runtime and org.js bundle this module separately but share a realm.
+// Organisation authors are inside the deployment trust boundary (see
+// docs/adr/0002-trusted-public-form-branding-html.md). All code in this
+// realm must be trusted because it can write workload evidence to the maps.
+// Only protected acceptance should attach evidence;
+// request data and serialized copies cannot supply the original object identity.
+// Bump the key version for incompatible evidence shapes.
+const evidenceKey = Symbol.for("@pf/auth-policy/verifiedWorkloads/v1")
+const registry: typeof globalThis & {
+  [evidenceKey]?: {
+    verifiedSessions: WeakMap<ServiceAccountSession, FederatedEvidence>
+    verifiedPrincipals: WeakMap<EntityRef, FederatedEvidence>
+  }
+} = globalThis
+registry[evidenceKey] ??= {
+  verifiedSessions: new WeakMap(),
+  // Replication spreads principals but retains their UID object.
+  verifiedPrincipals: new WeakMap(),
+}
+const { verifiedSessions, verifiedPrincipals } = registry[evidenceKey]
+
+export function acceptedWorkloadSession<T extends ServiceAccountSession>(
+  session: T,
+  grants?: WorkloadGrants,
+): T {
+  const accepted = { ...session }
+  if (session.workload) {
+    verifiedSessions.set(accepted, {
+      authorityVersion: session.workload.deploymentAuthorityVersion,
+      oauthScope: grants ? session.workload.oauthScope : undefined,
+      grants,
+    })
+  }
+  return accepted
+}
+
+export const federatedEvidence = (principal: {
+  readonly uid: EntityRef
+}): FederatedEvidence | undefined => verifiedPrincipals.get(principal.uid)
+
 /**
  * ServiceAccount principal for authorization checks
  * Used for machine-to-machine authentication (e.g., CI systems)
@@ -427,6 +502,18 @@ export interface ServiceAccountPrincipalType {
 export class ServiceAccountPrincipal implements ServiceAccountPrincipalType {
   readonly uid: EntityRef
   readonly roles: RoleEntity[]
+
+  /** Pass the exact object returned by protected acceptance. A spread or
+   * re-decoded session loses its verified evidence and must be checked again. */
+  static fromSession(session: ServiceAccountSession): ServiceAccountPrincipal {
+    const principal = new ServiceAccountPrincipal(
+      session.clientId,
+      session.roles,
+    )
+    const evidence = verifiedSessions.get(session)
+    if (evidence) verifiedPrincipals.set(principal.uid, evidence)
+    return principal
+  }
 
   constructor(id: string, roles: readonly string[] = []) {
     this.uid = { type: "PF::ServiceAccount", id }
@@ -471,12 +558,15 @@ export class GraphQLField implements GraphQLFieldResource {
  * These map to Cedar actions defined in schema.cedarschema that target Application.
  */
 export type FeatureAction =
+  | "cleanupDemoE2e"
   | "administerUsers"
   | "administerOAuthProviders"
   | "administerProjectStageConfig"
   | "recoverProviderUser"
   | "databaseShell"
   | "databaseTransfer"
+  | "startDatabaseDownload"
+  | "requestDatabaseUploadUrl"
   | "showProcessState"
   | "viewAuthorization"
 

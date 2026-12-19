@@ -1,6 +1,7 @@
 import { Schema } from "effect"
 import {
   BooleanField,
+  DataClass,
   LookupField,
   NumberFieldFrom,
   NumberFromString,
@@ -13,6 +14,7 @@ import {
 export const purchaseRequestForm = Schema.Struct({
   referenceOrderId: Schema.optional(
     LookupField({
+      classification: DataClass.RecordId,
       label: "Reference purchase order",
       mode: "server",
     }),
@@ -22,19 +24,31 @@ export const purchaseRequestForm = Schema.Struct({
       Schema.Trim.check(
         Schema.isMinLength(1, { message: "Enter an item to purchase" }),
       ),
-      { label: "Item" },
+      { classification: DataClass.FreeText, label: "Item" },
     ),
     value: NumberFieldFrom(
       NumberFromString.check(
         Schema.isGreaterThan(0, { message: "Value must be greater than zero" }),
       ),
-      { label: "Value" },
+      { classification: DataClass.Quantity, label: "Value" },
     ),
   }),
 })
 
 export const purchaseApprovalForm = Schema.Struct({
-  item: TextField({ label: "Item to approve", readOnly: true }),
-  cost: TextField({ label: "Cost", readOnly: true }),
-  check: BooleanField({ label: "I approve", required: true }),
+  item: TextField({
+    classification: DataClass.FreeText,
+    label: "Item to approve",
+    readOnly: true,
+  }),
+  cost: TextField({
+    classification: DataClass.FreeText,
+    label: "Cost",
+    readOnly: true,
+  }),
+  check: BooleanField({
+    classification: DataClass.Category,
+    label: "I approve",
+    required: true,
+  }),
 })

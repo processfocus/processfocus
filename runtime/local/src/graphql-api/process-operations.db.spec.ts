@@ -43,6 +43,7 @@ import {
   LocalCedarConfigDefault,
 } from "@pf/auth-local-cedar"
 import {
+  AnonymousPagePrincipal,
   Step as AuthStep,
   AuthorizationService,
   TriggerPrincipal,
@@ -106,6 +107,7 @@ import {
   ConditionEvaluator,
   Form,
   FormSubmissionError,
+  List,
   NodeStep,
   OrgUnit,
   Organisation,
@@ -114,18 +116,26 @@ import {
   ProcessTrigger,
   Role,
   SystemStepExecutor,
+  cronTriggers,
   makeConditionEvaluator,
   makeSystemStepExecutor,
   normalizePath,
   pathToPascalCase,
 } from "@pf/process"
 import {
+  acceptScheduledEvent,
   completeTodo,
   completeTodoFromChat,
   inspectTodoForm,
+  resolveAnonymousPage,
   startProcess as startProcessCommand,
   startTriggeredProcess,
 } from "@pf/process-execution"
+import {
+  buildCronExecutionId,
+  getCronBindingFingerprint,
+  getCronScheduleFingerprint,
+} from "@pf/process-execution/cron"
 import {
   recoverPendingExternalCompletionEnqueues,
   recoverTriggerStarts,
@@ -294,7 +304,8 @@ const makeAuthorizationLayer = ({
         principal.uid.type !== "PF::PublicLink" || canCompletePublicTodo,
       ),
     canModifyField: () => Effect.succeed(canModifyField),
-    canActOnBehalfOf: () => Effect.succeed(canActOnBehalfOf),
+    canActOnBehalfOf: (_, _target, action) =>
+      Effect.succeed(action === "selectSelf" || canActOnBehalfOf),
   })
 
 const makeServiceAccountContext = (
@@ -325,7 +336,7 @@ const makeServiceAccountContext = (
   userId: "ci-client",
 })
 
-it("authorizes generated GraphQL mutations on the actual Step and Todo", async () => {
+it("authorizes GraphQL form reads and generated mutations on the actual Step and Todo", async () => {
   const db = sqliteDbCase
   const seed = makeOverlappingTodoOrganisation("process-permission")
   const lookupProcess = new Process(seed.org, "lookup", {
@@ -336,6 +347,7 @@ it("authorizes generated GraphQL mutations on the actual Step and Todo", async (
   const lookupForm = new Form(lookupProcess, "Select", {
     role,
     form: () => ({
+      requestedFor: ProviderUserField(),
       area: LookupField({ label: "Area" }),
       city: LookupField({ label: "City" }),
     }),
@@ -345,6 +357,16 @@ it("authorizes generated GraphQL mutations on the actual Step and Todo", async (
     .dependsOn([lookupForm.lookups.area])
     .setQuery(() => Effect.succeed([{ value: "city", label: "City" }]))
   lookupProcess.start(lookupForm).end()
+  new List(seed.org, "requests", {
+    name: "Requests",
+    roles: [role],
+    output: { id: Schema.String },
+    query: () => Effect.succeed({ items: [], totalCount: 0 }),
+    create: {
+      form: () => ({ requestedFor: ProviderUserField() }),
+      submit: ({ requestedFor }) => Effect.succeed(requestedFor),
+    },
+  })
   const cron = new Process(seed.org, "nightly", {
     name: "Nightly",
     purpose: "Check the retained cron field gate",
@@ -375,9 +397,22 @@ it("authorizes generated GraphQL mutations on the actual Step and Todo", async (
     .map((name) => `PF::GraphQLField::"Mutation.${name}"`)
     .join(", ")
   const policies = `
+    permit (principal == PF::ProviderUser::"delegate@example.com", action == PF::Action::"complete", resource is PF::Step)
+    when { context has todoId && context has assignedTo && context.assignedTo == PF::ProviderUser::"assignee@example.com" };
+    forbid (principal == PF::ProviderUser::"blocked@example.com", action == PF::Action::"complete", resource is PF::Step)
+    when { context has todoId };
     permit (principal is PF::ServiceAccount, action == PF::Action::"complete", resource is PF::Step)
-    when { [PF::ServiceAccount::"domain-only", PF::ServiceAccount::"domain-denied"].contains(principal) && [${completeGrants}].contains(resource) }
+    when {
+      [PF::ServiceAccount::"domain-only", PF::ServiceAccount::"domain-denied"].contains(principal) &&
+      [${completeGrants}].contains(resource) &&
+      context has graphql && context.graphql.caller == "client" &&
+      context.graphql.kind == "mutation" &&
+      ["Mutation.${start}", "Mutation.${complete}", "Mutation.${lookupProcess.startMutationName()}"].contains(context.graphql.field)
+    }
     unless { context has assignedTo };
+    permit (principal in PF::Role::"/Reader", action == PF::Action::"create", resource == PF::List::"/requests");
+    permit (principal == PF::ServiceAccount::"domain-only", action == PF::Action::"actOnBehalfOf", resource == PF::ProviderUser::"employee@example.com")
+    when { resource has roles && resource.roles.contains(PF::Role::"${seed.rolePath}") && resource has orgUnit && resource.orgUnit == PF::OrgUnit::"${seed.orgUnitPath}" };
     permit (principal == PF::ServiceAccount::"field-only", action == PF::Action::"mutation", resource is PF::GraphQLField)
     when { [${mutationFields}].contains(resource) };
     forbid (principal == PF::ServiceAccount::"domain-denied", action == PF::Action::"complete", resource is PF::Step);
@@ -399,7 +434,13 @@ it("authorizes generated GraphQL mutations on the actual Step and Todo", async (
   )
   const orgLayer = OrganisationProviderTest(seed.org)
   const runtime = ManagedRuntime.make(
-    Layer.mergeAll(db.layer, cedar, orgLayer, makeQueueLayer([], true)),
+    Layer.mergeAll(
+      db.layer,
+      NodeFileSystem.layer,
+      cedar,
+      orgLayer,
+      makeQueueLayer([], true),
+    ),
   )
   try {
     const { todoId, executionId, flowId, assignee } = await runtime.runPromise(
@@ -411,8 +452,10 @@ it("authorizes generated GraphQL mutations on the actual Step and Todo", async (
           processPath: seed.processPath,
           startStepPath: seed.startStepPath,
           todoStepPath: seed.givenNameStepPath,
+          state: { givenName: "Private" },
         })
         const assignee = yield* db.ensureProviderUser({
+          id: "pu-assignee",
           email: "assignee@example.com",
           rolePaths: [seed.rolePath],
           orgUnitPath: seed.orgUnitPath,
@@ -435,14 +478,33 @@ it("authorizes generated GraphQL mutations on the actual Step and Todo", async (
         ),
       ),
     )
+    const system = await runtime.runPromise(systemSchema)
     const typeDefs = `scalar DateTimeISO
+        scalar JSON
+        type FormMetadata { requestData: JSON }
         directive @auth(tag: String) on FIELD_DEFINITION
-        type Query { ready: Boolean }
+        input ListSortInput { field: String! }
+        type Query {
+          formMetadata(stepPath: String!, todoId: ID): FormMetadata
+          lookupSuggestions(stepPath: String!, field: String!): [LookupItem!]!
+          lookupSelection(stepPath: String!, field: String!, value: String!, listCreate: Boolean): LookupItem
+        }
         type LookupItem { value: String!, label: String! }
         ${generated.typeDefs}`
     const executor = createResolverExecutor(runtime)
     const schema = transformSchemaWithAuthDirective(
-      createSchema<UserContext>({ typeDefs, resolvers: generated.resolvers }),
+      createSchema<UserContext>({
+        typeDefs,
+        resolvers: {
+          ...generated.resolvers,
+          Query: {
+            ...generated.resolvers.Query,
+            formMetadata: system.resolvers.Query?.["formMetadata"],
+            lookupSuggestions: system.resolvers.Query?.["lookupSuggestions"],
+            lookupSelection: system.resolvers.Query?.["lookupSelection"],
+          },
+        },
+      }),
       executor,
     )
     expect(() =>
@@ -462,16 +524,16 @@ it("authorizes generated GraphQL mutations on the actual Step and Todo", async (
     ).toThrow(
       `@processPermission on Mutation.${start} requires a generated process command resolver`,
     )
-    const machine = (clientId: string): UserContext => {
+    const machine = (clientId: string, userId = clientId): UserContext => {
       const context = makeServiceAccountContext(seed.rolePath, seed.orgUnitPath)
       return {
         ...context,
         _userDetails: { by: clientId, id: null },
-        userId: clientId,
+        userId,
         jwt: {
           ...context.jwt!,
           sub: clientId,
-          properties: { userId: clientId, clientId, roles: [] },
+          properties: { userId, clientId, roles: [] },
         },
       }
     }
@@ -517,13 +579,16 @@ it("authorizes generated GraphQL mutations on the actual Step and Todo", async (
     ).toBe("NotAuthorized")
     await expectPending()
 
-    const assign = (assignedToProviderUserId: string | null) =>
+    const assign = (
+      assignedToProviderUserId: string | null,
+      correctionRequiredAt: DateTime.Utc | null = null,
+    ) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* TypedSqliteDrizzle
           yield* sql
             .update(sqliteSchema.toDo)
-            .set({ assignedToProviderUserId })
+            .set({ assignedToProviderUserId, correctionRequiredAt })
             .where(eq(sqliteSchema.toDo.id, todoId))
         }),
       )
@@ -539,8 +604,63 @@ it("authorizes generated GraphQL mutations on the actual Step and Todo", async (
     expect(
       (await execute(completion, employee)).errors?.[0]?.extensions?.["code"],
     ).toBe("NotAuthorized")
+    const metadata = (
+      actor: string | UserContext,
+      stepPath = seed.givenNameStepPath,
+      id = todoId,
+    ) =>
+      execute(
+        `{ formMetadata(stepPath: "${stepPath}", todoId: "${id}") { requestData } }`,
+        typeof actor === "string"
+          ? makeContext(actor, seed.rolePath, seed.orgUnitPath)
+          : actor,
+      )
+    for (const email of ["assignee@example.com", "delegate@example.com"]) {
+      expect((await metadata(email)).data).toMatchObject({
+        formMetadata: {
+          requestData: { originalValues: { givenName: "Private" } },
+        },
+      })
+    }
+    const denied = await metadata("employee@example.com")
+    expect(denied.data).toEqual({ formMetadata: null })
+    expect(denied.errors?.[0]?.extensions["code"]).toBe("NotAuthorized")
+    for (const result of [
+      await metadata("assignee@example.com", seed.familyNameStepPath),
+      await metadata("employee@example.com", seed.givenNameStepPath, "missing"),
+    ]) {
+      expect(result.data).toEqual(denied.data)
+      expect(result.errors?.[0]?.message).toBe(denied.errors?.[0]?.message)
+    }
     await expectPending()
+    await assign(assignee, employee._requestTime)
+    expect((await metadata("assignee@example.com")).data).toEqual(denied.data)
     await assign(null)
+    expect((await metadata("blocked@example.com")).data).toEqual(denied.data)
+    if (!employee.jwt || !("email" in employee.jwt.properties))
+      throw new Error("Missing provider user fixture")
+    const viewer: UserContext = {
+      ...employee,
+      jwt: {
+        ...employee.jwt,
+        type: "providerUser",
+        properties: {
+          ...employee.jwt.properties,
+          delegation: {
+            id: "dlg-view",
+            generationId: "dsg-view",
+            name: "viewer",
+            expiresAt: 1_900_000_000_000,
+            viewOnly: true,
+          },
+        },
+      },
+    }
+    expect((await metadata(viewer)).data?.["formMetadata"]).toBeTruthy()
+    expect(
+      (await execute(completion, viewer)).errors?.[0]?.extensions["code"],
+    ).toBe("NotAuthorized")
+    await expectPending()
     expect((await execute(completion, domain)).data).toEqual({
       [complete]: { stepPath: seed.givenNameStepPath },
     })
@@ -564,6 +684,74 @@ it("authorizes generated GraphQL mutations on the actual Step and Todo", async (
     ).toEqual({
       [complete]: { stepPath: seed.givenNameStepPath },
     })
+
+    const reader = makeContext(
+      "assignee@example.com",
+      "/Reader",
+      seed.orgUnitPath,
+    )
+    const target = { value: "pu-assignee", label: "assignee@example.com" }
+    const choices = `{ lookupSuggestions(stepPath: "/lookup/Select", field: "requestedFor") { value label }
+      own: lookupSelection(stepPath: "/requests", listCreate: true, field: "requestedFor", value: "pu-assignee") { value label }
+      other: lookupSelection(stepPath: "/requests", listCreate: true, field: "requestedFor", value: "employee@example.com") { value label }
+      missing: lookupSelection(stepPath: "/requests", listCreate: true, field: "requestedFor", value: "absent") { value label } }`
+    const suggestions = await execute(choices, reader)
+    expect(suggestions.errors).toBeUndefined()
+    expect(suggestions.data).toEqual({
+      lookupSuggestions: [target],
+      own: target,
+      other: null,
+      missing: null,
+    })
+    const noMatch = makeContext(
+      "unknown@example.com",
+      "/Reader",
+      seed.orgUnitPath,
+    )
+    expect((await execute(choices, noMatch)).data).toEqual({
+      lookupSuggestions: [],
+      own: null,
+      other: null,
+      missing: null,
+    })
+    const submit = (value: string, actor: UserContext) =>
+      execute(
+        `mutation { ${lookupProcess.startMutationName()}(input: { area: "north", city: "city", requestedFor: "${value}" }) { executionId } }`,
+        actor,
+      )
+    const client = machine("domain-only", "assignee@example.com")
+    const rejected = await submit("assignee@example.com", client)
+    expect(rejected.errors?.[0]?.extensions).toMatchObject({
+      code: "NotAuthorized",
+      action: "actOnBehalfOf",
+    })
+    expect(JSON.stringify(rejected)).not.toContain("assignee@example.com")
+    expect(
+      (await submit("employee@example.com", client)).errors,
+    ).toBeUndefined()
+    expect((await submit("pu-assignee", reader)).errors).toBeUndefined()
+    const create = `mutation { createListItemRequests(input: { requestedFor: "assignee@example.com" }) }`
+    expect((await execute(create, reader)).data).toEqual({
+      createListItemRequests: "assignee@example.com",
+    })
+    await runtime.runPromise(
+      Effect.gen(function* () {
+        const sql = yield* TypedSqliteDrizzle
+        yield* sql
+          .update(sqliteSchema.providerUserRole)
+          .set({ _deleted: true })
+          .where(eq(sqliteSchema.providerUserRole.providerUserId, assignee))
+      }),
+    )
+    for (const result of [
+      await submit("pu-assignee", reader),
+      await execute(create, reader),
+    ]) {
+      expect(result.errors?.[0]?.extensions).toMatchObject({
+        code: "NotAuthorized",
+        action: "actOnBehalfOf",
+      })
+    }
 
     const cronMutation = `mutation { ${cron.startMutationName()} { executionId } }`
     expect(
@@ -1471,6 +1659,342 @@ const seedTwoProcessStartOrganisation = <R>(
     return { ...seed, firstProcessId, secondProcessId }
   })
 
+it("admits Weekly Access Review occurrences under current Cedar and converges with scheduler starts", async () => {
+  const seed = makeEmbeddedStartOrganisation(uniqueSuffix())
+  const { org } = seed
+  const operations = new OrgUnit(org, "operations", {
+    name: "Operations",
+    type: "department",
+  })
+  let rejectReceipt = false
+  const register = (
+    stepName: string,
+    hour = 9,
+    owner = operations,
+    inheritZone = false,
+  ) => {
+    const model = new Process(owner, "weekly-access-review", {
+      name: "Weekly Access Review",
+      purpose: "Review access",
+      validateActivation: ({ kind }) =>
+        kind === "receipt" && rejectReceipt
+          ? Effect.fail(
+              new FormSubmissionError({
+                field: "",
+                message: "Receipt rejected",
+              }),
+            )
+          : Effect.void,
+      cron: {
+        type: "weekly",
+        weekday: "monday",
+        ...(inheritZone ? {} : { timeZone: "Pacific/Auckland" }),
+        at: { hour, minute: 0 },
+      },
+    })
+    const start = model.start(
+      new NodeStep(model, stepName, {
+        input: () => Effect.void,
+        output: {},
+        execute: () => Effect.succeed({}),
+      }),
+    )
+    start.end()
+    return start
+  }
+  const start = register("Check")
+  expect(
+    () => new ProcessTrigger(org, { type: "cron", name: "other", start }),
+  ).toThrow("reserved")
+  const processPath = "/operations/weekly-access-review"
+  const triggerId = "cron:%2Foperations%2Fweekly-access-review"
+  const principal = new TriggerPrincipal(triggerId)
+  const target = {
+    processPath,
+    stepPath: `${processPath}/Check`,
+    startsProcess: true,
+    rolePath: null,
+  }
+  // Production monitor contract, independently of runtime manifest serialization.
+  const event = {
+    scheduleFingerprint:
+      "c30af0ef58a3f97c88a74e002f271315477bce727a91fca21111b86b3ecc0cc0",
+    scheduledFor: "2026-08-02T21:00:00Z",
+  }
+  const expected = "pex-6a6fafd0-c30a-40ef-98a3-f97c88a74e00"
+  const cedar = (...files: string[]) =>
+    LocalCedarAuthorizationLive.pipe(
+      Layer.provide(organisationCedarConfig(org, files, [])),
+      Layer.fresh,
+    )
+  await runDbEffect(
+    sqliteDbCase,
+    [],
+    Effect.gen(function* () {
+      yield* sqliteDbCase.storeOrganisation(org)
+      const fs = yield* FileSystem.FileSystem
+      const dir = yield* fs.makeTempDirectoryScoped()
+      const policy = `${dir}/operators.cedar`
+      const denial = `${dir}/deny.cedar`
+      yield* fs.writeFileString(
+        policy,
+        'permit(principal == PF::ProviderUser::"operator@example.com", action in [PF::Action::"view",PF::Action::"restart"], resource is PF::Execution);',
+      )
+      yield* fs.writeFileString(
+        denial,
+        `forbid(principal == PF::Trigger::"${triggerId}", action == PF::Action::"complete", resource);`,
+      )
+      const queue = yield* QueueService
+      const deliver = Effect.gen(function* () {
+        const job = Option.getOrThrow(
+          yield* queue.rawClaim(TRIGGER_START_QUEUE, Duration.minutes(5)),
+        )
+        const execute = jobHandler(triggerStartHandler).execute(job)
+        yield* Effect.all([execute, execute], { concurrency: 2 })
+        yield* queue.acknowledge(job.jobId, job.receipt)
+      })
+      const accept = acceptScheduledEvent(event)
+      for (const invalid of [
+        { ...event, scheduledFor: "2026-08-02T21:01:00Z" },
+        { ...event, scheduledFor: "2026-02-30T21:00:00Z" },
+        { ...event, scheduleFingerprint: "a".repeat(64) },
+        { ...event, startMutationName: "startOther" },
+      ])
+        expect(yield* Effect.flip(acceptScheduledEvent(invalid))).toBe(
+          "binding",
+        )
+      expect(yield* Effect.all([accept, accept], { concurrency: 2 })).toEqual([
+        expected,
+        expected,
+      ])
+      yield* Effect.gen(function* () {
+        const auth = yield* AuthorizationService
+        const allowed = auth.canCompleteStep(principal, new AuthStep(target))
+        expect(yield* allowed).toBe(true)
+        expect(
+          yield* auth.canCompleteStep(principal, new AuthStep(target), {
+            todoId: "existing",
+          }),
+        ).toBe(false)
+        expect(
+          yield* auth.canCompleteStep(
+            principal,
+            new AuthStep({ ...target, stepPath: `${processPath}/Other` }),
+          ),
+        ).toBe(false)
+        const { page, retry } = yield* triggerQueries(seed, expected)
+        yield* deliver.pipe(Effect.provide(cedar(policy, denial)))
+        expect(yield* page()).toMatchObject({
+          nodes: [],
+          triggerStarts: [
+            {
+              id: expected,
+              triggerId,
+              status: "Failed",
+              error: expect.stringContaining("Cedar"),
+            },
+          ],
+        })
+        expect(yield* retry("operator")).toBe(true)
+        yield* deliver
+        yield* accept
+        expect(yield* queue.rawClaim(TRIGGER_START_QUEUE)).toEqual(
+          Option.none(),
+        )
+        const eventReference = "2026-08-02T21:00:00.000Z"
+        expect(yield* page()).toMatchObject({
+          nodes: [{ id: expected }],
+          triggerStarts: [
+            {
+              id: expected,
+              triggerId,
+              eventReference,
+              status: "Started",
+              executionId: expected,
+              retryCount: 1,
+            },
+          ],
+        })
+        const db = yield* TypedSqliteDrizzle
+        const [execution] = yield* db
+          .select()
+          .from(sqliteSchema.processExecution)
+        expect(execution?.createdBy).toBe(
+          `pf:trigger:${JSON.stringify({ triggerId, eventReference })}`,
+        )
+        expect(
+          (yield* sqliteDbCase.getProcessStateByExecutionId(expected))?.state,
+        ).toEqual({})
+        const schedulerId = "usr-scheduler"
+        yield* db.insert(sqliteSchema.user).values({
+          id: schedulerId,
+          provider: "client_credentials",
+          sub: "scheduler",
+        })
+        const legacy = (executionId: string) =>
+          startProcessCommand({
+            processPath,
+            executionId,
+            identity: {
+              session: { clientId: "scheduler", userId: schedulerId },
+              userId: schedulerId,
+            },
+          }).pipe(
+            Effect.provideService(UserDetails, {
+              by: schedulerId,
+              id: schedulerId,
+            }),
+          )
+        expect((yield* legacy(expected)).deduplicated).toBe(true)
+        const next = yield* acceptScheduledEvent({
+          ...event,
+          scheduledFor: "2026-08-09T21:00:00Z",
+        })
+        expect((yield* legacy(next)).deduplicated).toBe(false)
+        const legacyRun = db
+          .select()
+          .from(sqliteSchema.processExecution)
+          .where(eq(sqliteSchema.processExecution.id, next))
+        rejectReceipt = true
+        yield* deliver
+        expect((yield* page()).triggerStarts).toContainEqual(
+          expect.objectContaining({
+            id: next,
+            status: "Failed",
+            canRetry: true,
+            executionId: null,
+          }),
+        )
+        expect((yield* legacyRun)[0]?.createdBy).toBe(schedulerId)
+        rejectReceipt = false
+        const nextQueries = yield* triggerQueries(seed, next)
+        expect(yield* nextQueries.retry("operator")).toBe(true)
+        yield* deliver
+        expect((yield* legacyRun)[0]?.createdBy).toBe(
+          `pf:trigger:${JSON.stringify({ triggerId, eventReference: "2026-08-09T21:00:00.000Z" })}`,
+        )
+        expect((yield* page()).triggerStarts).toContainEqual(
+          expect.objectContaining({
+            id: next,
+            status: "Started",
+            executionId: next,
+          }),
+        )
+        expect((yield* page()).nodes).toHaveLength(2)
+        const fresh = yield* acceptScheduledEvent({
+          ...event,
+          scheduledFor: "2026-08-16T21:00:00Z",
+        })
+        yield* deliver
+        expect((yield* page()).triggerStarts).toContainEqual(
+          expect.objectContaining({
+            id: fresh,
+            status: "Started",
+            executionId: fresh,
+          }),
+        )
+        const pendingEvent = {
+          ...event,
+          scheduledFor: "2026-08-23T21:00:00Z",
+        }
+        const pending = yield* acceptScheduledEvent(pendingEvent)
+        operations.node.tryRemoveChild("weekly-access-review")
+        const reloaded = Effect.gen(function* () {
+          const current = yield* AuthorizationService
+          return yield* current.canCompleteStep(principal, new AuthStep(target))
+        })
+        expect(yield* reloaded.pipe(Effect.provide(cedar()))).toBe(false)
+        expect(yield* Effect.flip(accept)).toBe("binding")
+        register("Check", 10)
+        expect(yield* reloaded.pipe(Effect.provide(cedar()))).toBe(true)
+        expect(yield* Effect.flip(accept)).toBe("binding")
+        operations.node.tryRemoveChild("weekly-access-review")
+        register("Replacement")
+        const changedStep = yield* Effect.result(
+          acceptScheduledEvent(pendingEvent),
+        )
+        yield* deliver.pipe(Effect.provide(cedar()))
+        expect((yield* page()).triggerStarts).toContainEqual(
+          expect.objectContaining({
+            id: pending,
+            status: "Failed",
+            error: expect.stringContaining("binding"),
+          }),
+        )
+        expect((yield* page()).nodes).toHaveLength(3)
+
+        // Both zones have the same offset in December. An instant check alone
+        // cannot distinguish this reload from the admitted schedule.
+        operations.node.tryRemoveChild("weekly-access-review")
+        register("Check", 9, operations, true)
+        const london = new Organisation({
+          name: "Reloaded",
+          timeZone: "Europe/London",
+        })
+        register(
+          "Check",
+          9,
+          new OrgUnit(london, "operations", {
+            name: "Operations",
+            type: "department",
+          }),
+          true,
+        )
+        const entry = cronTriggers(org)[0]!.entry
+        const winter = {
+          scheduleFingerprint: getCronBindingFingerprint(entry, org.timeZone),
+          scheduledFor: "2026-12-14T09:00:00Z",
+        }
+        const winterId = yield* acceptScheduledEvent(winter)
+        expect(winterId).toBe(
+          buildCronExecutionId(
+            winter.scheduledFor,
+            getCronScheduleFingerprint(entry),
+          ),
+        )
+        const reload = OrganisationProviderTest(london)
+        yield* deliver.pipe(Effect.provide(reload))
+        expect((yield* page()).triggerStarts).toContainEqual(
+          expect.objectContaining({
+            id: winterId,
+            status: "Failed",
+            error: expect.stringContaining("binding"),
+            executionId: null,
+          }),
+        )
+        expect(
+          yield* Effect.flip(
+            acceptScheduledEvent(winter).pipe(Effect.provide(reload)),
+          ),
+        ).toBe("binding")
+        const changedZone = yield* Effect.result(
+          acceptScheduledEvent({
+            ...winter,
+            scheduleFingerprint: getCronBindingFingerprint(
+              entry,
+              london.timeZone,
+            ),
+          }).pipe(Effect.provide(reload)),
+        )
+        expect([changedStep, changedZone]).toMatchObject([
+          { failure: "binding" },
+          { failure: "binding" },
+        ])
+      }).pipe(Effect.provide(cedar(policy)))
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(triggerQueue("sqlite")),
+      Effect.provide(
+        ExecutionCollectionOpsLive.pipe(
+          Layer.provide(SlaCalculationServiceLive),
+        ),
+      ),
+      Effect.provide(OrganisationProviderTest(org)),
+      Effect.provide(NodeFileSystem.layer),
+    ),
+  )
+})
+
 it("accepts initial state rather than future output for a System Step trigger", async () => {
   const org = new Organisation({ name: "Trigger input" })
   const process = new Process(org, "Lookup", {
@@ -1511,6 +2035,81 @@ it("accepts initial state rather than future output for a System Step trigger", 
     LocalCedarAuthorizationLive.pipe(
       Layer.provide(organisationCedarConfig(org, [], [])),
     ),
+  )
+})
+
+it("isolates Anonymous Page starts and drops a removed registration on reload", async () => {
+  const org = new Organisation({ name: "Pages" })
+  const role = new Role(org, "Staff")
+  const page = (id: string, address: string) => {
+    const process = new Process(org, id, {
+      name: id,
+      purpose: "Collect requests",
+    })
+    process
+      .start(
+        new Form(process, "Submit", {
+          role,
+          form: Schema.Struct({}),
+          anonymousPage: { address, afterSubmit: "restart" },
+        }),
+      )
+      .end()
+    return process
+  }
+  const requests = page("Requests", "first")
+  page("Feedback", "second")
+  const principal = new AnonymousPagePrincipal("/Requests/Submit")
+  const target = {
+    processPath: "/Requests",
+    stepPath: "/Requests/Submit",
+    rolePath: "/Staff",
+    startsProcess: true,
+  }
+  const step = new AuthStep(target)
+  const cedar = () =>
+    LocalCedarAuthorizationLive.pipe(
+      Layer.provide(organisationCedarConfig(org, [], [])),
+      Layer.fresh,
+    )
+  await runDbEffect(
+    sqliteDbCase,
+    [],
+    Effect.gen(function* () {
+      yield* sqliteDbCase.storeOrganisation(org)
+      const auth = yield* AuthorizationService
+      expect((yield* resolveAnonymousPage("first")).stepPath).toBe(
+        target.stepPath,
+      )
+      expect(yield* auth.canCompleteStep(principal, step)).toBe(true)
+      expect(
+        yield* auth.canCompleteStep(principal, step, { todoId: "todo" }),
+      ).toBe(false)
+      expect(
+        yield* auth.canCompleteStep(
+          principal,
+          new AuthStep({ ...target, startsProcess: false }),
+        ),
+      ).toBe(false)
+      expect(
+        yield* auth.canCompleteStep(
+          principal,
+          new AuthStep({
+            ...target,
+            processPath: "/Feedback",
+            stepPath: "/Feedback/Submit",
+          }),
+        ),
+      ).toBe(false)
+      org.node.tryRemoveChild(requests.node.id)
+      expect(
+        yield* resolveAnonymousPage("first").pipe(Effect.flip),
+      ).toMatchObject({ _tag: "NotAuthorized" })
+      const reloaded = yield* AuthorizationService.pipe(Effect.provide(cedar()))
+      expect(yield* reloaded.canCompleteStep(principal, step)).toBe(false)
+    }).pipe(Effect.provide(OrganisationProviderTest(org))),
+    true,
+    cedar(),
   )
 })
 
@@ -1918,9 +2517,7 @@ it("logs formMetadata for a completed Todo as a warning", async () => {
         {
           path: ["formMetadata"],
           extensions: {
-            code: "ProcessStateNotFound",
-            todoId,
-            stepPath: seed.todoStepPath,
+            code: "NotAuthorized",
           },
         },
       ],

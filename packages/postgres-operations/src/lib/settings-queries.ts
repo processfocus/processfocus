@@ -9,6 +9,7 @@ import {
   isNull,
   lte,
   max,
+  ne,
   or,
   sql,
 } from "drizzle-orm"
@@ -761,9 +762,78 @@ export const PostgresSettingsQueriesLive = Layer.effect(
           return results.map((r) => r.roleId)
         }),
 
+      lockRoleAssignments: (providerUserId, requiredRolePaths) =>
+        Effect.gen(function* () {
+          // A common lock for edits to different holders; take it before counting.
+          if (requiredRolePaths.length > 0) {
+            yield* db
+              .select({ id: schema.role.id })
+              .from(schema.role)
+              .where(inArray(schema.role.path, [...requiredRolePaths]))
+              .orderBy(schema.role.id)
+              .for("update")
+          }
+          // Protect the target from concurrent replacement, insert and reactivation.
+          yield* db
+            .select({ id: schema.providerUser.id })
+            .from(schema.providerUser)
+            .where(eq(schema.providerUser.id, providerUserId))
+            .for("update")
+          yield* db
+            .select({ id: schema.providerUserRole.id })
+            .from(schema.providerUserRole)
+            .where(eq(schema.providerUserRole.providerUserId, providerUserId))
+            .for("update")
+        }),
+
+      hasOtherRoleHolder: (providerUserId: string, roleId: string) =>
+        db
+          .select({ id: schema.providerUserRole.id })
+          .from(schema.providerUserRole)
+          .innerJoin(
+            schema.providerUser,
+            and(
+              eq(
+                schema.providerUser.id,
+                schema.providerUserRole.providerUserId,
+              ),
+              eq(schema.providerUser._deleted, false),
+            ),
+          )
+          .innerJoin(
+            schema.user,
+            and(
+              eq(schema.user.id, schema.providerUser.userId),
+              eq(schema.user._deleted, false),
+            ),
+          )
+          .where(
+            and(
+              eq(schema.providerUserRole.roleId, roleId),
+              ne(schema.providerUserRole.providerUserId, providerUserId),
+              eq(schema.providerUserRole._deleted, false),
+            ),
+          )
+          .limit(1)
+          .pipe(Effect.map((rows) => rows.length > 0)),
+
+      removeProviderUserRole: (providerUserId, roleId, actor, now) =>
+        db
+          .update(schema.providerUserRole)
+          .set({ _deleted: true, updatedAt: now, updatedBy: actor })
+          .where(
+            and(
+              eq(schema.providerUserRole.providerUserId, providerUserId),
+              eq(schema.providerUserRole.roleId, roleId),
+              eq(schema.providerUserRole._deleted, false),
+            ),
+          )
+          .pipe(Effect.asVoid),
+
       replaceProviderUserRoles: (
         providerUserId: string,
         roleIds: readonly string[],
+        actor: string,
       ) =>
         Effect.gen(function* () {
           // Delete existing role assignments
@@ -779,8 +849,8 @@ export const PostgresSettingsQueriesLive = Layer.effect(
               roleId,
               createdAt: now,
               updatedAt: now,
-              createdBy: "SYSTEM",
-              updatedBy: "SYSTEM",
+              createdBy: actor,
+              updatedBy: actor,
               _deleted: false,
             }))
 

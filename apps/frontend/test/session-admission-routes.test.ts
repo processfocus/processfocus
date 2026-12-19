@@ -257,7 +257,9 @@ test.each(["deny", "policy-fetch-error"])(
       const response = await callback()
       expect(response.status).toBe(307)
       expect(response.headers.get("location")).toEndWith(
-        "/login?error=not_authorized",
+        outcome === "deny"
+          ? "/login?error=not_authorized"
+          : "/login?error=auth_failed",
       )
       expect(reads).toBe(0)
       expect(writes).not.toHaveBeenCalled()
@@ -271,6 +273,9 @@ test.each(["deny", "policy-fetch-error"])(
         expect(errorLog).toHaveBeenCalledWith({
           message: "Authorization check failed",
           error: authorizationError,
+          route: "/api/auth/callback",
+          project: expect.any(String),
+          orgUnitId: "org",
           ...context,
         })
         expect(warningLog).not.toHaveBeenCalled()

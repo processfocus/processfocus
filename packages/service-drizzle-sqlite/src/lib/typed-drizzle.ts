@@ -36,7 +36,7 @@ type TypedSqliteDatabase = SqliteRemoteDatabase<unknown, typeof relations>
 export class TypedSqliteDrizzle extends Context.Service<
   TypedSqliteDrizzle,
   TypedSqliteDatabase
->()("@pf/service-drizzle-sqlite/TypedSqliteDrizzle") {}
+>()("processfocus/service-drizzle-sqlite/TypedSqliteDrizzle") {}
 
 /**
  * Layer that provides the TypedSqliteDrizzle service.

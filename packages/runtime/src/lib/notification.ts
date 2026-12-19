@@ -58,7 +58,7 @@ export class EmailSender extends Context.Service<
       never
     >
   }
->()("@pf/job-handler/EmailSender") {}
+>()("processfocus/job-handler/EmailSender") {}
 
 export class NotificationDeliveryConfig extends Context.Service<
   NotificationDeliveryConfig,
@@ -67,7 +67,7 @@ export class NotificationDeliveryConfig extends Context.Service<
     readonly getSenderIdentity: () => NotificationSenderIdentity | undefined
     readonly getEnvironment: () => string | undefined
   }
->()("@pf/job-handler/NotificationDeliveryConfig") {}
+>()("processfocus/job-handler/NotificationDeliveryConfig") {}
 
 /** Project runtime export shared by the job worker and GraphQL. */
 export type NotificationEmailLayer = Layer.Layer<

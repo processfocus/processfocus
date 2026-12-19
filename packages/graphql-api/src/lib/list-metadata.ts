@@ -15,6 +15,7 @@ import {
   GraphQLField as AuthorizationField,
   AuthorizationService,
   ListRef,
+  isUserPrincipal,
 } from "@pf/auth-policy"
 import {
   FormDescription,
@@ -171,12 +172,14 @@ export const listMetadata = Effect.fn("listMetadata")(function* (
   const create = yield* operation(
     list.createMutationName(),
     true,
-    yield* auth.canCreateList(principal, resource),
+    isUserPrincipal(principal) &&
+      (yield* auth.canCreateList(principal, resource)),
   )
   const update = yield* operation(
     list.updateMutationName(),
     true,
-    yield* auth.canUpdateList(principal, resource),
+    isUserPrincipal(principal) &&
+      (yield* auth.canUpdateList(principal, resource)),
   )
   const deletion = yield* operation(
     list.deleteMutationName(),

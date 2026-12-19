@@ -5,10 +5,7 @@ import { getFrontendJwt } from "@pf/auth-session"
 import { getBrowserLocales } from "./browser-locales"
 import type { OrgIdentityQuery } from "./generated/gql/graphql"
 import { fetchOrgIdentity } from "./graphql/queries"
-import {
-  createServerGraphqlClient,
-  retryGraphqlRead,
-} from "./graphql/server-client"
+import { retryGraphqlRead } from "./graphql/server-client"
 
 type OrgIdentity = NonNullable<OrgIdentityQuery["org"]>
 
@@ -22,8 +19,10 @@ export async function getOrgIdentity(
   accessToken: string,
 ): Promise<OrgIdentity | null> {
   try {
-    const client = createServerGraphqlClient(accessToken)
-    return (await fetchOrgIdentity(client)) ?? null
+    return (
+      (await retryGraphqlRead(accessToken, "OrgIdentity", fetchOrgIdentity)) ??
+      null
+    )
   } catch (error) {
     console.warn(
       "Failed to fetch org identity:",
@@ -54,8 +53,11 @@ export async function getPublicOrgIdentity(): Promise<PublicOrgIdentity | null> 
   if (!FRONTEND_JWT_TOKEN) {
     throw new Error("[OrgIdentity] FRONTEND_JWT_TOKEN not configured")
   }
-  const client = createServerGraphqlClient(FRONTEND_JWT_TOKEN)
-  const org = await retryGraphqlRead(() => fetchOrgIdentity(client))
+  const org = await retryGraphqlRead(
+    FRONTEND_JWT_TOKEN,
+    "OrgIdentity",
+    fetchOrgIdentity,
+  )
   if (!org) return null
   return {
     locale: org.locale,

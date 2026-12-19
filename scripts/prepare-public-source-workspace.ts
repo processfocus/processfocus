@@ -17,7 +17,7 @@ const parse = (path: string, text: string): Record<string, unknown> => {
 }
 
 const privateReference = (value: string): boolean =>
-  /(?:^|[! /"\s])(?:cloud\/|infra\/|runtime\/aws(?:\/|$)|examples\/(?:school|tbsnz)(?:\/|$)|fixtures\/private-consumer(?:\/|$)|\.agents\/|\.claude\/|\.opencode\/|skills\/|apps\/www(?:\/|$))/.test(
+  /(?:^|[! /"\s])(?:cloud\/|infra\/|runtime\/aws(?:\/|$)|examples\/school(?:\/|$)|fixtures\/private-consumer(?:\/|$)|\.agents\/|\.claude\/|\.opencode\/|skills\/|apps\/www(?:\/|$))/.test(
     value,
   )
 

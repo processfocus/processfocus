@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Effect, Option, type Schema } from "effect"
 import {
   Execution as AuthExecution,
   Step as AuthStep,
@@ -8,7 +8,10 @@ import {
   type NonEmptyReadonlyArray,
   type ProviderUserPrincipal,
   type ServiceAccountPrincipal,
+  isUserPrincipal,
 } from "@pf/auth-policy"
+import { FormPermission, isFieldPermissionMetadata } from "@pf/form-schema"
+import { getSchemaAnnotationDeep } from "@pf/form-submission-schema"
 import {
   type ProcessListRow,
   type StepRoleInfo,
@@ -17,10 +20,10 @@ import {
   collectRolePathsToTry,
 } from "@pf/graphql-db-operations"
 import { NotAuthorized } from "@pf/graphql-schema"
+import { type Form, normalizePath } from "@pf/process"
 import {
   canPrincipalSkipScheduleWaits,
   buildPrincipal as execution_buildPrincipal,
-  buildStepPrincipal as execution_buildStepPrincipal,
   canModifyField as execution_canModifyField,
   canSkipScheduleWaits as execution_canSkipScheduleWaits,
   checkPublicCompletionCorrectionAuthorization as execution_checkPublicCompletionCorrectionAuthorization,
@@ -146,7 +149,7 @@ export const filterAuthorizedProcessRows = <TRow extends StartableProcessRow>(
   rows: readonly TRow[],
 ) =>
   Effect.gen(function* () {
-    const principal = yield* buildStepPrincipal(context)
+    const principal = yield* buildPrincipal(context)
     return yield* filterProcessRowsForPrincipal(principal, rows)
   })
 
@@ -277,7 +280,9 @@ export const checkListCreateAuthorization = (
     const resource = new ListRef(listPath, rolePaths)
 
     // Check authorization
-    const canCreate = yield* auth.canCreateList(principal, resource)
+    const canCreate =
+      isUserPrincipal(principal) &&
+      (yield* auth.canCreateList(principal, resource))
 
     if (!canCreate) {
       yield* Effect.logWarning("Authorization denied for list create").pipe(
@@ -309,7 +314,9 @@ export const checkListUpdateAuthorization = (
     const resource = new ListRef(listPath, rolePaths)
 
     // Check authorization
-    const canUpdate = yield* auth.canUpdateList(principal, resource)
+    const canUpdate =
+      isUserPrincipal(principal) &&
+      (yield* auth.canUpdateList(principal, resource))
 
     if (!canUpdate) {
       yield* Effect.logWarning("Authorization denied for list update").pipe(
@@ -375,14 +382,8 @@ type Tail<T extends readonly unknown[]> = T extends readonly [
 ]
   ? Rest
   : never
-export const buildPrincipal = (
-  context: UserContext,
-  ...args: Tail<Parameters<typeof execution_buildPrincipal>>
-) => execution_buildPrincipal(executionIdentity(context), ...args)
-export const buildStepPrincipal = (
-  context: UserContext,
-  ...args: Tail<Parameters<typeof execution_buildStepPrincipal>>
-) => execution_buildStepPrincipal(executionIdentity(context), ...args)
+export const buildPrincipal = (context: UserContext) =>
+  execution_buildPrincipal(executionIdentity(context))
 export const checkStepAuthorization = (
   context: UserContext,
   ...args: Tail<Parameters<typeof execution_checkStepAuthorization>>
@@ -409,3 +410,49 @@ export const canSkipScheduleWaits = (
   context: UserContext,
   ...args: Tail<Parameters<typeof execution_canSkipScheduleWaits>>
 ) => execution_canSkipScheduleWaits(executionIdentity(context), ...args)
+
+export const checkFormLookupField = (
+  context: UserContext,
+  form: Pick<Form, "node" | "process">,
+  fieldName: string,
+  field: Schema.Struct.Fields[string] | undefined,
+  action: "lookup" | "calendarSlots" = "lookup",
+) =>
+  Effect.gen(function* () {
+    if (!field) return
+    const permission = getSchemaAnnotationDeep(field, FormPermission)
+    if (
+      Option.isNone(permission) ||
+      !isFieldPermissionMetadata(permission.value)
+    )
+      return
+
+    const stepPath = normalizePath(form.node.path)
+    const queries = yield* StepRoleQueries
+    const info = yield* queries.queryRolePathsByStepPath(stepPath)
+    const allowed = yield* canModifyField(context, {
+      stepPath,
+      fieldName,
+      rolePath: normalizePath(permission.value.modify.node.path),
+      stepRolePath: info.rolePath,
+      processPath: form.process.node.path,
+      orgUnitId: form.process.orgUnit.node.path,
+      stepStartsProcess: info.startsProcess,
+      stepEmbedded: info.embedded,
+    }).pipe(
+      Effect.tapError((error) =>
+        Effect.logWarning("Form field authorization failed", {
+          error,
+          fieldName,
+          stepPath,
+        }),
+      ),
+      Effect.catch(() => Effect.succeed(false)),
+    )
+    if (!allowed)
+      return yield* new NotAuthorized({
+        action,
+        resource: fieldName,
+        message: `${action === "lookup" ? "Lookup" : "Calendar slot"} field ${fieldName} is not authorized`,
+      })
+  })

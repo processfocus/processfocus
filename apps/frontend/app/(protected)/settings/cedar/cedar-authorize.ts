@@ -239,6 +239,9 @@ export const evaluateWithArtifacts = (
     .format(now)
     .toLowerCase()
   const context: Record<string, CedarValueJson> = {
+    // The explorer simulates a principal without a verified workload token.
+    federatedSession: false,
+    oauthScopes: [],
     requestTime: { __extn: { fn: "datetime", arg: requestTime } },
     weekday,
     nodeEnv: process.env["NODE_ENV"] ?? "development",

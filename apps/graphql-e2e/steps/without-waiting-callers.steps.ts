@@ -261,8 +261,15 @@ When(
   async function (this: TestWorld, kind: string, scope: string) {
     await withCaller(this, kind, scope, true, async (actor) => {
       this.accessToken = actor.token
-      this.setUserSession("schedule-caller", actor.token)
-      await this.subscribeUserToExecutions("schedule-caller")
+      // Ordinary service accounts can start these processes but cannot subscribe
+      // to execution progress. Use the same authorized observer as the pull below.
+      this.setUserSession(
+        "schedule-observer",
+        kind === "service"
+          ? await readerCredentials("employee-2@example.com")
+          : actor.token,
+      )
+      await this.subscribeUserToExecutions("schedule-observer")
       const capabilities = await this.executeGraphQL<{
         pullProcess: {
           documents: { path: string; canSkipScheduleWaits: boolean }[]
@@ -332,7 +339,7 @@ When(
         const fast = await start(", withoutWaiting: true")
         await eventually(
           async () =>
-            this.userSessions.get("schedule-caller")?.subscriptions.execution
+            this.userSessions.get("schedule-observer")?.subscriptions.execution
               ?.events ?? [],
           (events) =>
             events.some((event) => {

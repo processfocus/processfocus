@@ -22,6 +22,7 @@ import {
 } from "effect"
 import {
   ActivePolicyRevision,
+  type AnonymousPagePrincipal,
   AuthorizationError,
   AuthorizationService,
   type CompletionContext,
@@ -31,6 +32,7 @@ import {
   type FileResource,
   type FormFieldResource,
   type GraphQLFieldResource,
+  GraphQLOperation,
   InspectingStep,
   type ListResource,
   PolicyParseError,
@@ -41,9 +43,13 @@ import {
   type RoleResource,
   SchemaParseError,
   type ServiceAccountPrincipalType,
+  StagingArtifact,
   type StepResource,
   type TriggerPrincipal,
   type UserPrincipal,
+  WorkloadTarget,
+  federatedEvidence,
+  isGeneratedStartPrincipal,
 } from "@pf/auth-policy"
 import { getRequestTime } from "@pf/request-time"
 import { CedarReloadNotifierService } from "./cedar-reload-notifier"
@@ -118,8 +124,6 @@ const buildRequestContext = (
         process.env["PF_RUNTIME_MODE"] === "deployed"
           ? process.env["PF_RUNTIME_MODE"]
           : "unknown",
-      stage: process.env["PF_STAGE"] ?? "",
-      environment: process.env["PF_ENV"] ?? "",
     }
     yield* Ref.set(cacheRef, { requestTime, context })
     return context
@@ -179,11 +183,11 @@ const roleEntities = (roles: readonly RoleEntity[]): EntityJson[] => {
 }
 
 /**
- * Convert LoginResource to Cedar entity format
+ * Convert a generic resource to Cedar entity format
  */
 const resourceToEntity = (resource: Resource): EntityJson => ({
   uid: resource.uid,
-  attrs: {},
+  attrs: resource.attrs ?? {},
   parents: [...(resource.parents ?? [])],
 })
 
@@ -271,11 +275,9 @@ const formFieldOrgUnitEntity = (resource: FormFieldResource): EntityJson => ({
  */
 const executionResourceToEntity = (
   resource: ExecutionResource,
-  deploymentProjectGranted = false,
 ): EntityJson => ({
   uid: resource.uid,
   attrs: {
-    ...(deploymentProjectGranted ? { deploymentProjectGranted: true } : {}),
     ...(resource.startedBy
       ? { startedBy: { __entity: resource.startedBy } }
       : {}),
@@ -313,6 +315,12 @@ const executionOrgUnitEntities = (resource: ExecutionResource): EntityJson[] =>
     attrs: { name: orgUnit.id },
     parents: [],
   }))
+
+const executionEntities = (resource: ExecutionResource): EntityJson[] => [
+  executionResourceToEntity(resource),
+  executionProcessEntity(resource),
+  ...executionOrgUnitEntities(resource),
+]
 
 /**
  * Convert ServiceAccountPrincipal to Cedar entity format
@@ -405,53 +413,91 @@ const isServiceAccountPrincipal = (
  * Handles error conversion with action context for debugging.
  */
 const executeAuthorizationCheck = (
-  call: StatefulAuthorizationCall,
+  request: StatefulAuthorizationCall,
   actionId: string,
   principal:
     | UserPrincipal
     | ServiceAccountPrincipalType
     | PublicLinkPrincipalType
+    | AnonymousPagePrincipal
     | TriggerPrincipal,
-): Effect.Effect<boolean, AuthorizationError> => {
-  // Include the trusted owner entity as well as the Delegation's parent edge.
-  // Do not replace an owner resource already supplied by the caller.
-  const owner =
-    "owner" in principal
-      ? {
-          uid: principal.owner,
-          roles: principal.roles,
-          orgUnit: principal.orgUnit,
-        }
-      : undefined
-  const result = statefulIsAuthorized(
-    owner && Array.isArray(call.entities)
-      ? {
-          ...call,
-          entities: [
-            ...call.entities,
-            ...(call.entities.some(
-              (entity) =>
-                "type" in entity.uid &&
-                entity.uid.type === owner.uid.type &&
-                entity.uid.id === owner.uid.id,
-            )
-              ? []
-              : [principalToEntity(owner)]),
-          ],
-        }
-      : call,
-  )
+): Effect.Effect<boolean, AuthorizationError> =>
+  Effect.gen(function* () {
+    // Never put token or resource facts in the shared request-time cache.
+    const evidence = federatedEvidence(principal)
+    const grants = evidence?.grants
+    const target = yield* WorkloadTarget
+    const operation = yield* GraphQLOperation
+    const stage = process.env["PF_STAGE"] ?? ""
+    const context: CedarContext = {
+      ...request.context,
+      stage,
+      environment: process.env["PF_ENV"] ?? "",
+      ...(operation && {
+        graphql: {
+          ...operation,
+          project: process.env["PF_PROJECT"] ?? "",
+          normalizedStage: stage.trim().toLowerCase(),
+          stageResolved:
+            process.env["PF_RUNTIME_MODE"] === "deployed"
+              ? process.env["PF_STAGE_RESOLVED"] === "true"
+              : !!stage,
+        },
+      }),
+      federatedSession: evidence !== undefined,
+      oauthScopes: evidence?.oauthScope ? [evidence.oauthScope] : [],
+    }
+    if (grants) {
+      context["workloadGrants"] =
+        grants.owner === "project"
+          ? { ...grants, permissions: [...grants.permissions] }
+          : {
+              owner: grants.owner,
+              deploymentProjects: [...(grants.deploymentProjects ?? [])],
+              databaseTransferProjects: [
+                ...(grants.databaseTransferProjects ?? []),
+              ],
+            }
+    }
+    if (target) context["workloadTarget"] = { ...target }
+    const call = { ...request, context }
+    // Include the trusted owner entity as well as the Delegation's parent edge.
+    // Do not replace an owner resource already supplied by the caller.
+    const owner =
+      "owner" in principal
+        ? {
+            uid: principal.owner,
+            roles: principal.roles,
+            orgUnit: principal.orgUnit,
+          }
+        : undefined
+    const result = statefulIsAuthorized(
+      owner && Array.isArray(call.entities)
+        ? {
+            ...call,
+            entities: [
+              ...call.entities,
+              ...(call.entities.some(
+                (entity) =>
+                  "type" in entity.uid &&
+                  entity.uid.type === owner.uid.type &&
+                  entity.uid.id === owner.uid.id,
+              )
+                ? []
+                : [principalToEntity(owner)]),
+            ],
+          }
+        : call,
+    )
 
-  if (result.type === "success") {
-    return Effect.succeed(result.response.decision === "allow")
-  }
+    if (result.type === "success") {
+      return result.response.decision === "allow"
+    }
 
-  return Effect.fail(
-    new AuthorizationError({
+    return yield* new AuthorizationError({
       message: `Authorization check failed for action '${actionId}': ${result.errors.map((e) => e.message).join(", ")}`,
-    }),
-  )
-}
+    })
+  })
 
 /**
  * Parse policies and return the policy set ID, or fail with PolicyParseError.
@@ -580,6 +626,7 @@ export const LocalCedarAuthorizationLive = Layer.effectContext(
         | UserPrincipal
         | ServiceAccountPrincipalType
         | PublicLinkPrincipalType
+        | AnonymousPagePrincipal
         | TriggerPrincipal,
       resource: StepResource,
       action: "complete" | "viewEmbeddedForm" | "publicCompletionCorrection",
@@ -595,14 +642,13 @@ export const LocalCedarAuthorizationLive = Layer.effectContext(
         const todo = trusted && "todoId" in trusted ? trusted : undefined
         const inspecting =
           action !== "viewEmbeddedForm" && (yield* InspectingStep)
-        const principalEntity =
-          "triggerId" in principal
-            ? { uid: principal.uid, attrs: {}, parents: [] }
-            : "todoId" in principal
-              ? publicLinkPrincipalToEntity(principal)
-              : isServiceAccountPrincipal(principal)
-                ? serviceAccountPrincipalToEntity(principal)
-                : principalToEntity(principal)
+        const principalEntity = isGeneratedStartPrincipal(principal)
+          ? { uid: principal.uid, attrs: {}, parents: [] }
+          : "todoId" in principal
+            ? publicLinkPrincipalToEntity(principal)
+            : isServiceAccountPrincipal(principal)
+              ? serviceAccountPrincipalToEntity(principal)
+              : principalToEntity(principal)
         return yield* executeAuthorizationCheck(
           {
             principal: principal.uid,
@@ -610,6 +656,7 @@ export const LocalCedarAuthorizationLive = Layer.effectContext(
             resource: resource.uid,
             context: {
               ...context,
+              ...((yield* StagingArtifact) ? { stagingArtifact: true } : {}),
               ...(inspecting ? { inspectingStep: true } : {}),
               ...(trusted && "cronStart" in trusted
                 ? { cronStart: trusted.cronStart }
@@ -862,7 +909,7 @@ export const LocalCedarAuthorizationLive = Layer.effectContext(
           )
         }),
 
-      canActOnBehalfOf: (principal, resource) =>
+      canActOnBehalfOf: (principal, resource, action = "actOnBehalfOf") =>
         Effect.gen(function* () {
           const policySetId = yield* Ref.get(policySetIdRef)
           const requestTime = yield* getRequestTime()
@@ -880,7 +927,11 @@ export const LocalCedarAuthorizationLive = Layer.effectContext(
           const roles = [...principal.roles, ...resource.roles]
 
           const entities: EntityJson[] = [
-            principalEntity,
+            // A human selecting themselves has one UID. Use the live target facts.
+            ...(principal.uid.type === resource.uid.type &&
+            principal.uid.id === resource.uid.id
+              ? []
+              : [principalEntity]),
             // The target ProviderUser already carries roles and orgUnit attrs;
             // custom target hierarchy policies need org-specific parent data.
             principalToEntity(resource),
@@ -890,7 +941,7 @@ export const LocalCedarAuthorizationLive = Layer.effectContext(
 
           const call: StatefulAuthorizationCall = {
             principal: principal.uid,
-            action: { type: "PF::Action", id: "actOnBehalfOf" },
+            action: { type: "PF::Action", id: action },
             resource: resource.uid,
             context,
             preparsedPolicySetId: policySetId,
@@ -898,25 +949,21 @@ export const LocalCedarAuthorizationLive = Layer.effectContext(
             entities,
           }
 
-          return yield* executeAuthorizationCheck(
-            call,
-            "actOnBehalfOf",
-            principal,
-          )
+          return yield* executeAuthorizationCheck(call, action, principal)
         }),
 
       canViewExecution: (principal, resource) =>
         Effect.gen(function* () {
           const access = yield* Effect.serviceOption(DeploymentExecutionAccess)
-          const deploymentProjectGranted =
-            isServiceAccountPrincipal(principal) &&
-            resource.startedByServiceAccount?.id === principal.uid.id &&
+          const grants = federatedEvidence(principal)?.grants
+          const target =
+            grants &&
             Option.isSome(access) &&
-            (yield* access.value.permits(
-              resource.uid.id,
-              principal.uid.id,
-              resource.process.id,
-            ))
+            resource.startedByServiceAccount?.id === principal.uid.id
+              ? yield* access.value.resolve(resource.process.id, {
+                  executionId: resource.uid.id,
+                })
+              : undefined
           const policySetId = yield* Ref.get(policySetIdRef)
           const requestTime = yield* getRequestTime()
           const context = yield* buildRequestContext(
@@ -927,11 +974,7 @@ export const LocalCedarAuthorizationLive = Layer.effectContext(
             isServiceAccountPrincipal(principal)
               ? serviceAccountPrincipalToEntity(principal)
               : principalToEntity(principal),
-            executionResourceToEntity(resource, deploymentProjectGranted),
-            // Include Process and OrgUnit entities for hierarchy:
-            // resource in PF::OrgUnit::"/Finance/" on Executions
-            executionProcessEntity(resource),
-            ...executionOrgUnitEntities(resource),
+            ...executionEntities(resource),
           ]
 
           const call: StatefulAuthorizationCall = {
@@ -944,7 +987,9 @@ export const LocalCedarAuthorizationLive = Layer.effectContext(
             entities,
           }
 
-          return yield* executeAuthorizationCheck(call, "view", principal)
+          return yield* executeAuthorizationCheck(call, "view", principal).pipe(
+            Effect.provideService(WorkloadTarget, target),
+          )
         }),
 
       canRestartExecution: (principal, resource) =>
@@ -959,10 +1004,7 @@ export const LocalCedarAuthorizationLive = Layer.effectContext(
             isServiceAccountPrincipal(principal)
               ? serviceAccountPrincipalToEntity(principal)
               : principalToEntity(principal),
-            executionResourceToEntity(resource),
-            // Include Process and OrgUnit entities for hierarchy
-            executionProcessEntity(resource),
-            ...executionOrgUnitEntities(resource),
+            ...executionEntities(resource),
           ]
 
           const call: StatefulAuthorizationCall = {
@@ -1113,8 +1155,18 @@ export const LocalCedarAuthorizationLive = Layer.effectContext(
           return yield* executeAuthorizationCheck(call, action, principal)
         }),
 
-      canAccessFeature: (principal, resource, action) =>
+      canAccessFeature: (
+        principal,
+        resource: Resource | ExecutionResource,
+        action,
+      ) =>
         Effect.gen(function* () {
+          if (
+            isServiceAccountPrincipal(principal) &&
+            (action === "administerProjectStageConfig" ||
+              action === "recoverProviderUser")
+          )
+            return false
           const policySetId = yield* Ref.get(policySetIdRef)
           const requestTime = yield* getRequestTime()
           const context = yield* buildRequestContext(
@@ -1127,16 +1179,32 @@ export const LocalCedarAuthorizationLive = Layer.effectContext(
             ? serviceAccountPrincipalToEntity(principal)
             : principalToEntity(principal)
 
-          const entities: EntityJson[] = [
-            principalEntity,
-            resourceToEntity(resource),
-          ]
+          const entities: EntityJson[] = [principalEntity]
+          let featureContext = context
+          if (
+            action === "showProcessState" &&
+            resource.uid.type === "PF::Execution"
+          ) {
+            // Without ancestry a vetting execution could match a non-vetting permit.
+            if (!("process" in resource && "orgUnits" in resource)) return false
+            entities.push(...executionEntities(resource))
+            // Use the ordinary view decision so visibility forbids still apply.
+            featureContext = {
+              ...context,
+              executionVisible: yield* authorization.canViewExecution(
+                principal,
+                resource,
+              ),
+            }
+          } else {
+            entities.push(resourceToEntity(resource))
+          }
 
           const call: StatefulAuthorizationCall = {
             principal: principal.uid,
             action: { type: "PF::Action", id: action },
             resource: resource.uid,
-            context,
+            context: featureContext,
             preparsedPolicySetId: policySetId,
             preparsedSchemaName: SCHEMA_NAME,
             entities,
@@ -1154,7 +1222,9 @@ export const LocalCedarAuthorizationLive = Layer.effectContext(
             requestContextCacheRef,
           )
           const entities: EntityJson[] = [
-            principalToEntity(principal),
+            isServiceAccountPrincipal(principal)
+              ? serviceAccountPrincipalToEntity(principal)
+              : principalToEntity(principal),
             listResourceToEntity(resource),
           ]
 
@@ -1232,7 +1302,9 @@ export const LocalCedarAuthorizationLive = Layer.effectContext(
             requestContextCacheRef,
           )
           const entities: EntityJson[] = [
-            principalToEntity(principal),
+            isServiceAccountPrincipal(principal)
+              ? serviceAccountPrincipalToEntity(principal)
+              : principalToEntity(principal),
             listResourceToEntity(resource),
           ]
 
@@ -1303,7 +1375,7 @@ export const LocalCedarAuthorizationLive = Layer.effectContext(
           return yield* executeAuthorizationCheck(call, "delete", principal)
         }),
 
-      canPerformAction: (principal, resource, action) =>
+      canPerformAction: (principal, resource, action, roleHolder) =>
         Effect.gen(function* () {
           const policySetId = yield* Ref.get(policySetIdRef)
           const requestTime = yield* getRequestTime()
@@ -1321,6 +1393,23 @@ export const LocalCedarAuthorizationLive = Layer.effectContext(
             principalEntity,
             resourceToEntity(resource),
           ]
+
+          if (roleHolder) {
+            const roles = roleHolder.rolePaths.map((id) => ({
+              type: "PF::Role",
+              id,
+            }))
+            entities.push({
+              uid: { type: "PF::RoleHolder", id: roleHolder.email },
+              attrs: {
+                user: {
+                  __entity: { type: "PF::ProviderUser", id: roleHolder.email },
+                },
+                roles: roles.map((role) => ({ __entity: role })),
+              },
+              parents: roles,
+            })
+          }
 
           const call: StatefulAuthorizationCall = {
             principal: principal.uid,

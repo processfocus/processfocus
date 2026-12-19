@@ -83,6 +83,7 @@ export {
   type ProcessChangeEvent,
   ProcessEvents,
 } from "./lib/process-events.js"
+export { canSubscribeToGraphQLField } from "./lib/root-authorization"
 export {
   DraftProcessExecutionCollectionOps,
   DraftProcessExecutionCollectionOpsLive,

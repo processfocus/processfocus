@@ -95,7 +95,11 @@ const getSharedBuiltDemoDistDir = async () => {
           if (!isSharedDemoBuildReady()) {
             rmSync(SHARED_DEMO_BUILD_ROOT, { recursive: true, force: true })
             mkdirSync(SHARED_DEMO_BUILD_ROOT, { recursive: true })
-            cpSync(DEMO_ORG, SHARED_DEMO_BUILD_ORG_ROOT, { recursive: true })
+            cpSync(DEMO_ORG, SHARED_DEMO_BUILD_ORG_ROOT, {
+              recursive: true,
+              filter: (source) =>
+                source !== join(DEMO_ORG, "src/cloud-deploy.ts"),
+            })
 
             const runBuild = await loadRunBuild()
             const originalCwd = process.cwd()

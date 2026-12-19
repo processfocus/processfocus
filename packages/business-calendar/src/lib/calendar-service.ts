@@ -201,7 +201,7 @@ export interface BusinessCalendarServiceShape {
 export class BusinessCalendarService extends Context.Service<
   BusinessCalendarService,
   BusinessCalendarServiceShape
->()("@pf/business-calendar/BusinessCalendarService") {}
+>()("processfocus/business-calendar/BusinessCalendarService") {}
 
 /**
  * Business Calendar Config Service tag.
@@ -210,4 +210,4 @@ export class BusinessCalendarService extends Context.Service<
 export class BusinessCalendarConfigService extends Context.Service<
   BusinessCalendarConfigService,
   BusinessCalendarConfig
->()("@pf/business-calendar/BusinessCalendarConfigService") {}
+>()("processfocus/business-calendar/BusinessCalendarConfigService") {}

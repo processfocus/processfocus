@@ -194,7 +194,8 @@
         "src/dev-passkey-setup-main.ts",
         "src/prepare-deployment-artifact-main.ts",
         "src/bundle-organisation-main.ts",
-        "test/fixtures/artifact-roundtrip/src/index.ts"
+        "test/fixtures/artifact-roundtrip/src/index.ts",
+        "test/fixtures/worker-plugins/src/index.ts"
       ],
       "ignoreDependencies": [
         "@cedar-policy/cedar-wasm",

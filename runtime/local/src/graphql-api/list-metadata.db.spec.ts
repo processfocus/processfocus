@@ -219,6 +219,9 @@ it("describes caller capabilities and schema facts through Yoga, Cedar and SQLit
         schemaText: readFileSync(getDefaultSchemaPath(), "utf8"),
         policiesText: [
           readFileSync(getDefaultPoliciesPath(), "utf8"),
+          'permit(principal == PF::ServiceAccount::"reader", action == PF::Action::"query", resource is PF::GraphQLField);',
+          'permit(principal == PF::ServiceAccount::"reader", action == PF::Action::"mutation", resource == PF::GraphQLField::"Mutation.updateListItemAll");',
+          'permit(principal == PF::ServiceAccount::"reader", action == PF::Action::"view", resource == PF::List::"/all");',
           'permit(principal, action == PF::Action::"delete", resource is PF::List);',
           'permit(principal == PF::ProviderUser::"fieldforbid@example.com", action == PF::Action::"create", resource);',
           'forbid(principal == PF::ProviderUser::"fieldforbid@example.com", action == PF::Action::"modifyField", resource);',
@@ -247,18 +250,23 @@ it("describes caller capabilities and schema facts through Yoga, Cedar and SQLit
     jwt: {
       mode: "access",
       type: "user",
-      properties: {
-        userId: email,
-        email,
-        roles: [
-          "/Employee",
-          ...(["allowed@example.com", "fieldforbid@example.com"].includes(email)
-            ? ["/Manager"]
-            : []),
-        ],
-        orgUnitId: "/",
-        orgUnitPath: "/",
-      },
+      properties:
+        email === "usr-machine"
+          ? { userId: email, clientId: "reader", roles: ["/Employee"] }
+          : {
+              userId: email,
+              email,
+              roles: [
+                "/Employee",
+                ...(["allowed@example.com", "fieldforbid@example.com"].includes(
+                  email,
+                )
+                  ? ["/Manager"]
+                  : []),
+              ],
+              orgUnitId: "/",
+              orgUnitPath: "/",
+            },
       aud: "graphql-api",
       iss: "test",
       sub: email,
@@ -347,6 +355,27 @@ it("describes caller capabilities and schema facts through Yoga, Cedar and SQLit
         { path },
         email,
       )
+    const machine = await execute(
+      "{ availableLists { path canCreate } listAll { totalCount } }",
+      {},
+      "usr-machine",
+    )
+    expect(machine.errors).toBeUndefined()
+    expect(machine.data).toEqual({
+      availableLists: [{ path: "/all", canCreate: false }],
+      listAll: { totalCount: 0 },
+    })
+    expect(
+      (await describe("/all", "usr-machine")).data.listMetadata.update
+        .authorized,
+    ).toBe(false)
+    expect(
+      (await describe("/readonly", "allowed@example.com")).data.listMetadata
+        .browse.authorized,
+    ).toBe(true)
+    expect(
+      (await describe("/readonly", "usr-machine")).data.listMetadata,
+    ).toBeNull()
     const choices = await describe("/choices")
     expect(choices.errors).toBeUndefined()
     for (const operation of ["create", "update"]) {
@@ -735,6 +764,14 @@ it("describes caller capabilities and schema facts through Yoga, Cedar and SQLit
         )
       ).data.listAll.items,
     ).toEqual([{ id: "new", name: "Alex" }])
+    const machineUpdate = await execute(
+      'mutation { updateListItemAll(id: "new", input: {name: "Denied"}) { id } }',
+      {},
+      "usr-machine",
+    )
+    expect(machineUpdate.errors?.[0]?.message).toContain(
+      "not authorized to update list",
+    )
     expect(
       (await execute('{ listItemAll(id: "new") { id name detailOnly } }')).data
         .listItemAll,

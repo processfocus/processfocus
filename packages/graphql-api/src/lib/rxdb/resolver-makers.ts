@@ -100,15 +100,25 @@ export const makePushResolver =
     // biome-ignore lint/suspicious/noExplicitAny: makePushResolver only calls emit, doesn't use subscribe
     eventTag?: Context.Service<EventId, RxDbEventService<GraphQL, Event, any>>,
   ) =>
-  (
+  <AuthorizationContext = never>(
     writeRows:
       | InputMaybe<Array<RxDbPushRowInput<InsertInput & { id: string }>>>
       | undefined,
     schema?: GraphQLSchema,
+    authorize?: (
+      row: RxDbPushRowInput<InsertInput>,
+      persisted: Row | undefined,
+    ) => Effect.Effect<void, Error, AuthorizationContext>,
   ): Effect.Effect<
     PushResult<GraphQL>,
     Error,
-    Id | SqlClient.SqlClient | RequestTime | UserDetails | EventId | MapContext
+    | Id
+    | SqlClient.SqlClient
+    | RequestTime
+    | UserDetails
+    | EventId
+    | MapContext
+    | AuthorizationContext
   > =>
     Effect.gen(function* () {
       if (!writeRows) {
@@ -125,10 +135,12 @@ export const makePushResolver =
 
           for (const row of writeRows) {
             let assumedMaster = row.assumedMasterState
+            const [currentRow] =
+              assumedMaster || authorize
+                ? yield* ops.getByIds([row.newDocumentState.id])
+                : []
+            if (authorize) yield* authorize(row, currentRow)
             if (assumedMaster) {
-              const currentRows = yield* ops.getByIds([row.newDocumentState.id])
-              const currentRow = currentRows[0]
-
               if (!currentRow) {
                 yield* Effect.logWarning(
                   `RxDB collection conflict for missing document ${row.newDocumentState.id}`,
@@ -166,10 +178,11 @@ export const makePushResolver =
                 `RxDB collection conflict for document ${row.newDocumentState.id}`,
                 result.failure,
               )
-              const currentRows = yield* ops.getByIds([row.newDocumentState.id])
-              const currentRow = currentRows[0]
-              if (currentRow) {
-                conflicts.push(yield* ops.mapToGraphql(currentRow))
+              const [conflict] = yield* ops.getByIds([row.newDocumentState.id])
+              if (conflict) {
+                // An insert can lose to a different Step after the first read.
+                if (authorize) yield* authorize(row, conflict)
+                conflicts.push(yield* ops.mapToGraphql(conflict))
               }
             }
           }
@@ -225,6 +238,7 @@ type AuthorizationFilterFn<
 > = (
   documents: readonly GraphQL[],
   principal: Principal,
+  userId: string | undefined,
 ) => Effect.Effect<GraphQL[], unknown, R>
 
 /**
@@ -301,7 +315,11 @@ export const makeAuthorizedStreamSubscription = <
                   const filtered = await execute(
                     Effect.gen(function* () {
                       const principal = yield* buildPrincipalFn(context)
-                      return yield* filterFn(event.documents, principal).pipe(
+                      return yield* filterFn(
+                        event.documents,
+                        principal,
+                        context._userDetails.id ?? undefined,
+                      ).pipe(
                         Effect.provideService(
                           RequestTime,
                           context._requestTime,
@@ -310,10 +328,7 @@ export const makeAuthorizedStreamSubscription = <
                           UserDetails,
                           context._userDetails,
                         ),
-                        Effect.provideService(
-                          CurrentPrincipal,
-                          "orgUnit" in principal ? principal : null,
-                        ),
+                        Effect.provideService(CurrentPrincipal, principal),
                       )
                     }),
                     context._realtimeAbortSignal

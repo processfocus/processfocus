@@ -14,10 +14,7 @@ import {
   type PullCheckpoint,
 } from "@pf/graphql-db-operations"
 import { NoProviderUserID } from "@pf/graphql-schema"
-import {
-  buildStepPrincipal,
-  filterProcessRowsForPrincipal,
-} from "../authorization"
+import { buildPrincipal, filterProcessRowsForPrincipal } from "../authorization"
 import type { UserContext } from "../types"
 
 type ProcessPrincipal =
@@ -43,7 +40,7 @@ export const withProcessReplicationScope = (
 
 export const buildProcessReplicationPrincipal = (context: UserContext) =>
   Effect.gen(function* () {
-    const principal = yield* buildStepPrincipal(context)
+    const principal = yield* buildPrincipal(context)
     const session = context.jwt?.properties
     if (!session)
       return yield* new NoProviderUserID({
@@ -104,11 +101,13 @@ export const pullReplicatedProcesses = (
     let checkpoint = initialCheckpoint
     const rows: ProcessCollectionRow[] = []
     while (rows.length < limit) {
-      const page = yield* queries.pullProcess(checkpoint, limit - rows.length)
+      const remaining = limit - rows.length
+      const page = yield* queries.pullProcess(checkpoint, remaining)
       const last = page[page.length - 1]
       if (!last) break
       rows.push(...(yield* replicatedProcessRows(principal, page)))
       checkpoint = { id: last.id, updatedAt: last.updatedAt }
+      if (page.length < remaining) break
     }
     return { rows, checkpoint }
   })

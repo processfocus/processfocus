@@ -88,7 +88,7 @@ async function ProtectedLayout({ children }: { children: React.ReactNode }) {
         : Promise.resolve(noFeaturePermissions),
     ])
 
-  if (!orgIdentity) {
+  if (!orgIdentity || !featurePermissions) {
     const t = getPlatformTranslator(locales)
     return (
       <ThemeProvider>
@@ -101,9 +101,13 @@ async function ProtectedLayout({ children }: { children: React.ReactNode }) {
               {t("Unable to load workspace")}
             </h1>
             <p className="text-sm text-red-700 dark:text-red-200">
-              {t(
-                "We couldn't load the organisation details for this session. Refresh the page and try again.",
-              )}
+              {featurePermissions
+                ? t(
+                    "We couldn't load the organisation details for this session. Refresh the page and try again.",
+                  )
+                : t(
+                    "We couldn't load your permissions. Refresh this page to try again.",
+                  )}
             </p>
           </div>
         </div>

@@ -57,6 +57,8 @@ export interface IssuerCallbacksInterface<Success = unknown> {
   readonly exchange?: (input: {
     readonly assertion: string
     readonly assertionType: string
+    readonly project?: string | undefined
+    readonly environment?: string | undefined
     readonly scope: string | undefined
     readonly clientId: string | undefined
     readonly audience: string | undefined
@@ -68,6 +70,8 @@ export interface IssuerCallbacksInterface<Success = unknown> {
     readonly clientId: string
     readonly audience: string
     readonly expiresAt: number
+    /** Finalize first-use admission after signing, before releasing the token. */
+    readonly commit?: Effect.Effect<void, OAuthEndpointError>
   }, OAuthEndpointError>
   /** Validate live authority on every refresh, including unscoped refreshes. */
   readonly onRefresh?: (input: {

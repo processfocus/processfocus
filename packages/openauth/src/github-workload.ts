@@ -23,6 +23,7 @@ export const createGitHubWorkloadCredentialSource = (options: {
   readonly tokenEndpoint: string
   readonly assertionAudience: string
   readonly clientId?: string
+  readonly target?: { readonly project: string; readonly environment: string }
   readonly scope?: string
   readonly jobCapability: () => {
     readonly requestUrl: string | undefined
@@ -81,6 +82,7 @@ export const createGitHubWorkloadCredentialSource = (options: {
           subject_token_type: "urn:ietf:params:oauth:token-type:id_token",
           subject_token: assertion.value,
           ...(options.clientId ? { client_id: options.clientId } : {}),
+          ...options.target,
           ...(options.scope ? { scope: options.scope } : {}),
         })),
       ).pipe(Effect.mapError(() => new WorkloadAuthenticationError({ message: "Workload token exchange failed; no authentication fallback was attempted." })))

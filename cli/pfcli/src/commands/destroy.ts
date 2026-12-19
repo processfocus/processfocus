@@ -70,7 +70,10 @@ export const runDestroy = (
       "destroy-environment",
     )
 
-    const credentials = yield* readCredentialsOrFail("destroy-environment")
+    const credentials = yield* readCredentialsOrFail("destroy-environment", {
+      project: projectId,
+      environment: environmentId,
+    })
     const endpoint = resolveGraphqlEndpoint(credentials.baseUrl)
 
     const startDestroy = () =>

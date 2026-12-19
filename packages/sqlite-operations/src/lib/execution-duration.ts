@@ -1,4 +1,5 @@
-import { and, eq, inArray, isNotNull, lte, sql } from "drizzle-orm"
+import { and, desc, eq, gte, inArray, isNotNull, lte, sql } from "drizzle-orm"
+import { alias } from "drizzle-orm/sqlite-core"
 import { Effect, Layer } from "effect"
 import * as schema from "@pf/drizzle-sqlite"
 import {
@@ -23,8 +24,26 @@ export const SqliteExecutionDurationQueriesLive = Layer.effect(
             return []
           }
 
-          // Use a CTE with window function to get the N most recent executions per process
-          // ROW_NUMBER() OVER (PARTITION BY process_id ORDER BY finished_at DESC)
+          // A process's newest N must be among each state's newest N.
+          // Include ties at the cutoff, then rank across states to cap the sample.
+          const candidate = alias(schema.processExecution, "candidate")
+          const cutoff = db
+            .select({ finishedAt: candidate.finishedAt })
+            .from(candidate)
+            .where(
+              and(
+                eq(candidate.processStateId, schema.processState.id),
+                eq(candidate._deleted, sql`0`),
+                isNotNull(candidate.finishedAt),
+              ),
+            )
+            .orderBy(desc(candidate.finishedAt))
+            .limit(1)
+            .offset(sampleSize - 1)
+            // Turso 0.8.4 reuses a consumed bound OFFSET across correlated
+            // states. Inline the cutoff's numeric LIMIT/OFFSET so each resets.
+            .getSQL()
+            .inlineParams()
           const rankedExecutions = db.$with("ranked_executions").as(
             db
               .select({
@@ -59,11 +78,15 @@ export const SqliteExecutionDurationQueriesLive = Layer.effect(
               .where(
                 and(
                   isNotNull(schema.processExecution.finishedAt),
+                  gte(
+                    schema.processExecution.finishedAt,
+                    sql`coalesce((${cutoff}), 0)`,
+                  ),
                   // Literal SQL 0 lets Turso use the process-state partial index.
                   // A parameter containing zero does not: https://github.com/tursodatabase/turso/issues/9345
                   eq(schema.processExecution._deleted, sql`0`),
-                  eq(schema.processState._deleted, false),
-                  eq(schema.process._deleted, false),
+                  eq(schema.processState._deleted, sql`0`),
+                  eq(schema.process._deleted, sql`0`),
                   inArray(schema.processState.processId, processIds),
                 ),
               ),

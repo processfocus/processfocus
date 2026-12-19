@@ -1,7 +1,8 @@
+import { trace } from "@opentelemetry/api"
 import { Data, Effect } from "effect"
 import { io } from "next/cache"
 import { cookies, headers } from "next/headers"
-import { type Session, subjects } from "@pf/auth-session"
+import { type Session, sessionSpanAttributes, subjects } from "@pf/auth-session"
 import { getAuthClient } from "./client"
 import {
   DEFAULT_ACCESS_TOKEN_MAX_AGE,
@@ -137,6 +138,7 @@ export const getSessionWithTokenAndExpiry =
       return null
     }
 
+    trace.getActiveSpan()?.setAttributes(sessionSpanAttributes(session))
     return {
       ...session,
       accessToken,
@@ -202,6 +204,7 @@ export const getSessionWithToken = Effect.gen(function* () {
       message: "Session is unavailable or invalid",
     })
 
+  trace.getActiveSpan()?.setAttributes(sessionSpanAttributes(session))
   return {
     ...session,
     accessToken: accessToken,

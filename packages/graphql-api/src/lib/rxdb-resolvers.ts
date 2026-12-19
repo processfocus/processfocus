@@ -24,12 +24,14 @@ import { TodoSummaryComputation } from "@pf/todo-summary"
 import {
   buildExecutionAuthorizationResource,
   buildPrincipal,
-  buildStepPrincipal,
   canSkipScheduleWaits,
   filterAuthorizedExecutionRows,
   filterAuthorizedTodoRows,
 } from "./authorization"
-import { DraftProcessEvents } from "./draft-process-events"
+import {
+  DraftProcessEvents,
+  type DraftProcessExecutionEventDocument,
+} from "./draft-process-events"
 import { ExecutionEvents } from "./execution-events"
 import { ResolverRuntime } from "./graphql-api"
 import { makeListRefreshSubscription } from "./list-refresh-events"
@@ -56,6 +58,7 @@ import {
   filterAuthorizedExecutions,
   filterAuthorizedProcesses,
   filterAuthorizedTodos,
+  isDraftOwnedBy,
 } from "./rxdb/subscription-filters"
 import { TodoCollectionOps } from "./rxdb/todo"
 import { scanAuthorizedPull, wrapAsPullBulk } from "./rxdb/utils"
@@ -87,7 +90,7 @@ export const rxdbSchema = Effect.gen(function* () {
   const streamDraftProcessExecution = makeAuthorizedStreamSubscription(
     DraftProcessEvents,
     "streamDraftProcessExecution",
-    filterAuthorizedDrafts,
+    filterAuthorizedDrafts<DraftProcessExecutionEventDocument>,
     buildPrincipal,
     runPromise,
   )
@@ -125,7 +128,7 @@ export const rxdbSchema = Effect.gen(function* () {
     ExecutionEvents,
     "streamExecution",
     filterAuthorizedExecutions,
-    buildStepPrincipal,
+    buildPrincipal,
     runPromise,
   )
 
@@ -141,30 +144,18 @@ export const rxdbSchema = Effect.gen(function* () {
       ) =>
         Effect.gen(function* () {
           const draftOps = yield* DraftProcessExecutionCollectionOps
-          const stepRoleQueries = yield* StepRoleQueries
-          const principal = yield* buildStepPrincipal(context)
+          const principal = yield* buildPrincipal(context)
           const authorizedRows = yield* scanAuthorizedPull({
             initialCheckpoint: args.checkpoint ?? null,
             limit: args.limit,
             pull: draftOps.pull,
             checkpointOf: (row) => ({ id: row.id, updatedAt: row.updatedAt }),
             authorizeRows: (rows) =>
-              Effect.gen(function* () {
-                const stepRolesMap =
-                  yield* stepRoleQueries.queryRolePathsByStepPaths(
-                    rows.map((row) => row.startStepPath),
-                  )
-                const authorized: typeof rows = []
-                for (const row of rows) {
-                  const allowed = yield* canSaveStartForm(
-                    principal,
-                    row.startStepPath,
-                    stepRolesMap.get(row.startStepPath),
-                  )
-                  if (allowed) authorized.push(row)
-                }
-                return authorized
-              }),
+              filterAuthorizedDrafts(
+                rows,
+                principal,
+                context._userDetails.id ?? undefined,
+              ),
             idOfAuthorized: (row) => row.id,
           })
 
@@ -334,7 +325,7 @@ export const rxdbSchema = Effect.gen(function* () {
         Effect.gen(function* () {
           const executionOps = yield* ExecutionCollectionOps
           const auth = yield* AuthorizationService
-          const principal = yield* buildStepPrincipal(context)
+          const principal = yield* buildPrincipal(context)
 
           const authorizedRows = yield* scanAuthorizedPull({
             // The initial union can begin before the synthetic history checkpoint.
@@ -435,37 +426,33 @@ export const rxdbSchema = Effect.gen(function* () {
         info: GraphQLResolveInfo,
       ) =>
         Effect.gen(function* () {
-          const draftOps = yield* DraftProcessExecutionCollectionOps
           const stepRoleQueries = yield* StepRoleQueries
-          const principal = yield* buildStepPrincipal(context)
+          const principal = yield* buildPrincipal(context)
 
-          for (const {
-            newDocumentState,
-            assumedMasterState,
-          } of args.writeRows ?? []) {
-            // Lookup is scoped to the persisted owner, not just the Cedar role.
-            const [persisted] = yield* draftOps.getByIds([newDocumentState.id])
-            const path =
-              persisted?.startStepPath ?? newDocumentState.startStepPath
-            const step = yield* stepRoleQueries.queryRolePathsByStepPath(path)
-            const allowed =
-              context._userDetails.id &&
-              (persisted ||
-                (!assumedMasterState && !newDocumentState.deleted)) &&
-              (yield* canSaveStartForm(principal, path, step))
-            if (!allowed) {
-              return yield* new NotAuthorized({
-                action: "write",
-                resource: newDocumentState.id,
-                message: "Draft process execution is not accessible",
-              })
-            }
-          }
-
-          // The generic resolver returns { conflicts, successful }, but GraphQL expects just conflicts
           const result = yield* pushDraftProcessExecution(
             args.writeRows,
             info.schema,
+            ({ newDocumentState, assumedMasterState }, persisted) =>
+              Effect.gen(function* () {
+                const ownerId = context._userDetails.id
+                const path =
+                  persisted?.startStepPath ?? newDocumentState.startStepPath
+                const step =
+                  yield* stepRoleQueries.queryRolePathsByStepPath(path)
+                const allowed =
+                  ownerId &&
+                  (persisted
+                    ? isDraftOwnedBy(persisted, principal, ownerId)
+                    : !assumedMasterState && !newDocumentState.deleted) &&
+                  (yield* canSaveStartForm(principal, path, step))
+                if (!allowed) {
+                  return yield* new NotAuthorized({
+                    action: "write",
+                    resource: newDocumentState.id,
+                    message: "Draft process execution is not accessible",
+                  })
+                }
+              }),
           )
           return result.conflicts
         }),

@@ -324,6 +324,7 @@
   "The corrected process state does not resolve to this email address.": "De gecorrigeerde procesgegevens komen niet uit op dit e-mailadres.",
   "Done_todo": "Verzenden",
   "Completed_todo": "Afgerond",
+  "We couldn't load your permissions. Refresh this page to try again.": "We konden je machtigingen niet laden. Vernieuw deze pagina om het opnieuw te proberen.",
   "Unable to load workspace": "Kan de werkruimte niet laden",
   "We couldn't load the organisation details for this session. Refresh the page and try again.": "We konden de organisatiegegevens voor deze sessie niet laden. Vernieuw de pagina en probeer het opnieuw.",
   "Sign in to access your {{orgName}} workspace": "Log in op je werkruimte bij {{orgName}}",

@@ -9,6 +9,7 @@ export {
   submitPublicCompletion,
 } from "./lib/public-completion"
 export {
+  acceptScheduledEvent,
   acceptTriggerEvent,
   attemptResource,
   retryFailedTrigger,

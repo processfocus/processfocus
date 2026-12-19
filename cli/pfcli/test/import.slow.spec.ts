@@ -66,7 +66,10 @@ const createTempOrgFromSharedBuild = async (
 const createProcessFreeArtifact = async () => {
   const orgRoot = mkdtempSync(join(tmpdir(), "pfcli-import-process-free-"))
   tempPaths.push(orgRoot)
-  cpSync(DEMO_ORG, orgRoot, { recursive: true })
+  cpSync(DEMO_ORG, orgRoot, {
+    recursive: true,
+    filter: (source) => source !== join(DEMO_ORG, "src/cloud-deploy.ts"),
+  })
   writeFileSync(
     join(orgRoot, "src", "index.ts"),
     `import { Organisation } from "@pf/process"

@@ -2,6 +2,8 @@ import { eq } from "drizzle-orm"
 import { DateTime, Effect, Layer } from "effect"
 import * as schema from "@pf/drizzle-sqlite"
 import {
+  DEFAULT_DURATION_SAMPLE_SIZE,
+  ExecutionDurationQueries,
   ProcessCollectionQueries,
   UserDetails,
 } from "@pf/graphql-db-operations"
@@ -45,6 +47,7 @@ it("makes execution-derived Process changes pullable before publishing their res
     Effect.gen(function* () {
       yield* storeOrganisation(org)
       const queries = yield* ProcessCollectionQueries
+      const durations = yield* ExecutionDurationQueries
       const db = yield* TypedSqliteDrizzle
       const [initial] = yield* queries.pullProcess(null, 50)
       if (!initial) throw new Error("Missing process fixture")
@@ -96,8 +99,15 @@ it("makes execution-derived Process changes pullable before publishing their res
             expect(row.activeInstances).toBe(expectedActive)
             expect(row.updatedAt).toBeGreaterThan(checkpoint.updatedAt)
             if (expectedActive === 0) {
-              expect(Math.round(row.minDurationMs ?? 0)).toBe(60000)
-              expect(Math.round(row.maxDurationMs ?? 0)).toBe(60000)
+              const sample = yield* durations.getExecutionTimestamps(
+                [row.id],
+                DEFAULT_DURATION_SAMPLE_SIZE,
+              )
+              expect(
+                sample.map(({ createdAt, finishedAt }) =>
+                  Math.round(finishedAt - createdAt),
+                ),
+              ).toEqual([60000])
             }
             checkpoint = { id: row.id, updatedAt: row.updatedAt }
             return "published" as const

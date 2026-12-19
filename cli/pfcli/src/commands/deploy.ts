@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import * as path from "node:path"
 import { fileURLToPath } from "node:url"
 import { Console, Effect, Result, Schema } from "effect"
+import { STANDARD_BACKEND_BASE_URL } from "@pf/auth-config/runtime"
 import { CliError } from "../errors"
 import { prepareDeploymentArtifact } from "../prepare-deployment-artifact"
 import {
@@ -245,7 +246,6 @@ interface RunDeployDependencies {
     | undefined
 }
 
-const STANDARD_BACKEND_BASE_URL = "https://backend.processfocus.com"
 const STANDARD_CONSOLE_BASE_URL = "https://console.processfocus.com"
 
 const buildUploadLogMessage = (baseUrl: string): string => {
@@ -459,9 +459,9 @@ export const runDeploy = (
   const createDeployProgressEventSourceImpl =
     dependencies.createDeployProgressEventSource ??
     createDeployProgressEventSource
-  const buildOrg: (orgPath: string) => Effect.Effect<void, unknown> =
+  const buildOrg =
     dependencies.buildOrg ??
-    ((orgPath: string) =>
+    ((orgPath: string, platform: typeof DeployPlatform.Type) =>
       Effect.try({
         try: () => {
           // A fresh process isolates environment-dependent model construction
@@ -472,7 +472,15 @@ export const runDeploy = (
               : new URL("./main.mjs", import.meta.url),
           )
           const result = Bun.spawnSync(
-            [process.execPath, entrypoint, "build", orgPath],
+            [
+              process.execPath,
+              entrypoint,
+              "build",
+              orgPath,
+              ...("platformRef" in platform
+                ? ["--platform-sha", platform.platformRef]
+                : []),
+            ],
             {
               env: { ...process.env, PF_ENV: environmentId },
               stdout: "inherit",
@@ -514,9 +522,12 @@ export const runDeploy = (
     })
     const maxWaitMs = DEPLOY_MAX_WAIT_TIMEOUTS * waitTimeoutMs
 
-    yield* ensureKnownEnvironmentName(projectId, environmentId)
+    yield* ensureKnownEnvironmentName(projectId, environmentId, "deploy")
 
-    const credentials = yield* readCredentialsOrFail("deploy")
+    const credentials = yield* readCredentialsOrFail("deploy", {
+      project: projectId,
+      environment: environmentId,
+    })
 
     const accessTokenAudience = parseAccessTokenAudience(
       yield* acquireAccessToken(credentials),
@@ -599,7 +610,8 @@ export const runDeploy = (
         }),
     })
 
-    yield* buildOrg(orgPath).pipe(
+    const platform = yield* readDeployPlatform(absoluteOrgPath, environmentId)
+    yield* buildOrg(orgPath, platform).pipe(
       Effect.mapError(
         (cause) =>
           new CliError({
@@ -621,7 +633,6 @@ export const runDeploy = (
         }),
     })
 
-    const platform = yield* readDeployPlatform(absoluteOrgPath, environmentId)
     yield* Console.log(`Creating artifact from ${distPath}`)
     yield* prepareArtifact(absoluteOrgPath, zipPath)
 

@@ -13,7 +13,14 @@ export function getSessionCacheScope(session: Session): string {
             session.delegation.expiresAt,
           ]
         : ["human", session.email]
-      : ["service", session.clientId],
+      : session.workload?.oauthScope !== undefined
+        ? [
+            "workload",
+            session.clientId,
+            session.workload.oauthScope,
+            session.workload.deploymentAuthorityVersion,
+          ]
+        : ["service", session.clientId],
     session.orgUnitId,
     session.orgUnitPath,
     [...(session.roles ?? [])].sort(),

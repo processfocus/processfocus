@@ -9,17 +9,16 @@ import {
 import type { GraphQLFieldResolver, GraphQLResolveInfo } from "graphql"
 import {
   CurrentPrincipal,
-  DelegationPrincipal,
-  ProviderUserPrincipal,
-  ServiceAccountPrincipal,
+  type ServiceAccountPrincipal,
   type UserPrincipal,
 } from "@pf/auth-policy"
 import type { Session } from "@pf/auth-session"
 import { UserDetails, type UserDetailsValue } from "@pf/graphql-db-operations"
 import { LookupFieldNotFoundError } from "@pf/process"
+import { principalFromSession } from "@pf/process-execution/authorization"
 import { RequestTime } from "@pf/request-time"
 import { errorDiagnostic } from "./error-diagnostic"
-import { hasDelegation, isProviderUserSession } from "./session-guards"
+import { isProviderUserSession } from "./session-guards"
 import {
   extractErrorFromCause,
   isExpectedGraphQLError,
@@ -65,30 +64,8 @@ export const graphqlLogIdentity = (
  */
 export const buildCurrentPrincipal = (
   context: UserContext,
-): UserPrincipal | ServiceAccountPrincipal | null => {
-  const props = context.jwt?.properties
-  if (hasDelegation(props)) {
-    if (!isProviderUserSession(props) || !props.delegation) return null
-    return new DelegationPrincipal(props.delegation.id, {
-      owner: props.email,
-      name: props.delegation.name,
-      viewOnly: props.delegation.viewOnly,
-      roles: props.roles,
-      orgUnitId: props.orgUnitPath,
-    })
-  }
-  if (isProviderUserSession(props)) {
-    const orgUnitPath = props.orgUnitPath ?? props.orgUnitId ?? ""
-    const roles: readonly string[] = props.roles ?? []
-    return new ProviderUserPrincipal(props.email, {
-      roles,
-      orgUnitId: orgUnitPath,
-    })
-  }
-  if (props && "clientId" in props)
-    return new ServiceAccountPrincipal(props.clientId, props.roles ?? [])
-  return null
-}
+): UserPrincipal | ServiceAccountPrincipal | null =>
+  principalFromSession(context.jwt?.properties)
 
 /** Services the resolver executor provides from each request context. */
 export type ResolverExecutorContext =
@@ -260,62 +237,16 @@ export const createResolverExecutor = <R>(
     return resolver
   }
 
-  /**
-   * Wraps a subscription resolver to execute Effects with the closed-over runtime.
-   * Subscriptions are long-lived connections, unlike request-scoped resolvers.
-   */
-  const wrapSubscription = (subscription: unknown): unknown => {
-    if (
-      subscription &&
-      typeof subscription === "object" &&
-      "subscribe" in subscription &&
-      typeof subscription.subscribe === "function"
-    ) {
-      const subscribeFn = subscription.subscribe as (
-        ...args: unknown[]
-      ) => unknown
-
-      return {
-        ...subscription,
-        subscribe: async (...args: unknown[]) => {
-          const result = subscribeFn(...args)
-
-          if (Effect.isEffect(result)) {
-            // Same GraphQL requirement erasure as wrapResolver above.
-            return await runPromise(
-              (result as Effect.Effect<unknown, unknown, R>).pipe(
-                Effect.mapError(toGraphQLError),
-              ),
-            )
-          }
-
-          return result
-        },
-      }
-    }
-
-    return subscription
-  }
-
   // biome-ignore lint/suspicious/noExplicitAny: dynamic resolver wrapping for GraphQL IResolvers
   const wrapResolvers = (resolvers: ResolverMap): Record<string, any> => {
     // biome-ignore lint/suspicious/noExplicitAny: dynamic resolver wrapping
     const wrapped: Record<string, any> = {}
 
     for (const [key, value] of Object.entries(resolvers)) {
-      // Root Query/Mutation field resolvers stay Effect-returning so
-      // transformSchemaWithAuthDirective can compose auth + resolve as one
-      // Effect and execute them with a single runWithFieldContext call.
-      if (key === "Query" || key === "Mutation") {
+      // The auth directive runs root fields (including subscribe and resolve)
+      // with the verified principal. Starting another fiber here would lose it.
+      if (key === "Query" || key === "Mutation" || key === "Subscription") {
         wrapped[key] = value
-        continue
-      }
-
-      if (key === "Subscription" && value && typeof value === "object") {
-        wrapped[key] = {}
-        for (const [subKey, subValue] of Object.entries(value)) {
-          wrapped[key][subKey] = wrapSubscription(subValue)
-        }
         continue
       }
 

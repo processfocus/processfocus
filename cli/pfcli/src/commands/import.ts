@@ -848,7 +848,7 @@ const loadBuiltOrgImport = (orgPath: string, init: boolean) =>
     } else {
       const sourceExists = yield* fs.exists(sourcePath)
       if (sourceExists) {
-        const build = runBuild(orgPath)
+        const build = runBuild(orgPath, "dist", "local")
         yield* init ? withoutProgress(build) : build
       }
     }

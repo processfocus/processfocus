@@ -1,19 +1,18 @@
 # Process Focus
 
-Source-available toolkit for modelling and executing business processes.
+Open source toolkit for modelling and executing business processes.
 
 ## Usage
 
 ### New project
 
-To set up a new project, run `pfcli init` with your administrator email address:
+To set up a new project, run `pfcli init` with an email address:
 
 ```sh
 bunx --package @processfocus/cli@latest pfcli init ./my-first-org \
   --identity-provider passkey --email admin@example.com
 ```
 
-`pfcli init` pins the SDK, local runtime and CLI to the same release.
 Start the Dashboard with:
 
 ```sh
@@ -21,34 +20,66 @@ cd my-first-org
 bun run dev
 ```
 
-### Existing project
+### Existing monorepo (Bun)
 
-To add just the SDK, run this from the directory containing `package.json`:
-
-```sh
-bun add processfocus
-```
-
-The SDK depends on the core runtime and requires React `^19.3.1` as a peer dependency.
-
-For local development with the Dashboard, install all three packages instead.
-Use the same release for each package (here, `0.3.0`):
+Include `apps/*` in the root `package.json` `workspaces` list, then run the
+install commands **inside the app**. Bun updates the app's `package.json`
+and the shared `bun.lock`. Create the app manifest first:
 
 ```sh
-bun add --exact processfocus@0.3.0 @processfocus/runtime-local@0.3.0
-bun add --dev --exact @processfocus/cli@0.3.0
+mkdir -p apps/pf
+cd apps/pf
+test -f package.json || printf '%s\n' '{"name":"@my-org/pf","private":true,"type":"module"}' > package.json
 ```
 
-Once your organisation is configured, start the local runtime from its directory:
+For SDK-only use, install `processfocus` and its React peer. If your code
+imports `effect`, add the version in `node_modules/processfocus/package.json`:
 
 ```sh
-bun run pf-runtime-local --dev --org .
+bun add processfocus react@^19.3.1
 ```
+
+For local Dashboard development, install all Process Focus packages at the
+same version.
+Bun's isolated linker requires the app to declare dependencies imported by
+the generated organisation bundle, including the local database driver.
+Match the Effect version used by the SDK.
+
+```sh
+PF_VERSION=$(bun pm view processfocus version)
+bun add --exact processfocus@"$PF_VERSION" @processfocus/runtime-local@"$PF_VERSION"
+bun add --exact @processfocus/runtime@"$PF_VERSION" effect@4.1.7 react@19.3.1 \
+  @tursodatabase/database@0.8.4 @tursodatabase/serverless@1.4.1 \
+  @tursodatabase/sync@0.8.4 @cedar-policy/cedar-wasm@^4.15.0
+bun add --dev --exact @processfocus/cli@"$PF_VERSION"
+```
+
+Export your organisation as `org` from `src/index.ts`. For a working example,
+copy the [delivery process](./examples/delivery-process.ts) and its
+[form](./examples/delivery-form.ts) into `src/`, then export the example's
+`org` from `src/index.ts`:
+
+```ts
+export { org } from "./delivery-process.js"
+```
+
+### Running a project
+
+With an isolated Bun workspace, Turbopack needs access to `node_modules`
+at the repository root. From `apps/pf`, set `PF_RUNTIME_ROOT` to that root
+and pass the organisation path relative to it:
+
+```sh
+PF_RUNTIME_ROOT=../.. bun run pf-runtime-local --dev --org apps/pf
+```
+
+For a standalone project, run `bun run pf-runtime-local --dev --org .` from
+the organisation directory. Ignore `.processfocus/` and the local port files
+at the runtime root, plus `db/`, `files/` and `dist/` in the app.
 
 ## More information
 
-See the [Process Focus documentation](https://www.processfocus.com/docs/) and the
-[SDK examples for data classification and process triggers](examples/README.md).
+See the [Process Focus documentation](https://www.processfocus.com/docs/) for help developing business applications.
 
 ## License
 

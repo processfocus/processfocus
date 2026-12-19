@@ -1,4 +1,4 @@
-import { and, desc, eq, lte } from "drizzle-orm"
+import { and, desc, eq, inArray, lte } from "drizzle-orm"
 import { Effect, Layer } from "effect"
 import * as schema from "@pf/drizzle-postgres"
 import {
@@ -160,6 +160,37 @@ export const PostgresProcessExecutionOperationsLive = Layer.effect(
             .returning({ id: schema.processExecution.id })
 
           return (yield* returnedRow(result)).id
+        }),
+
+      attributeServiceAccountStart: (executionId, clientId) =>
+        Effect.gen(function* () {
+          const { by } = yield* getUserDetails()
+          const execution = schema.processExecution
+          const actors = db
+            .select({ id: schema.user.id })
+            .from(schema.user)
+            .where(
+              and(
+                eq(schema.user.provider, "client_credentials"),
+                eq(schema.user.sub, clientId),
+              ),
+            )
+          const rows = yield* db
+            .update(execution)
+            .set({
+              createdBy: by,
+              updatedBy: by,
+              updatedAt: yield* getRequestTime(),
+            })
+            .where(
+              and(
+                eq(execution.id, executionId),
+                eq(execution._deleted, false),
+                inArray(execution.createdBy, actors),
+              ),
+            )
+            .returning({ id: execution.id })
+          return rows.length === 1
         }),
 
       getProcessExecutionStartInfo: (executionId: string) =>

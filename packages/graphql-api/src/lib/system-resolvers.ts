@@ -36,12 +36,16 @@ import {
   DelegationPrincipal,
   FileRef,
   GraphQLField,
+  InspectingStep,
   ListRef,
   ProviderUserPrincipal,
   RoleRef,
   ServiceAccountPrincipal,
+  StagingArtifact,
   type UserPrincipal,
+  canRevokeRole,
   canUseRoleWithoutWorkspaceSignIn,
+  isUserPrincipal,
   rolesWithoutWorkspaceSignIn,
 } from "@pf/auth-policy"
 import {
@@ -50,6 +54,7 @@ import {
   immediateTransactionRequested,
   isLocalFilePath,
   isSqlLockError,
+  withImmediateTransaction,
 } from "@pf/db-info"
 import {
   type CalendarSlotFieldMetadata,
@@ -84,6 +89,7 @@ import {
   StepCompletionOperations,
   StepRoleQueries,
   TodoQueries,
+  type TodoWithStepInfo,
   WorkflowQueries,
 } from "@pf/graphql-db-operations"
 import type { ResolversParentTypes, ResolversTypes } from "@pf/graphql-schema"
@@ -102,6 +108,7 @@ import {
   NO_ACTIVE_REGISTRATION_LINK_MESSAGE,
   REGISTRATION_LINK_CONFLICT_MESSAGE,
   TRUSTED_FRONTEND_ORIGIN_NOT_CONFIGURED_MESSAGE,
+  checkRoleRemoval,
   issueRegistrationLink,
   mapRegistrationLinkCryptoError,
 } from "@pf/identity-management"
@@ -135,7 +142,10 @@ import {
   retryFailedTrigger,
   submitPublicCompletion,
 } from "@pf/process-execution"
-import { canAbandonAnyStep } from "@pf/process-execution/authorization"
+import {
+  canAbandonAnyStep,
+  providerUserSelection,
+} from "@pf/process-execution/authorization"
 import {
   PUBLIC_TODO_TOKEN_AUDIENCE,
   buildPublicTodoUrl,
@@ -151,9 +161,9 @@ import {
 } from "./anonymous-page"
 import {
   buildPrincipal,
-  buildStepPrincipal,
   canModifyField,
   canSkipScheduleWaits,
+  checkFormLookupField,
   checkListAuthorization,
   checkListCreateAuthorization,
   checkListUpdateAuthorization,
@@ -169,7 +179,10 @@ import {
   createPaginatedCollectionResolver,
   queryAuthorizedPage,
 } from "./collection-resolvers"
-import { requestDatabaseUploadUrl } from "./database-transfer"
+import {
+  canDeleteDatabaseUpload,
+  requestDatabaseUploadUrl,
+} from "./database-transfer"
 import { resolveDeploymentProbe } from "./deployment-probe"
 import { executionIdentity } from "./execution-adapter"
 import { parseExecutionListStatus } from "./execution-list-filters"
@@ -399,37 +412,23 @@ const providerUserLabel = (providerUser: ProviderUserRow): string => {
 
 const PROVIDER_USER_LOOKUP_MAX_SCANNED = 1000
 
-const isCurrentProviderUser = (
-  providerUser: ProviderUserRow,
-  currentProviderUser: Option.Option<ProviderUserRow>,
-  context: UserContext,
-): boolean => {
-  if (!isProviderUserSession(context.jwt?.properties)) return false
-  if (Option.isNone(currentProviderUser)) return false
-
-  // Only an authenticated provider-user session can bypass actOnBehalfOf for
-  // itself; other session types still go through Cedar.
-  return (
-    providerUser.id === currentProviderUser.value.id ||
-    providerUser.userId === currentProviderUser.value.userId ||
-    providerUser.email === currentProviderUser.value.email
-  )
-}
-
 const providerUserLookupSuggestions = (
   context: UserContext,
   filter: string,
   limit: number,
+  selectedValue: string | undefined,
 ) =>
   Effect.gen(function* () {
     if (limit <= 0) return []
 
     const providerUserQueries = yield* ProviderUserQueries
-    const auth = yield* AuthorizationService
-    const principal = yield* buildStepPrincipal(context)
-    const currentProviderUser = context.userId
-      ? yield* providerUserQueries.queryProviderUserByUserId(context.userId)
-      : Option.none()
+    const selection = yield* providerUserSelection(executionIdentity(context))
+    if (selectedValue !== undefined) {
+      const target = yield* selection.resolve(selectedValue)
+      return target
+        ? [{ value: selectedValue, label: providerUserLabel(target) }]
+        : []
+    }
     const suggestions: Array<{ value: string; label: string }> = []
     // Scan bounded pages so denied or roleless rows do not force an unbounded lookup.
     const pageSize = Math.max(limit * 5, 50)
@@ -455,26 +454,7 @@ const providerUserLookupSuggestions = (
 
       for (const providerUser of providerUsers) {
         const rolePaths = rolePathsByProviderUserId.get(providerUser.id) ?? []
-        if (rolePaths.length === 0) continue
-
-        // Candidate-level Cedar checks keep suggestions policy-accurate; the
-        // bounded scan above caps the cost when many candidates are denied.
-        const allowed = isCurrentProviderUser(
-          providerUser,
-          currentProviderUser,
-          context,
-        )
-          ? true
-          : yield* auth.canActOnBehalfOf(
-              principal,
-              new ProviderUserPrincipal(providerUser.email, {
-                roles: rolePaths,
-                // Cedar org-unit entity ids are path-based in GraphQL auth.
-                orgUnitId: providerUser.orgUnitPath,
-              }),
-            )
-
-        if (!allowed) continue
+        if (!(yield* selection.allows(providerUser, rolePaths))) continue
 
         suggestions.push({
           value: providerUser.id,
@@ -821,6 +801,41 @@ export const systemSchema = Effect.gen(function* () {
       return hiddenFieldNames
     })
 
+  const unavailableForm = (stepPath: string) =>
+    new NotAuthorized({
+      action: "complete",
+      resource: stepPath,
+      message: "This To-Do form is not available.",
+    })
+
+  const authorizeFormRead = (
+    context: UserContext,
+    stepPath: string,
+    todoId?: string | null,
+  ) =>
+    Effect.gen(function* () {
+      if (todoId == null) {
+        yield* checkStepAuthorization(context, stepPath)
+        return undefined
+      }
+      const operations = yield* StepCompletionOperations
+      const todo = yield* operations.queryTodoById(todoId)
+      if (
+        !todo ||
+        todo.correctionRequiredAt !== null ||
+        normalizePath(todo.targetStepPath) !== normalizePath(stepPath)
+      )
+        return yield* unavailableForm(stepPath)
+
+      yield* checkTodoAuthorization(context, todo).pipe(
+        Effect.provideService(InspectingStep, true),
+        Effect.catchTag("NotAuthorized", () =>
+          Effect.fail(unavailableForm(stepPath)),
+        ),
+      )
+      return todo
+    })
+
   const resolveFormMetadata = (
     args: { stepPath: string; todoId?: string | null },
     context: UserContext,
@@ -846,7 +861,15 @@ export const systemSchema = Effect.gen(function* () {
         })
       }
 
-      if (authorization !== "publicLink") {
+      const todo =
+        authorization === "complete"
+          ? yield* authorizeFormRead(
+              context,
+              normalizePath(step.node.path),
+              args.todoId,
+            )
+          : undefined
+      if (authorization === "viewEmbeddedForm") {
         yield* checkStepAuthorization(context, args.stepPath, authorization)
       }
 
@@ -925,27 +948,14 @@ export const systemSchema = Effect.gen(function* () {
         let ctx = startFormContext(context)
         let item: unknown
         if (args.todoId) {
-          const operations = yield* StepCompletionOperations
-          const execution = yield* operations.getProcessStateByTodoId(
-            args.todoId,
-          )
-          if (!execution)
-            return yield* new ProcessStateNotFound({
-              todoId: args.todoId,
-              stepPath: args.stepPath,
-              message: "Process state not found",
-            })
+          const execution = yield* loadTodoFormExecutionContext({
+            todoId: args.todoId,
+            stepPath: args.stepPath,
+            todo,
+          })
           state = execution.state
-          ctx = buildFlowContext(
-            execution.processExecutionId,
-            execution.processStartedAt,
-            yield* operations.getCompletedStepsForExecution(
-              execution.processExecutionId,
-            ),
-          ) as FlowContext<Record<string, never>>
-          item =
-            (yield* operations.queryTodoById(args.todoId))?.itemData ??
-            undefined
+          ctx = execution.ctx as FlowContext<Record<string, never>>
+          item = execution.itemData
         }
         const pluginConfiguration = form.browser?.resolvePluginConfiguration
           ? yield* form.browser?.resolvePluginConfiguration()
@@ -1068,9 +1078,7 @@ export const systemSchema = Effect.gen(function* () {
   const loadTodoFormExecutionContext = (args: {
     readonly todoId: string
     readonly stepPath: string
-    readonly field: string
-    readonly action: string
-    readonly unauthorizedMessage: string
+    readonly todo?: TodoWithStepInfo | undefined
   }) =>
     Effect.gen(function* () {
       const stepCompletionOps = yield* StepCompletionOperations
@@ -1095,18 +1103,15 @@ export const systemSchema = Effect.gen(function* () {
         processStateData.processStartedAt,
         completedSteps,
       )
-      const todoInfo = yield* stepCompletionOps.queryTodoById(args.todoId)
+      const todoInfo =
+        args.todo ?? (yield* stepCompletionOps.queryTodoById(args.todoId))
       if (
         !todoInfo ||
         normalizePath(todoInfo.targetStepPath) !==
           normalizePath(args.stepPath) ||
         todoInfo.processExecutionId !== processStateData.processExecutionId
       ) {
-        return yield* new NotAuthorized({
-          action: args.action,
-          resource: args.field,
-          message: args.unauthorizedMessage,
-        })
+        return yield* unavailableForm(args.stepPath)
       }
 
       return {
@@ -1457,9 +1462,6 @@ export const systemSchema = Effect.gen(function* () {
       const executionContext = yield* loadTodoFormExecutionContext({
         todoId: payload.tid,
         stepPath,
-        field: args.field,
-        action: "calendarSlots",
-        unauthorizedMessage: `Public calendar slot todo ${payload.tid} is not authorized for step ${stepPath}`,
       })
       const statefulForm = form as Form<
         Record<string, unknown>,
@@ -1538,11 +1540,8 @@ export const systemSchema = Effect.gen(function* () {
         }),
     },
     Query: {
-      deploymentProbe: (
-        _parent: unknown,
-        args: { input: unknown },
-        context: UserContext,
-      ) => resolveDeploymentProbe("status", args.input, context),
+      deploymentProbe: (_parent: unknown, args: { input: unknown }) =>
+        resolveDeploymentProbe("status", args.input),
       delegatedSession: (
         _parent: unknown,
         _args: unknown,
@@ -1745,7 +1744,7 @@ export const systemSchema = Effect.gen(function* () {
         _parent: unknown,
         _args: unknown,
         context: UserContext,
-      ) => buildStepPrincipal(context).pipe(Effect.flatMap(canAbandonAnyStep)),
+      ) => buildPrincipal(context).pipe(Effect.flatMap(canAbandonAnyStep)),
       execution: (
         _parent: unknown,
         args: { readonly id: string },
@@ -1756,7 +1755,7 @@ export const systemSchema = Effect.gen(function* () {
           const [row] = yield* executionOps.getByIds([args.id])
           if (!row) return null
 
-          const principal = yield* buildStepPrincipal(context)
+          const principal = yield* buildPrincipal(context)
           const document = yield* executionOps.mapToGraphql(row)
           const [authorized] = yield* filterAuthorizedExecutions(
             [document],
@@ -1777,7 +1776,7 @@ export const systemSchema = Effect.gen(function* () {
       ) =>
         Effect.gen(function* () {
           const executionOps = yield* ExecutionCollectionOps
-          const principal = yield* buildStepPrincipal(context)
+          const principal = yield* buildPrincipal(context)
           const pagination = clampPaginationWindow(args)
           const status = yield* parseExecutionListStatus(args.status)
           const page = yield* queryAuthorizedPage({
@@ -2274,7 +2273,9 @@ export const systemSchema = Effect.gen(function* () {
             rolePathsForList(list.roles),
           )
           const canView = yield* auth.canAccessList(principal, resource)
-          const canCreate = yield* auth.canCreateList(principal, resource)
+          const canCreate =
+            isUserPrincipal(principal) &&
+            (yield* auth.canCreateList(principal, resource))
           if (!canView || !canCreate) return null
           return yield* list.createFormMetadata(
             currentProviderUserDefault(context),
@@ -2323,9 +2324,11 @@ export const systemSchema = Effect.gen(function* () {
             return null
           }
 
-          const canUpdate = yield* auth
-            .canUpdateList(principal, resource)
-            .pipe(Effect.orElseSucceed(() => false))
+          const canUpdate =
+            isUserPrincipal(principal) &&
+            (yield* auth
+              .canUpdateList(principal, resource)
+              .pipe(Effect.orElseSucceed(() => false)))
 
           if (list.hasUpdate && !canUpdate) {
             return null
@@ -2394,6 +2397,7 @@ export const systemSchema = Effect.gen(function* () {
             Effect.gen(function* () {
               const canCreate =
                 list.hasCreate &&
+                isUserPrincipal(principal) &&
                 (yield* auth
                   .canCreateList(
                     principal,
@@ -2591,65 +2595,14 @@ export const systemSchema = Effect.gen(function* () {
           // An explicit List create request cannot resolve to a process form.
           const form = listCreate ? undefined : org.formByPath(args.stepPath)
           if (form) {
-            yield* checkStepAuthorization(context, args.stepPath)
+            const todo = yield* authorizeFormRead(
+              context,
+              normalizePath(form.node.path),
+              args.todoId,
+            )
             const fieldSchema = getSubmissionFields(form.output)[args.field]
             const limit = lookupLimit(fieldSchema)
-            const permission = fieldSchema
-              ? getSchemaAnnotationDeep(
-                  fieldSchema as Schema.Top,
-                  FormPermission,
-                )
-              : Option.none()
-            if (
-              fieldSchema &&
-              Option.isSome(permission) &&
-              isFieldPermissionMetadata(permission.value)
-            ) {
-              const step = org.stepByPath(args.stepPath)
-              const stepRoleQueries = yield* StepRoleQueries
-              const stepRoleInfo =
-                yield* stepRoleQueries.queryRolePathsByStepPath(args.stepPath)
-              const allowed = step
-                ? yield* canModifyField(context, {
-                    stepPath: args.stepPath,
-                    fieldName: args.field,
-                    rolePath: normalizePath(permission.value.modify.node.path),
-                    stepRolePath: stepRoleInfo.rolePath,
-                    processPath: step.process.node.path,
-                    orgUnitId: step.process.orgUnit.node.path,
-                    stepStartsProcess: stepRoleInfo.startsProcess,
-                    stepEmbedded: stepRoleInfo.embedded,
-                  }).pipe(
-                    Effect.tapError((error) =>
-                      Effect.logWarning("Lookup field authorization failed", {
-                        error,
-                        fieldName: args.field,
-                        stepPath: args.stepPath,
-                      }),
-                    ),
-                    Effect.catch(() => Effect.succeed(false)),
-                  )
-                : false
-              if (!allowed) {
-                return yield* new NotAuthorized({
-                  action: "lookup",
-                  resource: args.field,
-                  message: `Lookup field ${args.field} is not authorized`,
-                })
-              }
-            }
-            if (
-              fieldSchema &&
-              hasProviderUserInput(fieldSchema as Schema.Top)
-            ) {
-              if (selection !== undefined) return []
-              return yield* providerUserLookupSuggestions(
-                context,
-                filter,
-                limit,
-              )
-            }
-
+            yield* checkFormLookupField(context, form, args.field, fieldSchema)
             if (
               selection !== undefined &&
               !args.todoId &&
@@ -2664,62 +2617,28 @@ export const systemSchema = Effect.gen(function* () {
               })
             }
             if (
-              args.todoId &&
+              fieldSchema &&
+              hasProviderUserInput(fieldSchema as Schema.Top)
+            ) {
+              return yield* providerUserLookupSuggestions(
+                context,
+                filter,
+                limit,
+                selection,
+              )
+            }
+
+            if (
+              todo &&
               (selection !== undefined ||
                 !form.lookupOverrides().has(args.field))
             ) {
-              const stepCompletionOps = yield* StepCompletionOperations
-              if (selection !== undefined) {
-                const todo = yield* stepCompletionOps.queryTodoById(args.todoId)
-                if (
-                  !todo ||
-                  normalizePath(todo.targetStepPath) !==
-                    normalizePath(args.stepPath)
-                )
-                  return yield* new NotAuthorized({
-                    action: "lookup",
-                    resource: args.stepPath,
-                    message: "Lookup Todo does not match this form",
-                  })
-                yield* checkTodoAuthorization(context, todo)
-              }
-              const processStateData =
-                yield* stepCompletionOps.getProcessStateByTodoId(args.todoId)
-
-              if (!processStateData) {
-                return yield* new ProcessStateNotFound({
-                  todoId: args.todoId,
+              const { state, ctx, itemData } =
+                yield* loadTodoFormExecutionContext({
+                  todoId: todo.id,
                   stepPath: args.stepPath,
-                  message: `Process state not found for todo "${args.todoId}"`,
+                  todo,
                 })
-              }
-
-              const completedSteps =
-                yield* stepCompletionOps.getCompletedStepsForExecution(
-                  processStateData.processExecutionId,
-                )
-              const ctx = buildFlowContext(
-                processStateData.processExecutionId,
-                processStateData.processStartedAt,
-                completedSteps,
-              )
-              const todoInfo = yield* stepCompletionOps.queryTodoById(
-                args.todoId,
-              )
-              if (
-                !todoInfo ||
-                normalizePath(todoInfo.targetStepPath) !==
-                  normalizePath(args.stepPath) ||
-                todoInfo.processExecutionId !==
-                  processStateData.processExecutionId
-              ) {
-                return yield* new NotAuthorized({
-                  action: "lookup",
-                  resource: args.field,
-                  message: `Lookup todo ${args.todoId} is not authorized for step ${args.stepPath}`,
-                })
-              }
-
               // GraphQL widens org forms, but this call needs the hydrated
               // process state type to re-run state-backed lookup closures.
               const statefulForm = form as Form<
@@ -2734,11 +2653,7 @@ export const systemSchema = Effect.gen(function* () {
                 const item = yield* statefulForm.resolveLookupSelection(
                   args.field,
                   selection,
-                  statefulForm.getFieldsWithState(
-                    processStateData.state,
-                    ctx as FlowContext<Record<string, StepMeta>>,
-                    todoInfo.itemData ?? undefined,
-                  ),
+                  statefulForm.getFieldsWithState(state, ctx, itemData),
                 )
                 return item ? [item] : []
               }
@@ -2747,9 +2662,9 @@ export const systemSchema = Effect.gen(function* () {
                 args.field,
                 filter,
                 limit,
-                processStateData.state,
-                ctx as FlowContext<Record<string, StepMeta>>,
-                todoInfo.itemData ?? undefined,
+                state,
+                ctx,
+                itemData,
               )
             }
 
@@ -2833,11 +2748,11 @@ export const systemSchema = Effect.gen(function* () {
               fieldSchema &&
               hasProviderUserInput(fieldSchema as Schema.Top)
             ) {
-              if (selection !== undefined) return []
               return yield* providerUserLookupSuggestions(
                 context,
                 filter,
                 limit,
+                selection,
               )
             }
 
@@ -2898,7 +2813,11 @@ export const systemSchema = Effect.gen(function* () {
             })
           }
 
-          yield* checkStepAuthorization(context, args.stepPath)
+          const todo = yield* authorizeFormRead(
+            context,
+            normalizePath(form.node.path),
+            args.todoId,
+          )
 
           const fieldSchema = getSubmissionFields(form.output)[args.field]
           if (!fieldSchema) {
@@ -2909,58 +2828,18 @@ export const systemSchema = Effect.gen(function* () {
             })
           }
 
-          const permission = getSchemaAnnotationDeep(
-            fieldSchema as Schema.Top,
-            FormPermission,
+          yield* checkFormLookupField(
+            context,
+            form,
+            args.field,
+            fieldSchema,
+            "calendarSlots",
           )
-          if (
-            Option.isSome(permission) &&
-            isFieldPermissionMetadata(permission.value)
-          ) {
-            const step = org.stepByPath(args.stepPath)
-            const stepRoleQueries = yield* StepRoleQueries
-            const stepRoleInfo =
-              yield* stepRoleQueries.queryRolePathsByStepPath(args.stepPath)
-            const allowed = step
-              ? yield* canModifyField(context, {
-                  stepPath: args.stepPath,
-                  fieldName: args.field,
-                  rolePath: normalizePath(permission.value.modify.node.path),
-                  stepRolePath: stepRoleInfo.rolePath,
-                  processPath: step.process.node.path,
-                  orgUnitId: step.process.orgUnit.node.path,
-                  stepStartsProcess: stepRoleInfo.startsProcess,
-                  stepEmbedded: stepRoleInfo.embedded,
-                }).pipe(
-                  Effect.tapError((error) =>
-                    Effect.logWarning(
-                      "Calendar slot field authorization failed",
-                      {
-                        error,
-                        fieldName: args.field,
-                        stepPath: args.stepPath,
-                      },
-                    ),
-                  ),
-                  Effect.catch(() => Effect.succeed(false)),
-                )
-              : false
-            if (!allowed) {
-              return yield* new NotAuthorized({
-                action: "calendarSlots",
-                resource: args.field,
-                message: `Calendar slot field ${args.field} is not authorized`,
-              })
-            }
-          }
-
-          if (args.todoId) {
+          if (todo) {
             const executionContext = yield* loadTodoFormExecutionContext({
-              todoId: args.todoId,
+              todoId: todo.id,
               stepPath: args.stepPath,
-              field: args.field,
-              action: "calendarSlots",
-              unauthorizedMessage: `Calendar slot todo ${args.todoId} is not authorized for step ${args.stepPath}`,
+              todo,
             })
 
             const statefulForm = form as Form<
@@ -3003,6 +2882,14 @@ export const systemSchema = Effect.gen(function* () {
             context.jwt?.properties,
             "file download",
           )
+          const principal = yield* buildPrincipal(context)
+          if (!isUserPrincipal(principal)) {
+            return yield* new NotAuthorized({
+              action: "download",
+              resource: args.fileId,
+              message: "File download requires a Provider User",
+            })
+          }
           const fileOps = yield* FileOperations
           const docStoreService = yield* DocumentStoreService
 
@@ -3041,7 +2928,6 @@ export const systemSchema = Effect.gen(function* () {
           }
 
           // Check file-level Cedar authorization
-          const principal = yield* buildPrincipal(context)
           const auth = yield* AuthorizationService
           const fileResource = new FileRef(
             args.fileId,
@@ -3164,11 +3050,8 @@ export const systemSchema = Effect.gen(function* () {
             }),
           ),
         ),
-      startDeploymentProbe: (
-        _parent: unknown,
-        args: { input: unknown },
-        context: UserContext,
-      ) => resolveDeploymentProbe("start", args.input, context),
+      startDeploymentProbe: (_parent: unknown, args: { input: unknown }) =>
+        resolveDeploymentProbe("start", args.input),
       submitAnonymousPage: (
         _parent: unknown,
         args: { address: string; input: Record<string, unknown> },
@@ -3231,6 +3114,7 @@ export const systemSchema = Effect.gen(function* () {
         context: UserContext,
       ) =>
         Effect.gen(function* () {
+          const auth = yield* AuthorizationService
           const cleanupOps = yield* CleanupOperations
           const cleanupIdentities = cleanupOps.cleanupDemoE2eIdentities
           const dbPath = Option.getOrUndefined(
@@ -3238,7 +3122,6 @@ export const systemSchema = Effect.gen(function* () {
           )
           const project = process.env["PF_PROJECT"]
           const environment = process.env["PF_ENV"]
-          const session = context.jwt?.properties
           const local =
             !project &&
             (!environment || environment === "local") &&
@@ -3253,13 +3136,12 @@ export const systemSchema = Effect.gen(function* () {
             )
           if (
             !cleanupIdentities ||
-            !isServiceAccountSession(session) ||
-            !(
-              (local && session.clientId === "ci-pipeline") ||
-              (demoDev &&
-                session.clientId === "github-demo-ci-pipeline" &&
-                session.workload)
-            )
+            !(local || demoDev) ||
+            !(yield* auth.canAccessFeature(
+              yield* buildPrincipal(context),
+              new Application("default"),
+              "cleanupDemoE2e",
+            ))
           ) {
             return yield* new NotAuthorized({
               action: "mutation",
@@ -3330,10 +3212,7 @@ export const systemSchema = Effect.gen(function* () {
           // user there.
           const { principal, providerUser, restrictRoles } = m2mProps
             ? {
-                principal: new ServiceAccountPrincipal(
-                  m2mProps.clientId,
-                  m2mProps.roles ?? [],
-                ),
+                principal: ServiceAccountPrincipal.fromSession(m2mProps),
                 providerUser: null,
                 restrictRoles: false,
               }
@@ -3997,9 +3876,12 @@ export const systemSchema = Effect.gen(function* () {
       ) =>
         Effect.gen(function* () {
           const settingsQueries = yield* SettingsQueries
-          const sql = yield* SqlClient.SqlClient
-
-          // Check if provider user exists
+          const { organisation } = yield* OrganisationProvider
+          const { requiredRolePaths = [] } = organisation
+          yield* settingsQueries.lockRoleAssignments(
+            args.providerUserId,
+            requiredRolePaths,
+          )
           const providerUser = yield* settingsQueries.queryProviderUserDetail(
             args.providerUserId,
           )
@@ -4047,27 +3929,42 @@ export const systemSchema = Effect.gen(function* () {
             }
           }
 
-          // Wrap in transaction for atomicity
-          yield* sql.withTransaction(
-            Effect.gen(function* () {
-              if (changesNames) {
-                yield* settingsQueries.updateProviderUserNames(
-                  args.providerUserId,
-                  {
-                    firstName,
-                    lastName,
-                    name:
-                      [firstName, lastName].filter(Boolean).join(" ") ||
-                      providerUser.email,
-                  },
-                  context._userDetails.by,
-                )
+          const requested = new Set(args.input.roleIds)
+          const current = new Set(providerUser.roleIds)
+          const assigned = allRoles.filter((role) => current.has(role.id))
+          const holderRolePaths = assigned.map((role) => role.path)
+          for (const role of assigned) {
+            if (requested.has(role.id)) continue
+            const error = yield* checkRoleRemoval(
+              settingsQueries,
+              { canRevokeRole, requiredRolePaths },
+              providerUser,
+              role,
+              holderRolePaths,
+            )
+            if (error)
+              return {
+                __typename: "UpdateProviderUserFailure" as const,
+                error,
               }
-              yield* settingsQueries.replaceProviderUserRoles(
-                args.providerUserId,
-                args.input.roleIds,
-              )
-            }),
+          }
+          if (changesNames) {
+            yield* settingsQueries.updateProviderUserNames(
+              args.providerUserId,
+              {
+                firstName,
+                lastName,
+                name:
+                  [firstName, lastName].filter(Boolean).join(" ") ||
+                  providerUser.email,
+              },
+              context._userDetails.by,
+            )
+          }
+          yield* settingsQueries.replaceProviderUserRoles(
+            providerUser.id,
+            args.input.roleIds,
+            context._userDetails.by,
           )
 
           const updated = yield* settingsQueries.queryProviderUserDetail(
@@ -4087,6 +3984,10 @@ export const systemSchema = Effect.gen(function* () {
             providerUser: updated,
           }
         }).pipe(
+          (edit) =>
+            Effect.flatMap(SqlClient.SqlClient, (sql) =>
+              withImmediateTransaction(sql, edit),
+            ),
           Effect.tapError((error) =>
             Effect.logError("updateProviderUser: database operation failed", {
               providerUserId: args.providerUserId,
@@ -4187,7 +4088,9 @@ export const systemSchema = Effect.gen(function* () {
           const docStoreService = yield* DocumentStoreService
 
           // Check user can complete this step
-          yield* checkStepAuthorization(context, args.stepPath)
+          yield* checkStepAuthorization(context, args.stepPath).pipe(
+            Effect.provideService(StagingArtifact, true),
+          )
 
           // Verify step references this document store
           const linked = yield* fileOps.isStepLinkedToDocumentStore(
@@ -4213,7 +4116,7 @@ export const systemSchema = Effect.gen(function* () {
           }
 
           // Preserve the caller's machine identity for deployment artifacts.
-          const principal = yield* buildStepPrincipal(context)
+          const principal = yield* buildPrincipal(context)
           const fileId = yield* fileOps.createFile(
             store.id,
             args.contentType ?? undefined,
@@ -4260,7 +4163,7 @@ export const systemSchema = Effect.gen(function* () {
           const docStoreService = yield* DocumentStoreService
 
           // Build principal first (for consistent timing whether file exists or not)
-          const principal = yield* buildStepPrincipal(context)
+          const principal = yield* buildPrincipal(context)
 
           // Look up file owner info for authorization and store info for cleanup
           const fileInfo = yield* fileOps.getFileOwnerInfo(args.fileId)
@@ -4272,14 +4175,16 @@ export const systemSchema = Effect.gen(function* () {
           }
 
           // Check file-level Cedar authorization (owner only)
-          const auth = yield* AuthorizationService
           const fileResource = new FileRef(
             args.fileId,
             fileInfo.createdBy,
             fileInfo.orgUnitPath,
             fileInfo.documentStorePath,
           )
-          const canDelete = yield* auth.canDeleteFile(principal, fileResource)
+          const canDelete = yield* canDeleteDatabaseUpload(
+            principal,
+            fileResource,
+          )
           if (!canDelete) {
             return yield* new NotAuthorized({
               action: "delete",

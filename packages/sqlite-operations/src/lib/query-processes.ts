@@ -5,7 +5,6 @@ import {
   eq,
   gt,
   inArray,
-  isNotNull,
   notExists,
   or,
   sql,
@@ -169,27 +168,12 @@ export const SqliteProcessCollectionQueriesLive = Layer.effect(
       formFieldCount: schema.step.formFields,
     }
 
-    /**
-     * Builds and executes the process query.
-     * @param whereClause - The WHERE clause to apply (checkpoint filter or id filter)
-     * @param limit - Optional limit for the query
-     * @param ids - Constrain aggregate inputs for targeted document lookups
-     */
     const queryProcesses = (
-      whereClause: SQL | undefined,
-      limit?: number,
-      ids?: string[],
+      ids: string[],
     ): Effect.Effect<ProcessCollectionRow[], SqlError> =>
       Effect.gen(function* () {
-        // Keep the ID predicate inside each aggregate: Turso does not push the
-        // outer Process filter through the grouped views/CTEs.
-        const processStateFilter = and(
-          ids === undefined
-            ? undefined
-            : inArray(schema.processState.processId, ids),
-          eq(schema.processState._deleted, sql`0`),
-          eq(schema.processExecution._deleted, sql`0`),
-        )
+        if (ids.length === 0) return []
+        // CROSS JOIN keeps Turso on open Todos instead of walking execution history.
         const activeProcesses = db.$with("active_processes").as(
           db
             .select({
@@ -198,58 +182,29 @@ export const SqliteProcessCollectionQueriesLive = Layer.effect(
                 "active_processes",
               ),
             })
-            .from(schema.processState)
-            .innerJoin(
-              schema.processExecution,
-              eq(
-                schema.processExecution.processStateId,
-                schema.processState.id,
-              ),
-            )
-            .innerJoin(
-              schema.toDo,
-              eq(schema.toDo.processExecutionId, schema.processExecution.id),
-            )
-            .where(and(processStateFilter, eq(schema.toDo._deleted, sql`0`)))
-            .groupBy(schema.processState.processId),
-        )
-        const durationStats = db.$with("duration_stats").as(
-          db
-            .select({
-              processId: schema.processState.processId,
-              minDurationMs:
-                sql<number>`MIN((${schema.processExecution.finishedAt} - ${schema.processExecution.createdAt}) * 86400000)`.as(
-                  "min_duration_ms",
-                ),
-              maxDurationMs:
-                sql<number>`MAX((${schema.processExecution.finishedAt} - ${schema.processExecution.createdAt}) * 86400000)`.as(
-                  "max_duration_ms",
-                ),
-            })
-            .from(schema.processState)
-            .innerJoin(
-              schema.processExecution,
-              eq(
-                schema.processExecution.processStateId,
-                schema.processState.id,
-              ),
-            )
+            .from(schema.toDo)
+            .crossJoin(schema.processExecution)
+            .crossJoin(schema.processState)
             .where(
               and(
-                isNotNull(schema.processExecution.finishedAt),
-                processStateFilter,
+                eq(schema.toDo._deleted, sql`0`),
+                eq(schema.toDo.processExecutionId, schema.processExecution.id),
+                eq(schema.processExecution._deleted, sql`0`),
+                eq(
+                  schema.processExecution.processStateId,
+                  schema.processState.id,
+                ),
+                eq(schema.processState._deleted, sql`0`),
+                inArray(schema.processState.processId, ids),
               ),
             )
             .groupBy(schema.processState.processId),
         )
-
-        const baseQuery = db
-          .with(activeProcesses, durationStats)
+        const rows = yield* db
+          .with(activeProcesses)
           .select({
             ...metadataFields,
             activeInstances: activeProcesses.activeProcesses,
-            minDurationMs: durationStats.minDurationMs,
-            maxDurationMs: durationStats.maxDurationMs,
           })
           .from(schema.process)
           .innerJoin(
@@ -261,15 +216,8 @@ export const SqliteProcessCollectionQueriesLive = Layer.effect(
             activeProcesses,
             eq(schema.process.id, activeProcesses.processId),
           )
-          .leftJoin(
-            durationStats,
-            eq(schema.process.id, durationStats.processId),
-          )
-          .where(whereClause)
+          .where(inArray(schema.process.id, ids))
           .orderBy(sql`updated_at_millis`, schema.process.id)
-
-        const query = limit !== undefined ? baseQuery.limit(limit) : baseQuery
-        const rows = yield* query
 
         // Map to ProcessCollectionRow shape
         return rows.map(
@@ -288,8 +236,9 @@ export const SqliteProcessCollectionQueriesLive = Layer.effect(
             startStepPath: row.startStepPath ?? "",
             formFieldCount: row.formFieldCount ?? 0,
             activeInstances: row.activeInstances ?? 0,
-            minDurationMs: row.minDurationMs,
-            maxDurationMs: row.maxDurationMs,
+            // Pull supplies sampled business durations; stream events trigger resync.
+            minDurationMs: null,
+            maxDurationMs: null,
           }),
         )
       })
@@ -356,10 +305,24 @@ export const SqliteProcessCollectionQueriesLive = Layer.effect(
                 ),
               )
               .pipe(Effect.map((rows) => rows.map((row) => row.id))),
-      pullProcess: (
-        checkpoint: PullCheckpoint | null | undefined,
-        limit: number,
-      ) => queryProcesses(buildCheckpointFilter(checkpoint), limit),
+      pullProcess: (checkpoint, limit) =>
+        Effect.gen(function* () {
+          // Turso cannot push the outer page limit through the grouped CTE.
+          const page = yield* db
+            .select({
+              id: schema.process.id,
+              updatedAt: metadataFields.updatedAt,
+            })
+            .from(schema.process)
+            .innerJoin(
+              schema.orgUnit,
+              eq(schema.process.orgUnitId, schema.orgUnit.id),
+            )
+            .where(buildCheckpointFilter(checkpoint))
+            .orderBy(sql`updated_at_millis`, schema.process.id)
+            .limit(limit)
+          return yield* queryProcesses(page.map(({ id }) => id))
+        }),
 
       getProcessMetadata: (ids: string[]) =>
         ids.length === 0
@@ -396,10 +359,7 @@ export const SqliteProcessCollectionQueriesLive = Layer.effect(
                 ),
               ),
 
-      getProcesses: (ids: string[]) =>
-        ids.length === 0
-          ? Effect.succeed([])
-          : queryProcesses(inArray(schema.process.id, ids), undefined, ids),
+      getProcesses: queryProcesses,
     }
   }),
 )

@@ -1053,6 +1053,18 @@ export const PostgresDbOperationsLive = Layer.succeed(DbOperations, {
       const db = yield* TypedPostgresDrizzle
       const requestTime = yield* getRequestTime()
 
+      // Project registrations survive import. Retire only the old event
+      // allowlist, preserving enrollment, audiences and grant generation.
+      yield* db
+        .update(schema.oauthClient)
+        .set({
+          workloadTrust: sql`${schema.oauthClient.workloadTrust} - 'events'`,
+          updatedAt: requestTime,
+        })
+        .where(
+          sql`${schema.oauthClient.workloadTrust}->>'owner' = 'project' AND ${schema.oauthClient.workloadTrust} ? 'events'`,
+        )
+
       if (currentClientIds.length === 0) {
         // Runtime project registrations are not owned by organisation import.
         yield* db

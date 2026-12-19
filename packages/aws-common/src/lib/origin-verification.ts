@@ -3,7 +3,7 @@ import {
   ParameterNotFound,
   SSMClient,
 } from "@aws-sdk/client-ssm"
-import { Schema } from "effect"
+import * as Schema from "effect/Schema"
 
 export const originVerifyHeader = "x-pf-origin-verify"
 export const originVerifyKey = "origin-verify"

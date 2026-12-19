@@ -2,10 +2,10 @@ import { Clock, DateTime, Effect, Option } from "effect"
 import {
   AuthenticationDatabase,
   captureRoleAuthority,
-  checkWorkloadDeploymentAuthority,
   resolveProviderUserAuthority,
+  resolveWorkloadGrants,
 } from "@pf/auth-api"
-import { AuthorizationService } from "@pf/auth-policy"
+import { AuthorizationService, acceptedWorkloadSession } from "@pf/auth-policy"
 import { subjects } from "@pf/auth-session"
 import { DelegationSessionService } from "@pf/delegation/authorization"
 import { NotAuthorized } from "@pf/graphql-schema"
@@ -69,14 +69,12 @@ export const acceptVerifiedGraphqlJwt = (
       )
       if (
         parsed.issues ||
+        "email" in parsed.value ||
+        !Number.isSafeInteger(jwt.exp) ||
         !parsed.value.workload ||
         jwt.exp * 1000 > parsed.value.workload.expiresAt ||
         (yield* Clock.currentTimeMillis) >=
-          Math.min(jwt.exp * 1000, parsed.value.workload.expiresAt) ||
-        ("email" in parsed.value &&
-          (parsed.value.humanSession ||
-            parsed.value.humanAuthentication ||
-            parsed.value.delegation))
+          Math.min(jwt.exp * 1000, parsed.value.workload.expiresAt)
       )
         return yield* new NotAuthorized({
           action: "login",
@@ -84,25 +82,28 @@ export const acceptVerifiedGraphqlJwt = (
           message: "Invalid workload session",
         })
       if (
-        !("email" in parsed.value) &&
-        (parsed.value.roles?.includes("/Workload deploy") ||
-          parsed.value.workload.deploymentAuthorityVersion !== undefined)
+        parsed.value.workload.oauthScope !== undefined ||
+        parsed.value.workload.deploymentAuthorityVersion !== undefined
       ) {
         const db = yield* Effect.serviceOption(AuthenticationDatabase)
-        const valid =
+        const grants =
           Option.isSome(db) &&
-          (yield* checkWorkloadDeploymentAuthority(parsed.value).pipe(
+          (yield* resolveWorkloadGrants(parsed.value).pipe(
             Effect.provideService(AuthenticationDatabase, db.value),
-            Effect.catch(() => Effect.succeed(false)),
+            Effect.catch(() => Effect.succeed(undefined)),
           ))
-        if (!valid)
+        if (!grants)
           return yield* new NotAuthorized({
             action: "login",
             resource: "GraphQL",
             message: "Deployment authority revoked",
           })
+        return {
+          ...jwt,
+          properties: acceptedWorkloadSession(parsed.value, grants),
+        }
       }
-      return yield* acceptProviderUserJwt({ ...jwt, properties: parsed.value })
+      return { ...jwt, properties: acceptedWorkloadSession(parsed.value) }
     }
     if (!hasDelegation(jwt?.properties))
       return jwt ? yield* acceptProviderUserJwt(jwt) : jwt

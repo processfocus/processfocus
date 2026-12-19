@@ -56,7 +56,7 @@ export interface UserDetailsValue {
 export class UserDetails extends Context.Service<
   UserDetails,
   UserDetailsValue
->()("@pf/graphql-db-operations/UserDetails") {}
+>()("processfocus/graphql-db-operations/UserDetails") {}
 
 /**
  * Helper to get the current user details from the UserDetails service.

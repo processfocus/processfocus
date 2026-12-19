@@ -53,6 +53,7 @@ export const runAuthLogin = (baseUrl: string) =>
         message: "Named-user CI login is retired. Use normal browser login.",
       })
     if (
+      process.env["ACTIONS_ID_TOKEN_REQUEST_URL"] ||
       process.env["PFCLI_AUTH_MODE"] ||
       process.env["PFCLI_WORKLOAD_PROVIDER_USER"] !== undefined
     ) {

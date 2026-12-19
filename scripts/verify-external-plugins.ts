@@ -114,7 +114,12 @@ try {
     if (result.exitCode !== 0) throw new Error(`${command.join(" ")} failed`)
   }
 
-  run(["bun", "install", "--ignore-scripts"])
+  run([
+    "bun",
+    "install",
+    "--ignore-scripts",
+    `--config=${resolve(import.meta.dir, "../bunfig.toml")}`,
+  ])
   run(["bun", "run", "typecheck"])
   run(["bun", "run", "exercise"])
 } finally {

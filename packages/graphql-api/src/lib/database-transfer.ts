@@ -9,9 +9,13 @@ import {
   Application,
   type AuthorizationError,
   AuthorizationService,
+  DatabaseTransferTargets,
+  FileRef,
   type ProviderUserPrincipal,
   type ServiceAccountPrincipal,
-  WorkloadDatabaseUploadAccess,
+  WorkloadTarget,
+  databaseUploadOwner,
+  parseDatabaseUploadOwner,
 } from "@pf/auth-policy"
 import { FileOperations } from "@pf/graphql-db-operations"
 import {
@@ -21,7 +25,7 @@ import {
   NotAuthorized,
 } from "@pf/graphql-schema"
 import type { RequestTime } from "@pf/request-time"
-import { buildStepPrincipal } from "./authorization"
+import { buildPrincipal } from "./authorization"
 import { rejectUnsupportedDelegationHandoff } from "./session-guards"
 import type { UserContext } from "./types"
 
@@ -55,12 +59,6 @@ export type DatabaseTransferUploadRequest = {
   readonly status: DatabaseTransferStatus
 }
 
-const principalId = (
-  principal: ProviderUserPrincipal | ServiceAccountPrincipal,
-): string => principal.uid.id
-
-// Target metadata is echoed for CLI correlation. The later snapshot/apply
-// operations must enforce project/environment access before mutating state.
 const validateTarget = (target: DatabaseTransferTarget) => {
   const project = target.project.trim()
   const env = target.env.trim()
@@ -119,7 +117,7 @@ const checkDatabaseTransferAuthorization = (
       return yield* new NotAuthorized({
         action: "databaseTransfer",
         resource: "default",
-        message: `User ${principalId(principal)} is not authorized to coordinate database transfers`,
+        message: `User ${principal.uid.id} is not authorized to coordinate database transfers`,
       })
     }
   })
@@ -160,40 +158,39 @@ export const requestDatabaseUploadUrl = (
     )
     const fileOps = yield* FileOperations
     const docStoreService = yield* DocumentStoreService
-    const store = yield* databaseTransferStore
-    const principal = yield* buildStepPrincipal(context)
-    yield* checkDatabaseTransferAuthorization(principal)
+    const principal = yield* buildPrincipal(context)
     const target = yield* validateTarget(args)
-
+    let owner = principal.uid.id
     if (principal.uid.type === "PF::ServiceAccount") {
-      const access = yield* Effect.serviceOption(WorkloadDatabaseUploadAccess)
+      const targets = yield* Effect.serviceOption(DatabaseTransferTargets)
+      const resolved = Option.isSome(targets)
+        ? yield* targets.value.resolve(target.project, target.env)
+        : undefined
+      const auth = yield* AuthorizationService
       if (
-        !principal.roles.some(
-          (role) => role.id === "/Workload database-upload",
-        ) ||
-        Option.isNone(access) ||
-        !(yield* access.value.permits(
-          principal.uid.id,
-          target.project,
-          target.env,
-        ))
+        !resolved ||
+        !(yield* auth
+          .canAccessFeature(
+            principal,
+            new Application("default"),
+            "requestDatabaseUploadUrl",
+          )
+          .pipe(Effect.provideService(WorkloadTarget, resolved)))
       )
         return yield* new NotAuthorized({
-          action: "databaseTransfer",
+          action: "requestDatabaseUploadUrl",
           resource: "upload",
           message: "Project environment not authorized",
         })
+      owner = databaseUploadOwner(principal.uid.id, resolved)
+    } else {
+      yield* checkDatabaseTransferAuthorization(principal)
     }
+    const store = yield* databaseTransferStore
     const contentType = yield* validateContentType(
       args.contentType ?? DATABASE_TRANSFER_DEFAULT_CONTENT_TYPE,
     )
-    const fileId = yield* fileOps.createFile(
-      store.id,
-      contentType,
-      principal.uid.type === "PF::ServiceAccount"
-        ? `service-account:${principal.uid.id}`
-        : principalId(principal),
-    )
+    const fileId = yield* fileOps.createFile(store.id, contentType, owner)
 
     const deadline = context.jwt?.properties.workload
       ? Math.min(
@@ -230,4 +227,39 @@ export const requestDatabaseUploadUrl = (
       expiresAt: upload.expiresAt,
       status: "READY_FOR_UPLOAD",
     }
+  })
+
+export const canDeleteDatabaseUpload = (
+  principal: ProviderUserPrincipal | ServiceAccountPrincipal,
+  file: FileRef,
+) =>
+  Effect.gen(function* () {
+    const auth = yield* AuthorizationService
+    if (
+      principal.uid.type !== "PF::ServiceAccount" ||
+      file.documentStore !== DATABASE_TRANSFER_DOCUMENT_STORE_PATH
+    )
+      return yield* auth.canDeleteFile(principal, file)
+    const binding = parseDatabaseUploadOwner(file.owner.id)
+    const targets = yield* Effect.serviceOption(DatabaseTransferTargets)
+    if (Option.isNone(binding) || Option.isNone(targets)) return false
+    const [clientId, projectId, environmentId] = binding.value
+    const target = yield* targets.value.resolve(projectId, environmentId)
+    if (
+      !target ||
+      target.projectId !== projectId ||
+      target.environmentId !== environmentId
+    )
+      return false
+    return yield* auth
+      .canDeleteFile(
+        principal,
+        new FileRef(
+          file.uid.id,
+          `service-account:${clientId}`,
+          file.orgUnit.id,
+          file.documentStore,
+        ),
+      )
+      .pipe(Effect.provideService(WorkloadTarget, target))
   })
