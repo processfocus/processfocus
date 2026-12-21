@@ -16,6 +16,7 @@ import {
 } from "@pf/openauth"
 import { AuthenticationDatabase } from "./authentication-database.js"
 import { handleM2MUserToken } from "./provider/confidential-client.js"
+import { decodeRoleScopes } from "./role-scope.js"
 import { workloadDeploymentAuthorityVersion } from "./workload-deployment-authority.js"
 
 const githubIssuer = "https://token.actions.githubusercontent.com"
@@ -119,13 +120,12 @@ export const makeWorkloadExchange: Effect.Effect<
         if (!workload) return yield* rejected()
         const expiresAt = Math.min(payload.exp * 1000, workload.expiresAt)
         if (expiresAt <= DateTime.toEpochMillis(now)) return yield* rejected()
-        const role = yield* Effect.try({
-          try: () => decodeURIComponent(selectedScope.slice(5)),
-          catch: () => rejected(),
-        })
-        const result = yield* handleM2MUserToken(machine.clientId, [role]).pipe(
-          Effect.provideService(AuthenticationDatabase, db),
-        )
+        const roles = decodeRoleScopes([selectedScope])
+        if (Option.isNone(roles)) return yield* rejected()
+        const result = yield* handleM2MUserToken(
+          machine.clientId,
+          roles.value,
+        ).pipe(Effect.provideService(AuthenticationDatabase, db))
         if (result instanceof Response || result.type !== "user")
           return yield* rejected()
         // A prepared role exchange issues a role-only credential.

@@ -336,30 +336,6 @@ when {
     resource.embedded
 };
 
-// Scheduler service account can invoke cron-tagged start mutations only.
-permit (
-    principal == PF::ServiceAccount::"scheduler",
-    action == PF::Action::"mutation",
-    resource is PF::GraphQLField
-)
-when {
-    resource has tag && resource.tag == "cron"
-};
-
-// Scheduler starts system-owned cron processes through the normal start-step
-// authorization path. Only role-less system starts with a cron schedule are
-// allowed by default, even when a different start has no GraphQL field check.
-permit (
-    principal == PF::ServiceAccount::"scheduler",
-    action == PF::Action::"complete",
-    resource is PF::Step
-)
-when {
-    resource.startsProcess &&
-    !(resource has role) &&
-    context has cronStart && context.cronStart
-};
-
 // Provider users can access a List if they have one of the list's allowed roles.
 permit (
     principal,

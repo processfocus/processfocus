@@ -1,6 +1,5 @@
 import type { Scope } from "effect"
 import { makeRouter } from "../router"
-import { formValues } from "../util"
 
 /**
  * Use this to connect authentication providers that support OAuth 2.0.
@@ -26,13 +25,13 @@ import { formValues } from "../util"
  * @packageDocumentation
  */
 
-import { Effect } from "effect"
+import { Effect, Option, Result, Schema } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { createRemoteJWKSet, jwtVerify } from "jose"
-import type { AuthorizationState } from "../endpoints/types"
+import { type AuthorizationState, decodeAuthorizationState } from "../endpoints/types"
 import { OauthError, type revalidationFailureReasons } from "../error"
 import { generatePKCE } from "../pkce"
-import { getRelativeUrl } from "../request"
+import { getRelativeUrl, hasDuplicateParameters, readOAuthForm } from "../request"
 import { errorJson } from "../response"
 import type { KeyManagementService } from "../services/key-management"
 import type { StorageService } from "../storage/storage"
@@ -238,19 +237,28 @@ export interface Oauth2Token {
   raw: Record<string, unknown>
 }
 
-interface ProviderState {
-  state: string
-  redirect: string
-  codeVerifier?: string
-  nonce?: string
-  googleTransactionId?: string
-  revalidation?: {
-    subject: string
-    // Previously validated by /oauth/authorize. For error recovery only;
-    // successful callbacks still require matching issuer authorization state.
-    clientCallback: Pick<AuthorizationState, "redirect_uri"> & { state: string }
-  }
-}
+const CallbackUrl = Schema.String.check(Schema.makeFilter((uri) => URL.canParse(uri)))
+const ProviderCookie = Schema.Struct({
+  state: Schema.NonEmptyString,
+  redirect: CallbackUrl,
+  codeVerifier: Schema.optional(Schema.NonEmptyString),
+  nonce: Schema.optional(Schema.NonEmptyString),
+  googleTransactionId: Schema.optional(Schema.NonEmptyString),
+  revalidation: Schema.optional(Schema.Struct({
+    subject: Schema.NonEmptyString,
+    // Only for error recovery. Success requires matching authorization state.
+    clientCallback: Schema.Struct({ redirect_uri: CallbackUrl, state: Schema.NonEmptyString }),
+  })),
+})
+type ProviderState = typeof ProviderCookie.Type
+
+// Leave missing code/state to the revalidation flow for its specific errors.
+const Callback = Schema.Struct({
+  code: Schema.optional(Schema.String),
+  state: Schema.optional(Schema.String),
+  error: Schema.optional(Schema.String),
+  error_description: Schema.optional(Schema.String),
+}).check(Schema.makeFilter(({ code, error }) => !(code && error)))
 
 export interface Oauth2Properties {
   readonly tokenset: Oauth2Token
@@ -557,7 +565,7 @@ export function Oauth2Provider(
         const pkce = config.pkce ? yield* Effect.promise(() => generatePKCE()) : undefined
         const callbackUrl = yield* getRelativeUrl(request, "./callback")
         const authorizationState = config.configureRevalidation
-          ? yield* options.getCookie<AuthorizationState>("authorization")
+          ? decodeAuthorizationState(yield* options.getCookie<unknown>("authorization"))
           : undefined
         const google = authorizationState?.google
         if (config.googleConfiguration !== undefined &&
@@ -613,18 +621,31 @@ export function Oauth2Provider(
         ),
       )
 
-      const callback = (params: { get(key: string): string | null | undefined }) => Effect.gen(function* () {
-        const provider = yield* options.getCookie<ProviderState>("provider")
-        const code = params.get("code")
-        const state = params.get("state")
-        const error = params.get("error")
-        const errorDescription = params.get("error_description")
+      const callback = (params: URLSearchParams | Map<string, string> | undefined) => Effect.gen(function* () {
+        const provider = Option.getOrUndefined(Schema.decodeUnknownOption(ProviderCookie)(
+          yield* options.getCookie<unknown>("provider"),
+        ))
         const authorization = config.configureRevalidation
-          ? yield* options.getCookie<AuthorizationState>("authorization")
+          ? decodeAuthorizationState(yield* options.getCookie<unknown>("authorization"))
           : undefined
         const revalidation = authorization?.googleRevalidationSubject
           ? authorization
           : undefined
+        // Only the encrypted cookies can identify a recovery destination.
+        // A malformed response must never supply the redirect or client state.
+        if (!revalidation && provider?.revalidation) {
+          return yield* revalidationFailure(
+            options, provider.revalidation.clientCallback, "invalid_request", "transaction_mismatch", "provider",
+          )
+        }
+        const input = params ? Object.fromEntries(params) : undefined
+        const decoded = Schema.decodeUnknownResult(Callback)(input)
+        if (Result.isFailure(decoded)) {
+          if (revalidation)
+            return yield* revalidationFailure(options, revalidation, "invalid_request", "callback_failed")
+          return yield* errorJson("invalid_request", "Invalid authorization response", 400)
+        }
+        const { code, state, error, error_description: errorDescription } = decoded.success
         const google = authorization?.google
         const callbackUrl = config.googleConfiguration === undefined
           ? undefined
@@ -661,22 +682,11 @@ export function Oauth2Provider(
           return yield* handleCallbackLogic(options, provider, code, revalidation)
         }
 
-        // A revalidation response cannot complete a different PF authorization.
-        if (provider?.revalidation) {
-          return yield* revalidationFailure(
-            options,
-            provider.revalidation.clientCallback,
-            "invalid_request",
-            "transaction_mismatch",
-            "provider",
-          )
-        }
-
         if (error) {
           return yield* Effect.fail(new OauthError(toOauthErrorCode(error), errorDescription ?? ""))
         }
 
-        if (!googleMatches || !provider || !code || (provider.state && state !== provider.state)) {
+        if (!googleMatches || !provider || !code || state !== provider.state) {
           return yield* errorJson("invalid_request", "Invalid authorization response", 400)
         }
 
@@ -685,7 +695,8 @@ export function Oauth2Provider(
 
       const callbackGetHandler = Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
-        return yield* callback(new URL(request.url).searchParams)
+        const query = new URL(request.url).searchParams
+        return yield* callback(hasDuplicateParameters(query) ? undefined : query)
       }).pipe(
         Effect.catch((error) =>
           oauthCallbackFailureResponse("OAuth2 callback GET", error),
@@ -695,8 +706,7 @@ export function Oauth2Provider(
       // POST /callback - Handle OAuth callback via form data
       const callbackPostHandler = Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
-        const urlParams = yield* request.urlParamsBody
-        return yield* callback(formValues(urlParams))
+        return yield* callback(yield* readOAuthForm(request))
       }).pipe(
         Effect.catch((error) =>
           oauthCallbackFailureResponse("OAuth2 callback POST", error),

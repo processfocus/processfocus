@@ -3,6 +3,7 @@ import "server-only"
 
 import { schemaToJson } from "@cedar-policy/cedar-wasm/nodejs"
 import { getFrontendJwt } from "@pf/auth-session"
+import { scheduledStartRequests } from "./cedar-authorize"
 import { cedarLoadError } from "./cedar-load-error"
 import type {
   AuthorizationAction,
@@ -105,6 +106,7 @@ export const loadAuthorizationCedar = async (
     return {
       actions: [],
       entities: [],
+      scheduledStarts: [],
       policiesText: "",
       schemaText: "",
       loadError: t("FRONTEND_JWT_TOKEN is not configured"),
@@ -118,6 +120,7 @@ export const loadAuthorizationCedar = async (
       return {
         actions: [],
         entities: [],
+        scheduledStarts: [],
         policiesText: "",
         schemaText: "",
         loadError: t("cedarPolicies query returned no data"),
@@ -129,6 +132,7 @@ export const loadAuthorizationCedar = async (
       return {
         actions: [],
         entities: [],
+        scheduledStarts: [],
         policiesText: data.policies.join("\n\n"),
         schemaText: data.schema,
         loadError: parsed.errors.map((error) => error.message).join("; "),
@@ -158,10 +162,15 @@ export const loadAuthorizationCedar = async (
       }
     }
 
+    const policiesText = data.policies.join("\n\n")
     return {
       actions,
       entities,
-      policiesText: data.policies.join("\n\n"),
+      scheduledStarts: scheduledStartRequests(
+        policiesText,
+        entities.find((entity) => entity.typeName === "PF::Step") ?? null,
+      ),
+      policiesText,
       schemaText: data.schema,
       loadError: null,
     }
@@ -169,6 +178,7 @@ export const loadAuthorizationCedar = async (
     return {
       actions: [],
       entities: [],
+      scheduledStarts: [],
       policiesText: "",
       schemaText: "",
       loadError: cedarLoadError(t, "schema", error),

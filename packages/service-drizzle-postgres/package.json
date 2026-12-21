@@ -19,14 +19,14 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@effect/sql-pg": "4.1.7",
+    "@effect/sql-pg": "4.2.1",
     "@pf/db-info": "workspace:*",
     "@pf/drizzle-postgres": "*",
     "drizzle-orm": "^1.0.0-rc.6",
-    "effect": "4.1.7"
+    "effect": "4.2.1"
   },
   "devDependencies": {
-    "@effect/vitest": "4.1.7",
+    "@effect/vitest": "4.2.1",
     "@testcontainers/postgresql": "^12.2.2"
   },
   "module": "./dist/index.js",

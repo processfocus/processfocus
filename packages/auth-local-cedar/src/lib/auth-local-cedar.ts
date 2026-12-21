@@ -26,7 +26,6 @@ import {
   AuthorizationError,
   AuthorizationService,
   type CompletionContext,
-  type CronStartContext,
   DeploymentExecutionAccess,
   type ExecutionResource,
   type FileResource,
@@ -630,7 +629,7 @@ export const LocalCedarAuthorizationLive = Layer.effectContext(
         | TriggerPrincipal,
       resource: StepResource,
       action: "complete" | "viewEmbeddedForm" | "publicCompletionCorrection",
-      trusted?: CompletionContext | CronStartContext,
+      todo?: CompletionContext,
     ) =>
       Effect.gen(function* () {
         const policySetId = yield* Ref.get(policySetIdRef)
@@ -639,7 +638,6 @@ export const LocalCedarAuthorizationLive = Layer.effectContext(
           requestTime,
           requestContextCacheRef,
         )
-        const todo = trusted && "todoId" in trusted ? trusted : undefined
         const inspecting =
           action !== "viewEmbeddedForm" && (yield* InspectingStep)
         const principalEntity = isGeneratedStartPrincipal(principal)
@@ -658,9 +656,6 @@ export const LocalCedarAuthorizationLive = Layer.effectContext(
               ...context,
               ...((yield* StagingArtifact) ? { stagingArtifact: true } : {}),
               ...(inspecting ? { inspectingStep: true } : {}),
-              ...(trusted && "cronStart" in trusted
-                ? { cronStart: trusted.cronStart }
-                : {}),
               ...(todo ? { todoId: todo.todoId } : {}),
               ...(todo?.assignedToProviderUserEmail
                 ? {

@@ -78,7 +78,11 @@
       "project": ["src/**/*.ts", "test/**/*.ts"]
     },
     "packages/sdk": {
-      "entry": ["examples/verify-delivery.ts"],
+      "entry": [
+        "examples/verify-delivery.ts",
+        "examples/authoring/references/check{,-app,-dates,-isolation,-store}.ts",
+        "examples/authoring/references/preview.ts"
+      ],
       "ignore": ["dist/**"]
     },
     "packages/layer-turso-local": {
@@ -130,7 +134,6 @@
       ],
       "ignoreDependencies": [
         "@cedar-policy/cedar-wasm",
-        "@opentelemetry/sdk-trace-node",
         "@tursodatabase/database",
         "@tursodatabase/serverless",
         "@tursodatabase/sync",

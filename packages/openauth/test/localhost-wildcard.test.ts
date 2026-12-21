@@ -1,8 +1,10 @@
+import { Schema } from "effect"
 import { object, string } from "valibot"
+import { it } from "@pf/bun-test"
 import { DummyProvider } from "../src/provider/dummy.js"
 import { createSubjects } from "../src/subject.js"
-import { createIssuer, createTestAppFromIssuer } from "./test-utils.js"
-import { describe, expect, test } from "bun:test"
+import { type TestApp, createIssuer, createTestAppFromIssuer } from "./test-utils.js"
+import { beforeAll, expect } from "bun:test"
 
 const subjects = createSubjects({
   user: object({
@@ -10,62 +12,42 @@ const subjects = createSubjects({
   }),
 })
 
-describe("localhost wildcard redirect URI validation", () => {
-  test("localhost wildcard matches any localhost port", async () => {
-    const auth = await createTestAppFromIssuer(
-      createIssuer({
-        subjects,
-        // Register http://localhost without port
-        clients: [
-          {
-            id: "test-client",
-            redirectUris: ["http://localhost/api/auth/callback"],
-          },
-        ],
-        providers: {
-          dummy: DummyProvider({ email: "foo@bar.com" }),
-        },
-        success: (ctx, _value, _req) =>
-          ctx.subject("user", {
-            userID: "123",
-          }),
-      }),
-    )
-
-    // Test various localhost ports
-    const ports = [3000, 3001, 3005, 4000, 8080, 9999]
-    for (const port of ports) {
-      const response = await auth.request(
-        `/oauth/authorize?redirect_uri=http://localhost:${port}/api/auth/callback&response_type=code&client_id=test-client&state=test&code_challenge=dummy&code_challenge_method=S256`,
-      )
-      expect(response.status).toBe(302)
-    }
-  })
-
-  test("localhost wildcard does not match different paths", async () => {
-    const auth = await createTestAppFromIssuer(
-      createIssuer({
-        subjects,
-        clients: [
-          {
-            id: "test-client",
-            redirectUris: ["http://localhost/api/auth/callback"],
-          },
-        ],
-        providers: {
-          dummy: DummyProvider({ email: "foo@bar.com" }),
-        },
-        success: (ctx, _value, _req) =>
-          ctx.subject("user", {
-            userID: "123",
-          }),
-      }),
-    )
-
-    // Should reject different path
-    const response = await auth.request(
-      "/oauth/authorize?redirect_uri=http://localhost:3000/different/path&response_type=code&client_id=test-client&state=test&code_challenge=dummy&code_challenge_method=S256",
-    )
-    expect(response.status).toBe(400)
-  })
+let auth: TestApp
+beforeAll(async () => {
+  auth = await createTestAppFromIssuer(
+    createIssuer({
+      subjects,
+      clients: [{
+        id: "test-client",
+        redirectUris: ["http://localhost/api/auth/callback"],
+      }],
+      providers: { dummy: DummyProvider() },
+      success: (ctx) => ctx.subject("user", { userID: "123" }),
+    }),
+  )
 })
+
+it.prop(
+  "a localhost wildcard accepts different ports only on the registered callback path",
+  [Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 }))],
+  async ([port]) => {
+    const authorize = (path: string) => {
+      const params = new URLSearchParams({
+        client_id: "test-client",
+        redirect_uri: `http://localhost:${port}${path}`,
+        response_type: "code",
+        code_challenge: "challenge",
+        code_challenge_method: "S256",
+      })
+      return auth.request(`/oauth/authorize?${params}`)
+    }
+    const allowed = await authorize("/api/auth/callback")
+    expect(allowed.status).toBe(302)
+    expect(allowed.headers.get("location")).toBe("/oauth/dummy/authorize")
+
+    const denied = await authorize("/different/path")
+    expect(denied.status).toBe(400)
+    expect(denied.headers.get("location")).toBeNull()
+    expect(await denied.json()).toMatchObject({ error: "unauthorized_client" })
+  },
+)

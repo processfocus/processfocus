@@ -377,11 +377,20 @@ export const loadHandbookData = async (
         label: "frontend",
         group: "Service accounts" as const,
       },
-      {
-        id: "service:scheduler",
-        label: "scheduler",
-        group: "Service accounts" as const,
-      },
+      ...cedar.scheduledStarts.map((request) => ({
+        id: request.principal.id,
+        label: `${request.principal.type}::${request.principal.id}`,
+        group: "Trigger start" as const,
+        trigger: {
+          step: `${request.action} → ${request.resource.type}::${request.resource.id}`,
+          decision: evaluateWithArtifacts(
+            policies,
+            cedarData.schema,
+            request,
+            false,
+          ).decision,
+        },
+      })),
       { id: "public-link", label: t("Public link"), group: "Public" as const },
     ]
 
@@ -391,7 +400,6 @@ export const loadHandbookData = async (
         who: { kind: "role" as const, path: role.path },
       })),
       { id: "service:frontend", who: { kind: "service", id: "frontend" } },
-      { id: "service:scheduler", who: { kind: "service", id: "scheduler" } },
       { id: "public-link", who: { kind: "public-link" } },
     ]
 

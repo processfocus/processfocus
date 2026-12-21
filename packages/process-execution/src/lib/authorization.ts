@@ -4,7 +4,6 @@ import {
   Step as AuthStep,
   type AuthorizationError,
   AuthorizationService,
-  type CronStartContext,
   DelegationPrincipal,
   FormField,
   ProcessRef,
@@ -139,20 +138,13 @@ export const checkStepAuthorization = (
   context: ExecutionIdentity,
   stepPath: string,
   operation: "complete" | "viewEmbeddedForm" = "complete",
-  cronStart?: CronStartContext,
   trigger?: TriggerPrincipal,
 ) =>
   Effect.gen(function* () {
     const stepRoleQueries = yield* StepRoleQueries
     const info = yield* stepRoleQueries.queryRolePathsByStepPath(stepPath)
     const principal = trigger ?? (yield* buildPrincipal(context))
-    return yield* checkStepForPrincipal(
-      principal,
-      stepPath,
-      info,
-      operation,
-      cronStart,
-    )
+    return yield* checkStepForPrincipal(principal, stepPath, info, operation)
   })
 
 export const checkStepForPrincipal = (
@@ -164,14 +156,13 @@ export const checkStepForPrincipal = (
   stepPath: string,
   stepRoleInfo: StepRoleInfo,
   operation: "complete" | "viewEmbeddedForm",
-  cronStart?: CronStartContext,
 ) =>
   Effect.gen(function* () {
     const auth = yield* AuthorizationService
     const processPath = getProcessPathFromStepPath(stepPath)
     const authorize = (step: AuthStep) =>
       operation === "complete"
-        ? auth.canCompleteStep(principal, step, cronStart)
+        ? auth.canCompleteStep(principal, step)
         : isGeneratedStartPrincipal(principal)
           ? Effect.succeed(false)
           : auth.canViewEmbeddedForm(principal, step)

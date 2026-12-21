@@ -26,6 +26,8 @@ const build = async (entrypoint: string, naming: string) => {
   const result = await Bun.build({
     define: {
       PFCLI_DISTRIBUTION_BUILD: "true",
+      // Bun 1.5 minification otherwise forces production even during local passkey setup.
+      "process.env.NODE_ENV": "process.env.NODE_ENV",
     },
     entrypoints: [resolve(projectRoot, entrypoint)],
     outdir: dist,

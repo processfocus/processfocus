@@ -135,7 +135,6 @@ namespace PF {
         inspectingStep?: Bool,
         stagingArtifact?: Bool,
         assignedTo?: ProviderUser,
-        cronStart?: Bool,
     };
 
     action viewOnlyAllowed;

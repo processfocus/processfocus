@@ -6,7 +6,7 @@ import { NodeFileSystem } from "@effect/platform-node"
 import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http"
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http"
 import { PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics"
-import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base"
+import { BatchSpanProcessor } from "@opentelemetry/sdk-trace"
 import { makeServerPluginJobLayer } from "@processfocus/runtime"
 import {
   Context,
@@ -27,6 +27,10 @@ import {
 } from "@pf/auth-config"
 import { LocalCedarAuthorizationLive } from "@pf/auth-local-cedar"
 import { CurrentPrincipal, type ProviderUserPrincipal } from "@pf/auth-policy"
+import {
+  batchSpanConfigFromEnv,
+  tracerConfigFromEnv,
+} from "@pf/aws-common/trace-config"
 import { LOCAL_SQLITE_BUSY_TIMEOUT_MS } from "@pf/db-info"
 import { getEffectiveFrontendBaseUrl } from "@pf/frontend-endpoints/port-files"
 import {
@@ -188,17 +192,19 @@ const CliConfigLive = Layer.effect(
  * Exports metrics to the default OTLP endpoint at http://127.0.0.1:4318/v1/metrics
  */
 const NodeSdkLive = NodeSdk.layer(() => ({
+  tracerConfig: tracerConfigFromEnv(),
   resource: { serviceName: "job-worker" },
   metricReader: new PeriodicExportingMetricReader({
     exporter: new OTLPMetricExporter({
       // Exports to default OTLP endpoint at http://127.0.0.1:4318/v1/metrics
     }),
   }),
-  spanProcessor: new BatchSpanProcessor(
-    new OTLPTraceExporter({
+  spanProcessor: new BatchSpanProcessor({
+    ...batchSpanConfigFromEnv(),
+    exporter: new OTLPTraceExporter({
       // Exports to default OTLP endpoint at http://127.0.0.1:4318/v1/traces
     }),
-  ),
+  }),
 }))
 
 /**

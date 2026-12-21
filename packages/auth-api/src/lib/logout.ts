@@ -1,8 +1,14 @@
 import { Clock, Effect, Option, Schema } from "effect"
-import { HttpServerRequest, HttpServerResponse, UrlParams } from "effect/http"
+import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { Audit, captureAudit } from "@pf/audit"
 import { ProviderUserSessionSchema } from "@pf/auth-session"
-import { type Issuer, Storage, StorageService } from "@pf/openauth"
+import {
+  type Issuer,
+  Storage,
+  StorageService,
+  readOAuthForm,
+  refreshTokenParts,
+} from "@pf/openauth"
 
 const HumanRefresh = Schema.Struct({
   type: Schema.Literal("providerUser"),
@@ -24,13 +30,11 @@ export const makeLogoutHandler = Effect.gen(function* () {
     if (request.method !== "POST")
       return json({ error: "method_not_allowed" }, 405)
 
-    const form = yield* request.urlParamsBody
-    const token = Option.getOrUndefined(UrlParams.getFirst(form, "token"))
-    const parts = token?.split(":") ?? []
-    const secret = parts.pop()
-    const subject = parts.join(":")
-    if (!subject || !secret) return json({ success: true })
-    const key = ["oauth:refresh", subject, secret]
+    const form = yield* readOAuthForm(request)
+    if (!form) return json({ error: "invalid_request" }, 400)
+    const parts = refreshTokenParts(form.get("token"))
+    if (!parts) return json({ success: true })
+    const key = ["oauth:refresh", parts.subject, parts.secret]
 
     // The bearer must resolve to server-held, unexpired identity evidence.
     // Never infer identity from its subject prefix or any submitted user ID.

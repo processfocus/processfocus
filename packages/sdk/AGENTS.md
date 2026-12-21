@@ -3,8 +3,27 @@
 Use these examples with the installed version of `processfocus`. In an existing
 organisation, add the process to the model exported from `src/org.ts`. When
 copying examples into your source, match your project's `effect` dependency to
-the version in `node_modules/processfocus/package.json` so the schemas share
+the version in the `package.json` beside this guide so the schemas share
 the same types.
+
+## Work on an existing application
+
+Read `src/org.ts`, `src/index.ts` and `package.json`. Use the
+[authoring guide](./examples/authoring/README.md) for Lists, Form Rules,
+lookups, approvals, automated steps, storage and access checks. Start with
+the closest working example and adapt it under `src/`. Register the model
+in `src/org.ts` and typecheck it against the installed public API.
+
+Run the in-memory examples from the application root:
+
+```sh
+sdk="$(dirname "$(bun -p 'require.resolve("processfocus/AGENTS.md")')")"
+bun "$sdk/examples/authoring/references/check.ts"
+```
+
+Test the registered model, including both sides of every decision, saved
+values and the roles allowed to complete each step. Follow the
+[verification steps](./examples/authoring/README.md#verify) for the built app.
 
 ## Define an organisation and process
 
@@ -42,5 +61,5 @@ Use Effect Schema separately to check decoding and value-level constraints.
 example from an organisation root:
 
 ```sh
-bun node_modules/processfocus/examples/verify-delivery.ts
+bun "$(dirname "$(bun -p 'require.resolve("processfocus/AGENTS.md")')")/examples/verify-delivery.ts"
 ```

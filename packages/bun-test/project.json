@@ -1,14 +1,14 @@
 {
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "targets": {
-    "build": {
+    "test": {
       "executor": "nx:run-commands",
       "options": {
         "cwd": "{projectRoot}",
-        "commands": ["tsgo --build tsconfig.lib.json"]
+        "command": "bun test"
       },
-      "inputs": ["default"],
-      "outputs": ["{projectRoot}/out-tsc/lib"]
+      "inputs": ["default", "^production"],
+      "dependsOn": ["^build"]
     }
   }
 }

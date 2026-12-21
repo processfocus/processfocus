@@ -511,10 +511,7 @@ const generateMutationsForProcess = (
     const startNode = yield* getFirstStartNode(process)
 
     const mutationName = process.startMutationName()
-    const authTag =
-      process.props.cron && startNode.isSystemStep
-        ? ' @auth(tag: "cron")'
-        : ` @step(path: ${JSON.stringify(normalizePath(startNode.node.path))}) @processPermission`
+    const authTag = ` @step(path: ${JSON.stringify(normalizePath(startNode.node.path))}) @processPermission`
 
     // Only Form start nodes produce GraphQL input types.
     // System steps (e.g. AwsFunctionStep) may have output fields but those
@@ -636,8 +633,11 @@ const generateLookupQueriesForProcess = (
         `input ${inputTypeName} {\n  filter: String\n${depFields}\n}`,
       )
 
+      const selection = override.resolveSelection
+        ? ", selectedValue: String, todoId: ID"
+        : ""
       queryFields.push(
-        `  ${queryName}(input: ${inputTypeName}!, limit: Int): [LookupItem!]! @step(path: ${JSON.stringify(normalizePath(form.node.path))})`,
+        `  ${queryName}(input: ${inputTypeName}!, limit: Int${selection}): [LookupItem!]! @step(path: ${JSON.stringify(normalizePath(form.node.path))})`,
       )
     }
   }

@@ -3,7 +3,7 @@
  * @packageDocumentation
  */
 
-import { Effect, Result } from "effect"
+import { Effect, Result, Schema } from "effect"
 import type { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { validatePKCE } from "../../pkce"
 import { tryNormalizeRedirectUri } from "../../redirect-uri"
@@ -28,6 +28,15 @@ import type { MissingHostError, OAuthEndpointError } from "../errors"
 import { InvariantViolationError } from "../errors"
 import type { AuthorizationState } from "../types"
 
+const AuthorizationCode = Schema.Struct({
+  grant_type: Schema.Literal("authorization_code"),
+  code: Schema.NonEmptyString,
+  redirect_uri: Schema.NonEmptyString,
+  code_verifier: Schema.optional(Schema.String),
+  resource: Schema.optional(Schema.String),
+  client_id: Schema.optional(Schema.String),
+})
+
 /**
  * Handle grant_type=authorization_code
  * Exchanges an authorization code for tokens.
@@ -48,15 +57,11 @@ export const handleAuthorizationCodeGrant = (
   | StorageService
 > =>
   Effect.gen(function* () {
-    const code = form.get("code")
-    if (!code) {
-      return yield* errorJson("invalid_request", "Missing code", 400)
-    }
-
-    const redirectParam = form.get("redirect_uri")
-    if (!redirectParam) {
-      return yield* errorJson("invalid_request", "Missing redirect_uri", 400)
-    }
+    const decoded = Schema.decodeUnknownResult(AuthorizationCode)(Object.fromEntries(form))
+    if (Result.isFailure(decoded))
+      return yield* errorJson("invalid_request", "Invalid authorization code request", 400)
+    const { code, redirect_uri: redirectParam, resource: requestedResource,
+      client_id: requestClientId, code_verifier: codeVerifier } = decoded.success
 
     const authResult = yield* authenticateClient(form).pipe(
       Effect.catchTag("@pf/openauth/ClientAuthError", (error) =>
@@ -115,11 +120,9 @@ export const handleAuthorizationCodeGrant = (
       )
     }
 
-    const requestedResource = form.get("resource")
     if (payload.resource && requestedResource !== undefined && requestedResource !== payload.resource)
       return yield* errorJson("invalid_target", "Resource mismatch", 400)
 
-    const requestClientId = form.get("client_id")
     if (requestClientId && requestClientId !== client.id) {
       return yield* errorJson(
         "unauthorized_client",
@@ -145,7 +148,6 @@ export const handleAuthorizationCodeGrant = (
     }
 
     if (payload.pkce) {
-      const codeVerifier = form.get("code_verifier")
       if (!codeVerifier) {
         return yield* errorJson("invalid_grant", "Missing code_verifier", 400)
       }

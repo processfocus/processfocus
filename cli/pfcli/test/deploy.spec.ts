@@ -1,6 +1,12 @@
 import { execFileSync, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { NodeServices } from "@effect/platform-node"
@@ -67,8 +73,8 @@ type RunDeploy = (
   },
 ) => Effect.Effect<unknown>
 
-const loadRunDeploy = async (): Promise<RunDeploy> => {
-  const modulePath = join(WORKSPACE_ROOT, "cli/pfcli/src/commands/deploy.ts")
+const loadRunDeploy = async (root = WORKSPACE_ROOT): Promise<RunDeploy> => {
+  const modulePath = join(root, "cli/pfcli/src/commands/deploy.ts")
   const module = (await import(modulePath)) as {
     runDeploy: RunDeploy
   }
@@ -808,9 +814,14 @@ process.start(entry).end()
           "https://github.com/processfocus/monorepo.git",
         )
       }
-      const revisions = new Map<string, string>()
-      for (const branch of ["dev", "prd"]) {
+      const commit = (directory: string, message: string) =>
         git(
+          "-C",
+          directory,
+          "-c",
+          "commit.gpgsign=false",
+          "-c",
+          "core.hooksPath=/dev/null",
           "-c",
           "user.name=Test",
           "-c",
@@ -818,37 +829,103 @@ process.start(entry).end()
           "commit",
           "--allow-empty",
           "-qm",
-          branch,
+          message,
         )
+      let source = WORKSPACE_ROOT
+      if (mode === "source") {
+        // Run the CLI and bundle Cedar from the same Git checkout.
+        for (const path of [
+          "cli/pfcli/src",
+          "cli/pfcli/package.json",
+          "packages/auth-policy/cedar",
+        ]) {
+          cpSync(join(WORKSPACE_ROOT, path), join(orgPath, path), {
+            recursive: true,
+          })
+          git("add", path)
+        }
+      }
+      const revisions = new Map<string, string>()
+      for (const branch of ["dev", "prd"]) {
+        commit(orgPath, branch)
         git("branch", "-f", branch, "HEAD")
         revisions.set(branch, git("rev-parse", "HEAD"))
       }
+      const checkout = revisions.get("dev")
       if (mode === "source") {
-        const standalone = spawnSync(
-          process.execPath,
-          [PFCLI, "build", orgPath],
-          {
-            encoding: "utf8",
-            env: {
-              ...process.env,
-              PF_ENV: "dev",
-              PF_DEPLOY_PLATFORM_SHA: "f".repeat(40),
+        // The source checkout tracks the platform via upstream, with a fork as origin.
+        source = mkdtempSync(join(fixtureRoot, "platform-"))
+        tempPaths.push(source)
+        git(
+          "clone",
+          "-q",
+          "--single-branch",
+          "-o",
+          "upstream",
+          "-b",
+          "dev",
+          orgPath,
+          source,
+        )
+        git(
+          "-C",
+          source,
+          "remote",
+          "add",
+          "origin",
+          "git@github.com:contributor/monorepo.git",
+        )
+        const platform = "https://builder@github.com/ProcessFocus/monorepo.git"
+        git("-C", source, "remote", "set-url", "upstream", platform)
+        git("branch", "-f", "dev", "prd")
+        git("-C", source, "config", `url.${orgPath}.insteadOf`, platform)
+        const build = () => {
+          const standalone = spawnSync(
+            process.execPath,
+            [join(source, "cli/pfcli/src/main.ts"), "build", orgPath],
+            {
+              encoding: "utf8",
+              env: {
+                ...process.env,
+                // A hook in the organisation checkout can export its own Git directory.
+                GIT_DIR: join(orgPath, ".git"),
+                GIT_ALLOW_PROTOCOL: "file",
+                PF_ENV: "dev",
+                PF_DEPLOY_PLATFORM_SHA: "f".repeat(40),
+              },
             },
-          },
+          )
+          expect(standalone.status, standalone.stderr).toBe(0)
+          const manifest = JSON.parse(
+            readFileSync(join(orgPath, "dist/deploy-manifest.json"), "utf8"),
+          )
+          return manifest.extensions["processfocus/platform"].platformRef
+        }
+        commit(source, "unpushed")
+        expect(build()).toBe(revisions.get("prd"))
+        git("-C", source, "checkout", "-q", "--detach", "upstream/dev")
+        // Without a tracking ref, the probe must honor the checkout's URL rewrite.
+        git("-C", source, "branch", "-rd", "upstream/dev")
+        expect(build()).toBe(checkout)
+        git("-C", source, "fetch", "upstream")
+        git(
+          "-C",
+          source,
+          "remote",
+          "set-url",
+          "upstream",
+          "ssh://github.com/processfocus/monorepo.git",
         )
-        expect(standalone.status, standalone.stderr).toBe(0)
-        const manifest = JSON.parse(
-          readFileSync(join(orgPath, "dist/deploy-manifest.json"), "utf8"),
-        )
-        expect(manifest.extensions["processfocus/platform"]).toEqual({
-          platformRef: revisions.get("dev"),
-        })
       }
       const platforms: string[] = []
       const fetchMock = createDeployFetchMock()
       const capturePlatform = (body: string) => {
         // Advance dev after packaging but before CodeBuild receives the mutation.
-        if (body.includes("requestUploadUrl") && platforms.length === 0) {
+        if (
+          mode === "distribution" &&
+          body.includes("requestUploadUrl") &&
+          platforms.length === 0
+        ) {
           git("branch", "-f", "dev", "prd")
         }
         if (body.includes("startOperationsDeploy")) {
@@ -887,7 +964,7 @@ process.start(entry).end()
         { preconnect: fetchMock.preconnect },
       )
       const originalEnvironment = process.env["PF_ENV"]
-      const runDeploy = await loadRunDeploy()
+      const runDeploy = await loadRunDeploy(source)
       try {
         process.env["PF_ENV"] = "wrong-environment"
         for (const [environment, origin] of [
@@ -933,7 +1010,8 @@ process.start(entry).end()
               ),
             ),
           ).toMatchObject({ embed: { entries: [{ sites: [origin] }] } })
-          const revision = revisions.get(environment!)
+          const revision =
+            mode === "source" ? checkout : revisions.get(environment!)
           expect(platforms.at(-1)).toBe(revision)
           expect(
             JSON.parse(

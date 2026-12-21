@@ -15,16 +15,20 @@ import {
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http"
 import { resourceFromAttributes } from "@opentelemetry/resources"
 import {
-  BasicTracerProvider,
   BatchSpanProcessor,
   type ReadableSpan,
   type SpanExporter,
-} from "@opentelemetry/sdk-trace-base"
+  TracerProvider,
+} from "@opentelemetry/sdk-trace"
 import {
   LAMBDA_TRACE_FLUSH_TIMEOUT_MS,
   otlpSignalUrls,
   registerLambdaTraceFlush,
 } from "@pf/aws-common"
+import {
+  batchSpanConfigFromEnv,
+  tracerConfigFromEnv,
+} from "@pf/aws-common/trace-config"
 import { SERVICE_NAME } from "./constants"
 import { resolveOtlpConfig } from "./otlp-config"
 
@@ -158,21 +162,21 @@ async function registerOtelOnce(): Promise<void> {
   // exports synchronously on span end, and the OTLP exporter touches timers and
   // current time, which Next 16 can treat as a prerender bailout and surface as
   // a 500. Losing a serverless span is better than failing the page render.
-  const spanProcessor = new BatchSpanProcessor(
-    createLoggingTraceExporter(traceExporter, {
+  const spanProcessor = new BatchSpanProcessor({
+    ...batchSpanConfigFromEnv(),
+    exporter: createLoggingTraceExporter(traceExporter, {
       tracesUrl,
       pfProject,
       pfEnv,
       pfScope,
       logEverySuccess: isLambda,
     }),
-    isLambda
-      ? {
-          scheduledDelayMillis: 1_000,
-          exportTimeoutMillis: LAMBDA_TRACE_FLUSH_TIMEOUT_MS,
-        }
-      : undefined,
-  )
+    // Lambda uses a shorter delay and a fixed flush budget before freeze.
+    ...(isLambda && {
+      scheduledDelayMillis: 1_000,
+      exportTimeoutMillis: LAMBDA_TRACE_FLUSH_TIMEOUT_MS,
+    }),
+  })
 
   // A batch timer inherits the context of the span that scheduled it. Run
   // queueing in the startup context so OTLP retry clocks cannot interrupt a
@@ -181,7 +185,8 @@ async function registerOtelOnce(): Promise<void> {
     spanProcessor.onEnd.bind(spanProcessor),
   )
 
-  const tracerProvider = new BasicTracerProvider({
+  const tracerProvider = new TracerProvider({
+    ...tracerConfigFromEnv(),
     resource,
     spanProcessors: [spanProcessor],
   })

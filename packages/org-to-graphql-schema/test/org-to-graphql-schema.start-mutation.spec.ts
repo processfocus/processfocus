@@ -149,7 +149,7 @@ describe("org-to-graphql-schema - start mutation generation", () => {
     validateGraphQL(sdl)
   })
 
-  it("tags cron-enabled system-start mutations for scheduler access", async () => {
+  it("binds manual starts of scheduled processes to their starting Step", async () => {
     const org = new Organisation({ name: "test-org" })
     const dept = new OrgUnit(org, "engineering", {
       name: "Engineering",
@@ -177,7 +177,7 @@ describe("org-to-graphql-schema - start mutation generation", () => {
     const sdl = await runSchemaBuilder(org)
 
     expect(sdl).toContain(
-      'startEngineeringNightlySync(executionId: ID, withoutWaiting: Boolean = false): StartProcessPayload! @auth(tag: "cron")',
+      'startEngineeringNightlySync(executionId: ID, withoutWaiting: Boolean = false): StartProcessPayload! @step(path: "/engineering/nightly-sync/sync") @processPermission',
     )
     validateGraphQL(sdl)
   })
@@ -276,10 +276,18 @@ describe("org-to-graphql-schema - start mutation generation", () => {
     )
     internalForm.lookups.stageId
       .dependsOn([internalForm.lookups.projectId])
-      .setQuery(({ projectId, filter }, _limit) =>
-        Effect.succeed([
-          { value: `${projectId}:${filter}`, label: `${projectId}:${filter}` },
-        ]),
+      .setQuery(
+        ({ projectId, filter }, _limit) =>
+          Effect.succeed([
+            {
+              value: `${projectId}:${filter}`,
+              label: `${projectId}:${filter}`,
+            },
+          ]),
+        (value, { projectId }) =>
+          Effect.succeed(
+            value === `${projectId}:active` ? { value, label: "Active" } : null,
+          ),
       )
 
     internalProcess.start(internalForm).end()
@@ -290,7 +298,7 @@ describe("org-to-graphql-schema - start mutation generation", () => {
       'lookupEngineeringPublicEnquirySubmitStageId(input: LookupEngineeringPublicEnquirySubmitStageIdInput!, limit: Int): [LookupItem!]! @step(path: "/engineering/public-enquiry/submit")',
     )
     expect(sdl).toContain(
-      'lookupEngineeringInternalEnquirySubmitStageId(input: LookupEngineeringInternalEnquirySubmitStageIdInput!, limit: Int): [LookupItem!]! @step(path: "/engineering/internal-enquiry/submit")',
+      'lookupEngineeringInternalEnquirySubmitStageId(input: LookupEngineeringInternalEnquirySubmitStageIdInput!, limit: Int, selectedValue: String, todoId: ID): [LookupItem!]! @step(path: "/engineering/internal-enquiry/submit")',
     )
     validateGraphQL(sdl)
   })

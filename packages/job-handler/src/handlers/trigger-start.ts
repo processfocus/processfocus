@@ -8,8 +8,12 @@ const triggerPayload = Schema.Struct({
   id: Schema.String,
   revision: Schema.Number,
 })
-export const triggerStartHandler = {
+export const triggerStartHandler: {
+  schema: typeof triggerPayload
+  handle: (
+    job: Job<typeof triggerPayload.Type>,
+  ) => ReturnType<typeof processTriggerStart>
+} = {
   schema: triggerPayload,
-  handle: (job: Job<typeof triggerPayload.Type>) =>
-    processTriggerStart(job.payload),
+  handle: (job) => processTriggerStart(job.payload),
 }

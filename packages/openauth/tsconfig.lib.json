@@ -9,6 +9,10 @@
     "types": ["node", "bun"]
   },
   "include": ["src/**/*.ts", "src/**/*.d.ts"],
-  "references": [],
+  "references": [
+    {
+      "path": "../bun-test/tsconfig.lib.json"
+    }
+  ],
   "exclude": ["test/**/*.test.ts"]
 }

@@ -12,18 +12,20 @@ import { SqliteAuditPersistenceLive } from "../src/lib/audit.js"
 import { SqliteAuthenticationDatabaseLive } from "../src/lib/authentication-database.js"
 import { SqliteSettingsQueriesLive } from "../src/lib/settings-queries.js"
 
-export const TestLayer = Layer.provideMerge(
-  Layer.mergeAll(
-    LocalAuditLive.pipe(Layer.provide(SqliteAuditPersistenceLive)),
-    AuthenticationDelegationIdentityFactsLive.pipe(
-      Layer.provideMerge(SqliteAuthenticationDatabaseLive),
-    ),
-    SqliteSettingsQueriesLive,
-    OpenAuthMemoryStorageServiceLive,
-    FetchHttpClient.layer,
+const AuthTestLayer = Layer.mergeAll(
+  LocalAuditLive.pipe(Layer.provide(SqliteAuditPersistenceLive)),
+  AuthenticationDelegationIdentityFactsLive.pipe(
+    Layer.provideMerge(SqliteAuthenticationDatabaseLive),
   ),
-  DatabaseTest,
+  SqliteSettingsQueriesLive,
+  OpenAuthMemoryStorageServiceLive,
+  FetchHttpClient.layer,
 )
+
+export const TestLayer: Layer.Layer<
+  Layer.Success<typeof AuthTestLayer | typeof DatabaseTest>,
+  Layer.Error<typeof AuthTestLayer | typeof DatabaseTest>
+> = Layer.provideMerge(AuthTestLayer, DatabaseTest)
 
 export const setupTestData = (testEmail: string) =>
   Effect.gen(function* () {

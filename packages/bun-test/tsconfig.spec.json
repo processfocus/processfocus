@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "emitDeclarationOnly": true,
+    "lib": ["esnext"],
+    "outDir": "./out-tsc/bun",
+    "types": ["bun", "node"],
+    "rootDir": "."
+  },
+  "include": ["test/**/*.ts"],
+  "references": [
+    {
+      "path": "./tsconfig.lib.json"
+    }
+  ]
+}

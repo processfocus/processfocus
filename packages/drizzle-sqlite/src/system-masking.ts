@@ -512,22 +512,28 @@ type PreparationSource =
       readonly organisationMigrations: readonly MigrationIdentity[] | null
     }
 
-export const prepareSystemDatabase = (
-  input: PreparationSource & {
-    readonly orgBundleSha256: string
-    readonly extensions: Readonly<Record<string, unknown>>
-    readonly custom?:
-      | {
-          readonly tables: readonly string[]
-          readonly definitions: readonly string[]
-          copy(source: Database, target: Database, masks: ExportMasks): void
-        }
-      | undefined
-  },
-): Effect.Effect<Buffer, PreparationError> =>
+type PreparationInput = PreparationSource & {
+  readonly orgBundleSha256: string
+  readonly extensions: Readonly<Record<string, unknown>>
+  readonly custom?:
+    | {
+        readonly tables: readonly string[]
+        readonly definitions: readonly string[]
+        copy(source: Database, target: Database, masks: ExportMasks): void
+      }
+    | undefined
+}
+
+const prepare = <A>(
+  input: PreparationInput,
+  path: string,
+  finish: (target: Database) => A,
+): Effect.Effect<A, PreparationError> =>
   Effect.try({
     try: () => {
-      using target = new Database()
+      using target = new Database(path)
+      // Commit the fresh file once, after all schema and row checks pass.
+      target.exec("PRAGMA foreign_keys=OFF; BEGIN")
       const sets = readMigrationSets(
         "orgRoot" in input ? input.orgRoot : input.organisationMigrations,
       )
@@ -536,7 +542,7 @@ export const prepareSystemDatabase = (
         isDeepStrictEqual(policy, input.extensions[SYSTEM_MASKING_EXTENSION]),
         "System policy mismatch",
       )
-      // The caller owns the in-memory handle for the whole verification scope.
+      // The caller owns the replay handle for the whole verification scope.
       using owned =
         "orgRoot" in input
           ? new Database(input.snapshot, { readonly: true })
@@ -639,7 +645,8 @@ export const prepareSystemDatabase = (
         !target.query("PRAGMA foreign_key_check").get(),
         "Foreign key failure",
       )
-      return target.serialize()
+      target.exec("COMMIT")
+      return finish(target)
     },
     catch: (error) =>
       new PreparationError({
@@ -652,3 +659,14 @@ export const prepareSystemDatabase = (
               : "Unexpected preparation failure",
       }),
   })
+
+export const prepareSystemDatabase = (
+  input: PreparationInput,
+): Effect.Effect<Buffer, PreparationError> =>
+  prepare(input, ":memory:", (target) => target.serialize())
+
+export const prepareSystemDatabaseFile = (
+  input: PreparationInput,
+  path: string,
+): Effect.Effect<void, PreparationError> =>
+  prepare(input, path, () => undefined)

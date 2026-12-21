@@ -8,14 +8,15 @@ import { getRxDbDatabaseName } from "../lib/collections/rxdb-database-name"
 
 let session: Session = { userId: "user-1", clientId: "test-client" }
 
-const mocks = {
+const mocks = vi.hoisted(() => ({
   getRxStorageLocalstorage: vi.fn(() => ({ name: "localstorage" })),
   initializeRxDbLifecycle: vi.fn(),
   removeRxDatabase: vi.fn(),
   wrappedValidateAjvStorage: vi.fn(({ storage }) => storage),
-}
+}))
 
 vi.mock("rxdb", () => ({
+  addRxPlugin: vi.fn(),
   createRxDatabase: vi.fn(),
   removeRxDatabase: mocks.removeRxDatabase,
 }))

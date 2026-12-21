@@ -18,7 +18,7 @@ const external = [
   "@opentelemetry/exporter-metrics-otlp-http",
   "@opentelemetry/exporter-trace-otlp-http",
   "@opentelemetry/sdk-metrics",
-  "@opentelemetry/sdk-trace-base",
+  "@opentelemetry/sdk-trace",
   "@tursodatabase/database",
   "@tursodatabase/serverless",
   "@tursodatabase/sync",

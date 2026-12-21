@@ -14,10 +14,11 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "effect": "4.1.7"
+    "effect": "4.2.1"
   },
   "devDependencies": {
-    "@types/bun": "1.4.5"
+    "@pf/bun-test": "workspace:*",
+    "@types/bun": "1.5.0"
   },
   "license": "SEE LICENSE IN LICENSE.md"
 }

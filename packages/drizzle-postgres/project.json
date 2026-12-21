@@ -31,15 +31,6 @@
       "outputs": ["{projectRoot}/drizzle"],
       "dependsOn": ["build:schema"]
     },
-    "build": {
-      "executor": "nx:run-commands",
-      "options": {
-        "cwd": "{projectRoot}",
-        "commands": ["tsgo --build tsconfig.lib.json"]
-      },
-      "inputs": ["default", "!{projectRoot}/drizzle/**"],
-      "outputs": ["{projectRoot}/out-tsc/lib"]
-    },
     "generate-triggers": {
       "executor": "nx:run-commands",
       "options": {

@@ -48,8 +48,10 @@ export const SNAPSHOT_EXCLUSIONS = [
 
 const excludedPath = (path: string): boolean =>
   SNAPSHOT_EXCLUSIONS.some((root) => within(path, root)) ||
-  // The SDK guide is customer-facing and ships in the npm package.
-  (path !== "packages/sdk/AGENTS.md" && /(^|\/)(AGENTS|CLAUDE)\.md$/.test(path))
+  // The SDK guide and project template ship in the npm package.
+  (path !== "packages/sdk/AGENTS.md" &&
+    path !== "packages/sdk/templates/AGENTS.md" &&
+    /(^|\/)(AGENTS|CLAUDE)\.md$/.test(path))
 
 const within = (path: string, root: string): boolean =>
   path === root || path.startsWith(`${root}/`)

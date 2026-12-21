@@ -4,6 +4,19 @@
 Use [pforg](../pforg/README.md) to work with Processes, Todos and records inside
 an organisation.
 
+## Coding agents in an existing app
+
+From the app directory with `processfocus` installed, run:
+
+```sh
+bunx --package @processfocus/cli pfcli agents init
+```
+
+With a local CLI, use `bun run pfcli agents init`. The command creates
+`AGENTS.md` from the installed SDK template or appends the missing
+`## Process Focus` section. It preserves existing sections, including your
+edits, and only updates the current directory.
+
 ## Local development
 
 ```bash
@@ -20,6 +33,8 @@ while the runtime is running. Passkeys require no OAuth credentials.
 The starter composes the organisation in `src/org.ts`. Find its Todo process
 in `src/processes/` and its form definitions in `src/forms/`. Add List
 definitions to the empty `src/lists/` directory as needed.
+`pfcli init` also copies the installed SDK's `AGENTS.md` template into the
+project root to help coding agents find the SDK guide and CLI workflows.
 
 Passkey registration opens in your system default browser. To choose another,
 run `bun run dev --browser firefox`. The browser identifiers are `chrome`,
@@ -82,7 +97,14 @@ Set `platformSource: "public"` to resolve `platformRef` in the official
 follow that branch. Both `pfcli build` and `pfcli deploy` resolve a configured
 branch once per build and record its commit in `dist/deploy-manifest.json`.
 For standalone builds, set `PF_ENV` if the selection depends on the target.
-Branch resolution needs network access and Git read access. For an offline
+When running pfcli from source, a branch name pins the checkout's `HEAD` if
+the selected platform repository contains it. This keeps the runtime aligned
+with the bundled Cedar files even when a different branch is checked out.
+pfcli trusts local remote-tracking branches and only tries to fetch the commit
+if none contains it. After a force-push or branch deletion, stale tracking
+refs can cause deployment to fail if the remote no longer has the commit.
+For an unpushed commit or an installed pfcli, it resolves the remote branch
+instead. Remote lookups need network access and Git read access. For an offline
 Git build, pass `pfcli build <org-path> --platform-sha <40-character-commit>`
 to pin a known platform revision explicitly.
 Each Deploy Attempt uses the same commit for the Dashboard and generic runtime.
@@ -93,7 +115,7 @@ after the branch advances, keep `platformSource: "public"` and set `platformRef`
 to the logged platform SHA.
 
 Setting `platformRef` without `platformSource` selects the private monorepo
-(`processfocus/monorepo`). Branch selection requires Git read access to the
+(`processfocus/monorepo`). Remote branch resolution requires Git read access to the
 selected repository. For private repositories the CLI tries HTTPS and SSH,
 starting with SSH for an SSH checkout of the platform. A full commit SHA skips
 the CLI lookup. If checkout fails, deployment stops without falling back to

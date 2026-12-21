@@ -1,6 +1,6 @@
 {
   "name": "@processfocus/cli",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "license": "SEE LICENSE IN LICENSE.md",
   "repository": {
     "type": "git",
@@ -24,17 +24,17 @@
   "dependencies": {
     "@cedar-policy/cedar-wasm": "^4.15.0",
     "@processfocus/cloud-deploy": "workspace:*",
-    "@processfocus/hosting-contract": "0.4.0",
-    "@processfocus/runtime": "0.4.0",
+    "@processfocus/hosting-contract": "0.5.0",
+    "@processfocus/runtime": "0.5.0",
     "@tursodatabase/database": "0.8.4",
     "@tursodatabase/serverless": "1.4.1",
     "@tursodatabase/sync": "0.8.4",
-    "effect": "4.1.7",
+    "effect": "4.2.1",
     "open": "11.0.4",
-    "processfocus": "0.4.0"
+    "processfocus": "0.5.0"
   },
   "devDependencies": {
-    "@effect/platform-node": "4.1.7",
+    "@effect/platform-node": "4.2.1",
     "@pf/audit": "workspace:*",
     "@pf/auth-api": "workspace:*",
     "@pf/auth-config": "workspace:*",

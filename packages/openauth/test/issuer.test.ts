@@ -1,5 +1,6 @@
-import { ConfigProvider, Effect } from "effect"
+import { Arbitrary, ConfigProvider, Effect, Schema } from "effect"
 import { object, string } from "valibot"
+import { it } from "@pf/bun-test"
 import { createClient } from "../src/client.js"
 import { type IssuerClient, hashClientSecret } from "../src/issuer.js"
 import { DummyProvider } from "../src/provider/dummy.js"
@@ -102,6 +103,86 @@ afterEach(() => {
   setSystemTime()
 })
 
+describe("authorization parameters", () => {
+  const redirect = "https://client.example.com/callback"
+  // URLSearchParams transports Unicode scalar values, replacing lone surrogates.
+  const states = Arbitrary.map(
+    Arbitrary.schema(Schema.NonEmptyString),
+    (s) => s.toWellFormed(),
+  )
+
+  const authorization = async () => {
+    const client = createClient({
+      issuer: "https://auth.example.com",
+      clientID: "123",
+      fetch: (input, init) => auth.request(input, init),
+    })
+    const { url } = await client.authorize(redirect, "code", { pkce: true })
+    return new URL(url)
+  }
+
+  it.prop(
+    "rejects duplicate parameters without trusting ambiguous routing or state",
+    [states],
+    async ([state]) => {
+      // Both routing alternatives are registered and the control has valid PKCE.
+      const original = await authorization()
+      const extension = `extension-${state}`
+      original.searchParams.set("scope", "read")
+      original.searchParams.set("state", state)
+      original.searchParams.set(extension, "first")
+      const control = await auth.request(original)
+      expect(control.headers.get("location")).toBe("/oauth/dummy/authorize")
+
+      for (const [key, second] of [
+        ["client_id", "web"],
+        ["redirect_uri", "https://old.example.com/callback"],
+        ["state", "second"],
+        ["scope", "write"],
+        ["response_type", "code"],
+        [extension, "second"],
+      ] as const) {
+        const url = new URL(original)
+        url.searchParams.append(key, second)
+        const response = await auth.request(url)
+        if (key === "client_id" || key === "redirect_uri") {
+          expect(response.status, key).toBe(400)
+          expect(response.headers.get("location"), key).toBeNull()
+          expect(await response.json(), key).toMatchObject({ error: "invalid_request" })
+        } else {
+          expect(response.status, key).toBe(302)
+          const target = new URL(response.headers.get("location")!)
+          expect(target.origin + target.pathname, key).toBe(redirect)
+          expect(target.searchParams.get("error"), key).toBe("invalid_request")
+          expect(target.searchParams.getAll("state"), key).toEqual(key === "state" ? [] : [state])
+        }
+        expect(response.headers.has("set-cookie"), key).toBe(false)
+      }
+    },
+  )
+
+  it.prop(
+    "preserves state through the authorization cookie and provider callback",
+    [states],
+    async ([state]) => {
+      const url = await authorization()
+      url.searchParams.set("state", state)
+      const start = await auth.request(url)
+      expect(start.status).toBe(302)
+      const cookie = start.headers.get("set-cookie")!.split(";")[0]!
+      const response = await auth.request(start.headers.get("location")!, {
+        headers: { cookie },
+      })
+      expect(response.status).toBe(302)
+      const target = new URL(response.headers.get("location")!)
+      expect(target.origin + target.pathname).toBe(redirect)
+      expect(target.searchParams.get("code")).toEqual(expectNonEmptyString)
+      expect(target.searchParams.getAll("state")).toEqual([state])
+      expect(response.headers.get("set-cookie")).toContain("Max-Age=0")
+    },
+  )
+})
+
 describe("provider fallback", () => {
   test("redirects to requested provider when it exists", async () => {
     const client = createClient({
@@ -202,12 +283,13 @@ describe("provider fallback", () => {
   })
 })
 
-describe("implicit flow", () => {
-  test("response_type=token is rejected", async () => {
+describe("authorization response type", () => {
+  test.each(["token", undefined])("rejects response_type=%s via the registered callback", async (type) => {
     const url = new URL("https://auth.example.com/oauth/authorize")
     url.searchParams.set("client_id", "123")
     url.searchParams.set("redirect_uri", "https://client.example.com/callback")
-    url.searchParams.set("response_type", "token")
+    if (type) url.searchParams.set("response_type", type)
+    url.searchParams.set("state", "original")
     url.searchParams.set("provider", "dummy")
 
     const response = await auth.request(url.toString())
@@ -217,6 +299,7 @@ describe("implicit flow", () => {
       "https://client.example.com/callback",
     )
     expect(location.searchParams.get("error")).toBe("invalid_request")
+    expect(location.searchParams.get("state")).toBe("original")
     expect(location.searchParams.get("error_description")).toBe(
       "Only response_type=code is supported",
     )
@@ -538,7 +621,7 @@ describe("client credentials flow", () => {
   })
 })
 
-describe("token endpoint content-type validation", () => {
+describe("token endpoint form validation", () => {
   const tokenUrl = "https://auth.example.com/oauth/token"
 
   const expectInvalidContentTypeError = async (response) => {
@@ -577,6 +660,49 @@ describe("token endpoint content-type validation", () => {
     })
 
     await expectInvalidContentTypeError(response)
+  })
+
+  const postForm = (body: string) =>
+    auth.request(tokenUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Authorization: `Basic ${btoa("service:service-secret")}`,
+      },
+      body,
+    })
+
+  it.prop(
+    "rejects repeated grant, scope and extension fields before dispatch",
+    [Schema.String],
+    async ([value]) => {
+      const extension = `extension-${value}`
+      const form = new URLSearchParams({
+        grant_type: "client_credentials",
+        scope: "read",
+        [extension]: "first",
+      })
+      for (const [key, first] of [
+        ["grant_type", "refresh_token"],
+        ["scope", value],
+        [extension, value],
+      ] as const) {
+        const duplicate = new URLSearchParams([[key, first]])
+        // A first-value parser must not pass by rejecting a missing refresh token.
+        if (key === "grant_type") duplicate.set("refresh_token", "unknown:token")
+        const response = await postForm(`${duplicate}&${form}`)
+        expect(response.status, key).toBe(400)
+        expect(await response.json(), key).toMatchObject({ error: "invalid_request" })
+      }
+    },
+  )
+
+  test("accepts 64 KiB of form data and rejects one more byte", async () => {
+    const body = "grant_type=client_credentials&scope=".padEnd(65_536, "a")
+    expect((await postForm(body)).status).toBe(200)
+    const response = await postForm(`${body}a`)
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ error: "invalid_request" })
   })
 
   test("accepts charset parameter", async () => {
@@ -1039,7 +1165,7 @@ describe("user info", () => {
     await createClientAndTokens(auth)
   })
 
-  test("success", async () => {
+  test("requires a single Bearer credential", async () => {
     const response = await auth.request(
       "https://auth.example.com/oauth/userinfo",
       {
@@ -1050,6 +1176,12 @@ describe("user info", () => {
     const userinfo = await response.json()
 
     expect(userinfo).toStrictEqual({ userID: "123" })
+
+    const malformed = await auth.request("https://auth.example.com/oauth/userinfo", {
+      headers: { Authorization: `Bearer ${tokens.access} extra` },
+    })
+    expect(malformed.status).toBe(400)
+    expect(await malformed.json()).toMatchObject({ error: "invalid_request" })
   })
 })
 
@@ -1704,51 +1836,23 @@ describe("logout", () => {
     )
     expect(response.status).toBe(400)
   })
+})
 
-  test("returns success for malformed token without colon (RFC 7009)", async () => {
-    // RFC 7009 Section 2.2: return 200 OK even for invalid tokens
-    const response = await auth.request(
-      "https://auth.example.com/oauth/revoke",
-      {
+it.prop(
+  "revocation succeeds for malformed non-empty tokens (RFC 7009)",
+  [Arbitrary.filter(Arbitrary.schema(Schema.NonEmptyString), (s) => !s.includes(":"))],
+  async ([part]) => {
+    for (const token of [part, `:${part}`, `${part}:`]) {
+      const response = await auth.request("https://auth.example.com/oauth/revoke", {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          token: "malformed-token-without-colon",
-        }).toString(),
-      },
-    )
-    expect(response.status).toBe(200)
-    const json = (await response.json()) as { success: boolean }
-    expect(json).toStrictEqual({ success: true })
-  })
-
-  test("returns success for token with empty subject or token part (RFC 7009)", async () => {
-    // RFC 7009 Section 2.2: return 200 OK even for invalid tokens
-    // Token format is "subject:token", so ":token" has empty subject
-    let response = await auth.request("https://auth.example.com/oauth/revoke", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        token: ":token-part-only",
-      }).toString(),
-    })
-    expect(response.status).toBe(200)
-    let json = (await response.json()) as { success: boolean }
-    expect(json).toStrictEqual({ success: true })
-
-    // "subject:" has empty token part
-    response = await auth.request("https://auth.example.com/oauth/revoke", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        token: "subject-only:",
-      }).toString(),
-    })
-    expect(response.status).toBe(200)
-    json = (await response.json()) as { success: boolean }
-    expect(json).toStrictEqual({ success: true })
-  })
-})
+        body: new URLSearchParams({ token }).toString(),
+      })
+      expect(response.status).toBe(200)
+      expect(await response.json()).toStrictEqual({ success: true })
+    }
+  },
+)
 
 describe("OAuth provider callback URL construction", () => {
   test("redirect_uri includes port from host header", async () => {

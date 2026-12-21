@@ -36,7 +36,7 @@ export {
 } from "./provider/passkey"
 // Redirect URI helpers
 export { isValidRedirectUri, normalizeRedirectUri } from "./redirect-uri"
-export { getIssuerUrl } from "./request"
+export { MaxPasskeyBodySize, bearerToken, getIssuerUrl, hasDuplicateParameters, readOAuthForm, refreshTokenParts } from "./request"
 // Services
 export {
   ClientRegistryError,

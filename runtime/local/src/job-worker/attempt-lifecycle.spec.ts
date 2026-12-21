@@ -551,13 +551,15 @@ describe("local cooperative lifecycle on file-backed Turso", () => {
         const queue = yield* QueueService
         const db = yield* TypedSqliteDrizzle
         const escalated = yield* Deferred.make<LocalQueueWorkerState>()
+        const acknowledging = yield* Deferred.make<void>()
         const id = yield* queue.enqueue("work", { value: "ack" })
         // Delay the real acknowledgement at its I/O boundary; persistence and
         // claims still come from Turso. Interruption must prevent the late delete.
         const delayed = QueueService.of({
           ...queue,
           acknowledge: (jobId, receipt) =>
-            Effect.never.pipe(
+            Deferred.succeed(acknowledging, undefined).pipe(
+              Effect.andThen(Effect.never),
               Effect.andThen(queue.acknowledge(jobId, receipt)),
             ),
         })
@@ -579,10 +581,13 @@ describe("local cooperative lifecycle on file-backed Turso", () => {
             },
           ).pipe(Effect.provideService(QueueService, delayed)),
         )
+        // Native Turso claims run on wall time. Start the logical clock only
+        // when the worker reaches the blocked acknowledgement.
+        yield* Deferred.await(acknowledging)
         const state = yield* advanceUntil(escalated)
         expect(state.escalation?.phase).toBe("acknowledge-timeout")
-        expect(DateTime.toEpochMillis(yield* DateTime.now)).toBeLessThan(
-          policy.executionMs,
+        expect(DateTime.toEpochMillis(yield* DateTime.now)).toBe(
+          policy.queueIoMs,
         )
         yield* Fiber.interrupt(poller)
         const row = (yield* db

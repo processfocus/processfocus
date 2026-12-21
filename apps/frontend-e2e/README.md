@@ -320,7 +320,7 @@ no other agent is running Nx. If a coordinator owns Nx, direct equivalents are:
 # From apps/frontend:
 bun run graphql-codegen
 # From the repository root:
-bun run tsgo --build packages/runtime/tsconfig.lib.json
+bun run tsc --build packages/runtime/tsconfig.lib.json
 ```
 
 ## Cross-Owner Administration

@@ -3,14 +3,16 @@ import type {
   AuthenticationResponseJSON,
   RegistrationResponseJSON,
 } from "@simplewebauthn/types"
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import { object, string } from "valibot"
+import { it } from "@pf/bun-test"
 import { createClient } from "../src/client.js"
 import {
   type PasskeyConfig,
   type PasskeyCredential,
   type PasskeyProperties,
   PasskeyProvider,
+  PasskeyRegistrationResponseSchema,
   createPasskeyRegistrationOptions,
   verifyPasskeyRegistrationAttestation,
 } from "../src/provider/passkey.js"
@@ -22,6 +24,7 @@ import {
 } from "./test-utils.js"
 import {
   afterEach,
+  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -262,6 +265,94 @@ afterEach(() => {
 })
 
 describe("passkey provider", () => {
+  test("reports an invalid email before requesting registration options", async () => {
+    const { app } = await createHarness()
+    const response = await jsonPost(app, "register-options", {
+      email: "invalid",
+    }, await startAuthorization(app))
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: "Invalid email format" })
+  })
+
+  describe("mixed registration modes", () => {
+    const start = mock(async () => ({ allowed: false as const, error: "unexpected registration" }))
+    let app: TestApp
+    beforeAll(async () => {
+      const harness = await createHarness({
+        canRegister: start,
+        resolveInvitationRegistrationSession: start,
+      })
+      app = harness.app
+    })
+
+    const rejectMixed = async (sessionBearer: Schema.Json) => {
+      const response = await jsonPost(app, "register-options", {
+        email: "person@example.com",
+        sessionBearer,
+      }, await startAuthorization(app))
+      expect(response.status).toBe(400)
+      expect(await response.json()).toEqual({ error: "Invalid registration request" })
+      expect(start).not.toHaveBeenCalled()
+      expect(mockGenerateRegistrationOptions).not.toHaveBeenCalled()
+    }
+
+    test("a malformed session bearer cannot fall back to open registration", () => rejectMixed(123))
+    test("a valid bearer cannot be combined with an email", () => rejectMixed("session"))
+    it.prop(
+      "rejects an email alongside any session bearer before starting registration",
+      [Schema.Json],
+      ([sessionBearer]) => rejectMixed(sessionBearer),
+    )
+  })
+
+  test("accepts a 256 KiB registration body and rejects one more byte", async () => {
+    const { app } = await createHarness()
+    const cookie = await startAuthorization(app)
+    // ASCII padding counts bytes exactly and is trimmed before email validation.
+    const email = "person@example.com".padEnd(262_144 - JSON.stringify({ email: "" }).length)
+    const accepted = await jsonPost(app, "register-options", { email }, cookie)
+    expect(accepted.status).toBe(200)
+    const rejected = await jsonPost(app, "register-options", { email: `${email} ` }, cookie)
+    expect(rejected.status).toBe(400)
+    expect(mockGenerateRegistrationOptions).toHaveBeenCalledTimes(1)
+  })
+
+  describe("WebAuthn extensions", () => {
+    let app: TestApp
+    beforeAll(async () => {
+      app = (await createHarness()).app
+    })
+
+    it.prop(
+      "accepts extensions without relaxing the credential type",
+      [PasskeyRegistrationResponseSchema.fields.clientExtensionResults],
+      async ([results]) => {
+        mockVerifyRegistrationResponse.mockResolvedValue(verifiedRegistration)
+        const cookie = await startAuthorization(app)
+        const { challengeId } = await requestRegistrationOptions(app, cookie)
+        const credential = {
+          ...registrationResponse(),
+          clientExtensionResults: { ...results, example: { supported: true } },
+        }
+
+        // A malformed credential must fail before consuming the challenge.
+        const invalid = await jsonPost(app, "register-verify", {
+          challengeId,
+          response: { ...credential, type: "other" },
+        }, cookie)
+        expect(invalid.status).toBe(400)
+        expect(await invalid.json()).toEqual({ error: "Invalid request body" })
+        const verified = await jsonPost(app, "register-verify", {
+          challengeId,
+          response: credential,
+        }, cookie)
+        expect(verified.status).toBe(302)
+        const callback = new URL(verified.headers.get("location")!)
+        expect(callback.searchParams.get("code")).toBeTruthy()
+      },
+    )
+  })
+
   test("recovery uses the existing handle and binds verification to the recovery session", async () => {
     mockVerifyRegistrationResponse.mockResolvedValue(verifiedRegistration)
     const context = {

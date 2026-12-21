@@ -4,6 +4,7 @@ import { NodeRuntime, NodeServices } from "@effect/platform-node"
 import { DATABASE_UPLOAD_MODES } from "@processfocus/hosting-contract"
 import { Config, Console, Effect, Option } from "effect"
 import { Argument, CliError as CliParseError, Command, Flag } from "effect/cli"
+import { setupAgents } from "./commands/agents"
 import { runAuthLogin } from "./commands/auth/login"
 import { runBuild } from "./commands/build"
 import { runConfigCopyNew } from "./commands/config/copy-new"
@@ -973,6 +974,24 @@ const migrateCustomCommand = Command.make(
   ),
 )
 
+const agentsCommand = Command.make("agents", {}).pipe(
+  Command.withDescription(
+    "Configure coding agent guidance for an existing app",
+  ),
+  Command.withSubcommands([
+    Command.make("init", {}, () =>
+      setupAgents(process.cwd()).pipe(
+        Effect.flatMap((status) => Console.log(`AGENTS.md: ${status}`)),
+        Effect.catchTag("CliError", reportOperatorInputError),
+      ),
+    ).pipe(
+      Command.withDescription(
+        "Create AGENTS.md or append the missing Process Focus section in the current directory using the installed SDK",
+      ),
+    ),
+  ]),
+)
+
 const initCommand = Command.make(
   "init",
   { orgPath: initOrgPath, providers: initProviders, email: initEmail },
@@ -1442,6 +1461,7 @@ export const pfcliCommand = Command.make("pfcli", {}).pipe(
   Command.withDescription("Process Focus CLI Tool"),
   Command.withSubcommands([
     initCommand,
+    agentsCommand,
     importCommand,
     buildCommand,
     projectsCommand,

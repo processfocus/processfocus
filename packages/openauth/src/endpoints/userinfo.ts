@@ -8,7 +8,7 @@ import type { StandardSchemaV1 } from "@standard-schema/spec"
 import { Effect, Result } from "effect"
 import { HttpServerRequest, type HttpServerResponse } from "effect/http"
 import { jwtVerify } from "jose"
-import { getIssuerUrl } from "../request"
+import { bearerToken, getIssuerUrl } from "../request"
 import { errorJson, json } from "../response"
 import { ClientRegistryService } from "../services/client-registry"
 import { SubjectsConfig } from "../services/config"
@@ -51,18 +51,9 @@ export const handleUserinfo: Effect.Effect<
     )
   }
 
-  const [type, token] = header.split(" ")
-
-  if (type !== "Bearer") {
-    return yield* errorJson(
-      "invalid_request",
-      "Missing or invalid Authorization header",
-      400,
-    )
-  }
-
+  const token = bearerToken(header)
   if (!token) {
-    return yield* errorJson("invalid_request", "Missing token", 400)
+    return yield* errorJson("invalid_request", "Missing or invalid Authorization header", 400)
   }
 
   const validAudiences = [...clientRegistry.configuredClientIds]

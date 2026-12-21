@@ -6,6 +6,5 @@ import {
 
 export { TypedPostgresDrizzle }
 
-export const PostgresTest = postgresTestFromTemplate(
-  inject("postgresTestSuite"),
-)
+export const PostgresTest: ReturnType<typeof postgresTestFromTemplate> =
+  postgresTestFromTemplate(inject("postgresTestSuite"))

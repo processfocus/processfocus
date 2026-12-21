@@ -275,14 +275,19 @@ it("searches authorized lookup labels and authored text, reports truncation and 
       ),
     )
   let protectedCalls = 0
-  form.lookups.protectedCity.dependsOn([form.lookups.choice]).setQuery(() => {
-    protectedCalls++
-    return Effect.succeed([{ value: "city", label: "City" }])
-  })
+  form.lookups.protectedCity.dependsOn([form.lookups.choice]).setQuery(
+    () => {
+      protectedCalls++
+      return Effect.succeed([{ value: "city", label: "City" }])
+    },
+    (value) => {
+      protectedCalls++
+      return Effect.succeed({ value, label: "City" })
+    },
+  )
   const flow = process.start(form)
-  form.lookups.dependentServer
-    .dependsOn([form.lookups.choice])
-    .setQuery(({ choice, filter }, limit) =>
+  form.lookups.dependentServer.dependsOn([form.lookups.choice]).setQuery(
+    ({ choice, filter }, limit) =>
       Effect.succeed(
         searchLookupItems(
           items.map((item) => ({ ...item, value: `${choice}-${item.value}` })),
@@ -290,7 +295,11 @@ it("searches authorized lookup labels and authored text, reports truncation and 
           limit,
         ),
       ),
-    )
+    (_value, { choice }) =>
+      Effect.succeed(
+        choice === "north" ? { value: "north-exact", label: "CAFÉ" } : null,
+      ),
+  )
   const continuation = new Form(flow, "Choose", {
     role,
     form: () => ({
@@ -298,8 +307,14 @@ it("searches authorized lookup labels and authored text, reports truncation and 
         label: "Choice",
         resolve: (value) => Effect.succeed({ value, label: "Todo label" }),
       }),
+      room: LookupField({ mode: "server" }),
     }),
   })
+  continuation.lookups.room.dependsOn([continuation.lookups.choice]).setQuery(
+    () => Effect.succeed([]),
+    (value, { choice }) =>
+      Effect.succeed(choice === "id" ? { value, label: "Room" } : null),
+  )
   continuation.lookups.choice.setQuery(() =>
     Effect.succeed([{ value: "id", label: "Todo label" }]),
   )
@@ -389,6 +404,7 @@ it("searches authorized lookup labels and authored text, reports truncation and 
     const dependentQuery = form.lookupQueryName("dependent")
     const protectedQuery = form.lookupQueryName("protectedCity")
     const serverQuery = form.lookupQueryName("dependentServer")
+    const roomQuery = continuation.lookupQueryName("room")
     const schema = transformSchemaWithAuthDirective(
       createSchema({
         typeDefs: [
@@ -404,8 +420,9 @@ it("searches authorized lookup labels and authored text, reports truncation and 
           `input DependentInput { choice: String!, filter: String }
           extend type Query {
             ${dependentQuery}(input: DependentInput!, limit: Int): [LookupItem!]!
-            ${protectedQuery}(input: DependentInput!, limit: Int): [LookupItem!]!
-            ${serverQuery}(input: DependentInput!, limit: Int): [LookupItem!]!
+            ${protectedQuery}(input: DependentInput!, limit: Int, selectedValue: String): [LookupItem!]!
+            ${serverQuery}(input: DependentInput!, limit: Int, selectedValue: String): [LookupItem!]!
+            ${roomQuery}(input: DependentInput!, limit: Int, selectedValue: String, todoId: ID): [LookupItem!]!
           }`,
         ],
         resolvers: [
@@ -415,6 +432,7 @@ it("searches authorized lookup labels and authored text, reports truncation and 
               [dependentQuery]: dynamic.resolvers?.Query?.[dependentQuery],
               [protectedQuery]: dynamic.resolvers?.Query?.[protectedQuery],
               [serverQuery]: dynamic.resolvers?.Query?.[serverQuery],
+              [roomQuery]: dynamic.resolvers?.Query?.[roomQuery],
             },
           },
         ],
@@ -435,6 +453,7 @@ it("searches authorized lookup labels and authored text, reports truncation and 
     for (const source of [
       `{ lookupSuggestions(stepPath: "${stepPath}", field: "protectedCity") { value } }`,
       `{ ${protectedQuery}(input: { choice: "north" }) { value } }`,
+      `{ ${protectedQuery}(input: { choice: "north" }, selectedValue: "city") { label } }`,
     ]) {
       const result = await graphql({
         schema,
@@ -445,6 +464,48 @@ it("searches authorized lookup labels and authored text, reports truncation and 
       expect(protectedCalls).toBe(0)
     }
     const ranked = await execute("CaFe", 2)
+    const metadata = await graphql({
+      schema,
+      source: `query($path: String!) { formMetadata(stepPath: $path) { requestData } }`,
+      variableValues: { path: stepPath },
+      contextValue: makeContext(["/Employee"]),
+    })
+    expect(metadata.errors).toBeUndefined()
+    expect(metadata.data?.["formMetadata"]).toMatchObject({
+      requestData: {
+        lookups: {
+          dependentServer: {
+            dependencies: ["choice"],
+            queryName: serverQuery,
+            resolvesSelection: true,
+          },
+        },
+      },
+    })
+    const restoreChild = (
+      choice: string,
+      value: string,
+      context = makeContext(["/Employee"]),
+    ) =>
+      graphql({
+        schema,
+        source: `query($choice: String!, $value: String!) { ${serverQuery}(input: { choice: $choice }, selectedValue: $value) { value label } }`,
+        variableValues: { choice, value },
+        contextValue: context,
+      })
+    expect(
+      (await restoreChild("north", "north-exact")).data?.[serverQuery],
+    ).toEqual([{ value: "north-exact", label: "CAFÉ" }])
+    expect(
+      (await restoreChild("south", "north-exact")).data?.[serverQuery],
+    ).toEqual([])
+    expect(
+      (await restoreChild("north", "wrong-id")).data?.[serverQuery],
+    ).toEqual([])
+    expect(
+      (await restoreChild("north", "north-exact", makeContext(["/Other"])))
+        .errors?.[0]?.extensions["code"],
+    ).toBe("NotAuthorized")
     const searchDependent = (
       choice: string,
       context = makeContext(["/Employee"]),
@@ -617,7 +678,20 @@ it("searches authorized lookup labels and authored text, reports truncation and 
     expect((await suggestions("todo-1")).data?.["lookupSuggestions"]).toEqual([
       { label: "Todo label" },
     ])
+    const restoredRoom = (todoId?: string) =>
+      graphql({
+        schema,
+        source: `query($todoId: ID) { ${roomQuery}(input: { choice: "id" }, selectedValue: "room-25", todoId: $todoId) { label } }`,
+        variableValues: { todoId },
+        contextValue: makeContext(["/Employee"]),
+      })
+    expect((await restoredRoom("todo-1")).data?.[roomQuery]).toEqual([
+      { label: "Room" },
+    ])
     for (const todoId of [undefined, "wrong-step", "other-user"]) {
+      expect((await restoredRoom(todoId)).errors?.[0]?.extensions["code"]).toBe(
+        "NotAuthorized",
+      )
       if (todoId)
         expect(
           (await suggestions(todoId)).errors?.[0]?.extensions["code"],
@@ -921,8 +995,8 @@ it("pages MCP starts only after removing entries without a callable start mutati
   )
   expect(result.sharedCatalog).toMatchObject({ nodes: rows })
   expect(result.mcpCatalog).toMatchObject({
-    nodes: [{ path: "/single" }],
-    hasNextPage: false,
+    nodes: [{ path: "/scheduled" }],
+    hasNextPage: true,
   })
 })
 

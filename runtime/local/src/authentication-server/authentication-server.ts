@@ -3,7 +3,7 @@ import * as NodeSdk from "@effect/opentelemetry/NodeSdk"
 import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http"
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http"
 import { PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics"
-import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base"
+import { BatchSpanProcessor } from "@opentelemetry/sdk-trace"
 import { Runtime as SharedRuntime } from "@processfocus/runtime"
 import {
   Cause,
@@ -25,6 +25,10 @@ import {
   createAuthenticationFetchHandler,
   createAuthenticationServer,
 } from "@pf/auth-api/issuer"
+import {
+  batchSpanConfigFromEnv,
+  tracerConfigFromEnv,
+} from "@pf/aws-common/trace-config"
 import {
   DatabaseConnectionInfo,
   LOCAL_SQLITE_BUSY_TIMEOUT_MS,
@@ -176,17 +180,19 @@ const NodeSdkLive = Layer.unwrap(
     )
 
     return NodeSdk.layer(() => ({
+      tracerConfig: tracerConfigFromEnv(),
       resource: { serviceName: "authentication-server" },
       metricReader: new PeriodicExportingMetricReader({
         exporter: new OTLPMetricExporter({
           url: otlpMetricsUrl,
         }),
       }),
-      spanProcessor: new BatchSpanProcessor(
-        new OTLPTraceExporter({
+      spanProcessor: new BatchSpanProcessor({
+        ...batchSpanConfigFromEnv(),
+        exporter: new OTLPTraceExporter({
           url: otlpTracesUrl,
         }),
-      ),
+      }),
     }))
   }),
 )

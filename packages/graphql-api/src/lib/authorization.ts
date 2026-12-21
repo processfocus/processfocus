@@ -4,6 +4,7 @@ import {
   Step as AuthStep,
   AuthorizationService,
   type DelegationPrincipal,
+  InspectingStep,
   ListRef,
   type NonEmptyReadonlyArray,
   type ProviderUserPrincipal,
@@ -14,6 +15,7 @@ import { FormPermission, isFieldPermissionMetadata } from "@pf/form-schema"
 import { getSchemaAnnotationDeep } from "@pf/form-submission-schema"
 import {
   type ProcessListRow,
+  StepCompletionOperations,
   type StepRoleInfo,
   StepRoleQueries,
   type TodoRow,
@@ -410,6 +412,53 @@ export const canSkipScheduleWaits = (
   context: UserContext,
   ...args: Tail<Parameters<typeof execution_canSkipScheduleWaits>>
 ) => execution_canSkipScheduleWaits(executionIdentity(context), ...args)
+
+export const unavailableForm = (stepPath: string) =>
+  new NotAuthorized({
+    action: "complete",
+    resource: stepPath,
+    message: "This To-Do form is not available.",
+  })
+
+export const authorizeFormRead = (
+  context: UserContext,
+  stepPath: string,
+  todoId?: string | null,
+  selectionForm?: Pick<Form, "node" | "process">,
+) =>
+  Effect.gen(function* () {
+    if (todoId == null) {
+      yield* checkStepAuthorization(context, stepPath)
+      if (
+        selectionForm &&
+        !selectionForm.process
+          .startNodes()
+          .some((node) => node.node.path === selectionForm.node.path)
+      )
+        return yield* new NotAuthorized({
+          action: "lookup",
+          resource: stepPath,
+          message: "Lookup selection requires a Todo",
+        })
+      return undefined
+    }
+    const operations = yield* StepCompletionOperations
+    const todo = yield* operations.queryTodoById(todoId)
+    if (
+      !todo ||
+      todo.correctionRequiredAt !== null ||
+      normalizePath(todo.targetStepPath) !== normalizePath(stepPath)
+    )
+      return yield* unavailableForm(stepPath)
+
+    yield* checkTodoAuthorization(context, todo).pipe(
+      Effect.provideService(InspectingStep, true),
+      Effect.catchTag("NotAuthorized", () =>
+        Effect.fail(unavailableForm(stepPath)),
+      ),
+    )
+    return todo
+  })
 
 export const checkFormLookupField = (
   context: UserContext,

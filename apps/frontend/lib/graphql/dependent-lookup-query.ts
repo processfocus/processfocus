@@ -52,7 +52,26 @@ export async function fetchDependentLookupSuggestions(
     }
   }
 
-  // The form caller supplies a non-empty input object that includes filter.
+  if (typeof variables["selectedValue"] === "string") {
+    // The generated input type keeps authored parent names separate from
+    // transport variables, including parents named "selectedValue" or "todoId".
+    const inputType = `${queryName.charAt(0).toUpperCase()}${queryName.slice(1)}Input`
+    const data = await graphqlClient.request<
+      Record<string, LookupSuggestion[]>
+    >(
+      `query DependentSelection($input: ${inputType}!, $value: String!, $todoId: ID) {
+        ${queryName}(input: $input, selectedValue: $value, todoId: $todoId) { value label }
+      }`,
+      {
+        input: inputObj,
+        value: variables["selectedValue"],
+        todoId: variables["todoId"],
+      },
+    )
+    return data[queryName] ?? []
+  }
+
+  // Search includes a filter and an optional limit.
   const inputFields = inputKeys
     .map((key) => (key === "filter" ? "$filter: String" : `$${key}: String!`))
     .join(", ")

@@ -29,7 +29,6 @@
       "plugin": "@nx/js/typescript",
       "exclude": ["fixtures/**", "cli/pforg/**"],
       "options": {
-        "compiler": "tsgo",
         "typecheck": {
           "targetName": "typecheck"
         },

@@ -246,6 +246,7 @@ import type {
   ProviderUserEmailAlreadyOwnedError,
   VerifiedEmailRequiredError,
 } from "./provider-user-auth.js"
+import { decodeRoleScopes } from "./role-scope.js"
 
 /**
  * Error thrown when provider user authentication fails
@@ -1129,6 +1130,12 @@ export const createAuthenticationServer = (
               accessTokenTtl: 8 * 60 * 60,
             }
           }
+          const decoded = decodeRoleScopes(scopeParts)
+          if (Option.isNone(decoded))
+            return yield* new OnRefreshScopeError({
+              message: "Invalid role scope",
+            })
+          const roles = decoded.value
           if ("delegation" in currentProperties) {
             const parsed = yield* Effect.promise(async () =>
               subjects.providerUser["~standard"].validate(currentProperties),
@@ -1141,14 +1148,10 @@ export const createAuthenticationServer = (
               ...parsed.value,
               delegationRoleSelection: undefined,
             })
-            const roles = yield* Effect.try(() =>
-              scopeParts.map((part) =>
-                part.startsWith("role:")
-                  ? decodeURIComponent(part.slice(5))
-                  : "",
-              ),
+            if (
+              roles.length !== scopeParts.length ||
+              roles.some((role) => !session.roles.includes(role))
             )
-            if (roles.some((role) => !role || !session.roles.includes(role)))
               return yield* new OnRefreshScopeError({
                 message: "Invalid delegated role scope",
               })
@@ -1157,21 +1160,11 @@ export const createAuthenticationServer = (
             }
           }
 
-          // Parse role scopes from the scope parameter
-          // Format: "role:RolePath role:AnotherRolePath"
-          // Role paths are URL-encoded to handle spaces (OAuth2 uses space as scope delimiter)
-          const requestedRoles: string[] = []
-          for (const part of scopeParts) {
-            if (part.startsWith("role:")) {
-              requestedRoles.push(decodeURIComponent(part.slice(5)))
-            }
-          }
-
-          if (requestedRoles.length === 0) {
+          if (roles.length === 0) {
             return { properties: currentProperties }
           }
 
-          const role = requestedRoles[0]
+          const role = roles[0]
           const parsed = yield* Effect.promise(async () =>
             subjects.providerUser["~standard"].validate(currentProperties),
           )

@@ -11,6 +11,7 @@ import {
   CLI_ORGANISATION_RUNTIME_DEPENDENCIES,
   CLI_ORGANISATION_SDK_VERSION,
 } from "../package-metadata"
+import { setupAgents } from "./agents"
 import { runImport } from "./import"
 
 export const SUPPORTED_PROVIDERS = [...OAUTH_PROVIDER_NAMES, "passkey"] as const
@@ -24,9 +25,6 @@ const isSupportedProvider = (
  * Template content for src/index.ts
  */
 const INDEX_TS = `export * from "./org"
-`
-
-const AGENTS_MD = `When defining or changing a Process Focus organisation, process, form, or rule, read \`node_modules/processfocus/AGENTS.md\` for guidance and examples matching the installed version.
 `
 
 const EFFECT_VERSION = "4.1.4"
@@ -637,7 +635,6 @@ export const runInit = (
 
       const orgSource = "src/org.ts"
       for (const [file, content] of [
-        ["AGENTS.md", AGENTS_MD],
         ["src/index.ts", INDEX_TS],
         ["src/processes/todo.ts", TODO_TS],
         ["src/forms/todo-forms.ts", TODO_FORMS_TS],
@@ -662,6 +659,9 @@ export const runInit = (
       phase = "Installing dependencies with Bun"
       yield* Console.log(`[2/4] ${phase}...`)
       yield* installDependencies(absolutePath)
+
+      phase = "Creating AGENTS.md"
+      yield* setupAgents(absolutePath)
 
       phase = "Building organisation"
       yield* Console.log(`[3/4] ${phase}...`)

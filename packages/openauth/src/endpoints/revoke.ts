@@ -6,6 +6,7 @@
 
 import { Effect } from "effect"
 import type { HttpServerResponse } from "effect/http"
+import { refreshTokenParts } from "../request"
 import { errorJson, json } from "../response"
 import { Storage, type StorageError, type StorageService } from "../storage/storage"
 
@@ -36,15 +37,12 @@ export const handleRevoke = (
       return yield* errorJson("invalid_request", "Missing token", 400)
     }
 
-    // Parse refresh token to extract subject and token parts
-    const splits = token.split(":")
-    const tokenPart = splits.pop()
-    const subject = splits.join(":")
+    const parts = refreshTokenParts(token)
 
     // Invalidate only the specific refresh token (RFC 7009)
     // Per RFC 7009 Section 2.2, return 200 OK regardless of token validity
-    if (subject && tokenPart) {
-      yield* Storage.remove(["oauth:refresh", subject, tokenPart])
+    if (parts) {
+      yield* Storage.remove(["oauth:refresh", parts.subject, parts.secret])
     } else {
       yield* Effect.logDebug("Token revocation: malformed token format")
     }

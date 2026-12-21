@@ -16,7 +16,7 @@ import { fetchAllUsers } from "@/lib/graphql/settings-queries"
 import { fetchAllRoles, fetchUserDetail } from "@/lib/graphql/user-queries"
 import { cn } from "@/lib/utils"
 
-const SERVICE_ACCOUNTS = ["frontend", "scheduler"] as const
+const SERVICE_ACCOUNTS = ["frontend"] as const
 
 const defaultAttrValues = (
   entity: AuthorizationEntityType | undefined,
@@ -74,6 +74,7 @@ type PrincipalChoice =
   | { kind: "user"; userId: string; email: string }
   | { kind: "role"; path: string }
   | { kind: "service"; id: string }
+  | { kind: "trigger"; id: string }
   | { kind: "public-link" }
 
 export function AuthorizationExplorer({
@@ -197,7 +198,14 @@ export function AuthorizationExplorer({
     setAttrValues(defaultAttrValues(entity))
   }, [entity])
 
+  const scheduled =
+    principal.kind === "trigger"
+      ? cedar.scheduledStarts.find(
+          (start) => start.principal.id === principal.id,
+        )
+      : undefined
   const request = useMemo(() => {
+    if (scheduled) return scheduled
     const rolesForPrincipal =
       principal.kind === "user"
         ? userRolePaths
@@ -238,6 +246,7 @@ export function AuthorizationExplorer({
         : {}),
     }
   }, [
+    scheduled,
     actionId,
     attrValues,
     entity,
@@ -347,6 +356,15 @@ export function AuthorizationExplorer({
                 </option>
               ))}
             </optgroup>
+            {cedar.scheduledStarts.length > 0 && (
+              <optgroup label={t("Trigger start")}>
+                {cedar.scheduledStarts.map(({ principal }) => (
+                  <option key={principal.id} value={`trigger:${principal.id}`}>
+                    {principal.type}::{principal.id}
+                  </option>
+                ))}
+              </optgroup>
+            )}
             <option value="public-link">PF::PublicLink::prototype-link</option>
           </select>
         </label>
@@ -354,7 +372,8 @@ export function AuthorizationExplorer({
         <label className="block text-xs font-semibold tracking-wide text-slate-500 uppercase">
           {t("Action")}
           <select
-            value={actionId}
+            disabled={!!scheduled}
+            value={request.action}
             onChange={(event) => setActionId(event.target.value)}
             className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-sm font-normal normal-case dark:border-slate-600 dark:bg-slate-900"
           >
@@ -369,7 +388,8 @@ export function AuthorizationExplorer({
         <label className="block text-xs font-semibold tracking-wide text-slate-500 uppercase">
           {t("Resource")}
           <select
-            value={resourceType}
+            disabled={!!scheduled}
+            value={request.resource.type}
             onChange={(event) => {
               const next = event.target.value
               setResourceType(next)
@@ -379,14 +399,17 @@ export function AuthorizationExplorer({
             }}
             className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-2 text-sm font-normal normal-case dark:border-slate-600 dark:bg-slate-900"
           >
-            {resourceTypes.map((type) => (
-              <option key={type} value={type}>
-                {type}
-              </option>
-            ))}
+            {(scheduled ? [scheduled.resource.type] : resourceTypes).map(
+              (type) => (
+                <option key={type} value={type}>
+                  {type}
+                </option>
+              ),
+            )}
           </select>
           <input
-            value={resourceId}
+            readOnly={!!scheduled}
+            value={request.resource.id}
             onChange={(event) => setResourceId(event.target.value)}
             className="mt-2 w-full rounded-md border border-slate-300 bg-white px-2 py-2 font-mono text-xs font-normal normal-case dark:border-slate-600 dark:bg-slate-900"
           />
@@ -394,14 +417,14 @@ export function AuthorizationExplorer({
       </div>
 
       <AttrPanel
-        attributes={entity?.attributes ?? []}
+        attributes={scheduled ? [] : (entity?.attributes ?? [])}
         values={attrValues}
         onChange={(name, value) =>
           setAttrValues((current) => ({ ...current, [name]: value }))
         }
       />
 
-      {hasCompletionContext ? (
+      {hasCompletionContext && !scheduled ? (
         <fieldset className="grid gap-3 rounded-lg border border-slate-300 p-4 dark:border-slate-600">
           <legend className="px-2 font-semibold">
             {t("Completion context")}
@@ -464,7 +487,7 @@ export function AuthorizationExplorer({
       </div>
 
       <div className="rounded-lg bg-slate-50 p-4 dark:bg-slate-900/60">
-        <p className="text-center font-mono text-xs text-slate-500">
+        <p className="break-all text-center font-mono text-xs text-slate-500">
           {request.principal.type}::{request.principal.id} → PF::Action::
           {request.action} → {request.resource.type}::{request.resource.id}
         </p>
@@ -578,6 +601,7 @@ function Toggle({
 function principalKey(principal: PrincipalChoice): string {
   if (principal.kind === "user") return `user:${principal.userId}`
   if (principal.kind === "role") return `role:${principal.path}`
+  if (principal.kind === "trigger") return `trigger:${principal.id}`
   if (principal.kind === "service") return `service:${principal.id}`
   return "public-link"
 }
@@ -588,6 +612,8 @@ function parsePrincipal(
 ): PrincipalChoice {
   if (value === "public-link") return { kind: "public-link" }
   if (value.startsWith("role:")) return { kind: "role", path: value.slice(5) }
+  if (value.startsWith("trigger:"))
+    return { kind: "trigger", id: value.slice(8) }
   if (value.startsWith("service:"))
     return { kind: "service", id: value.slice(8) }
   if (value.startsWith("user:")) {

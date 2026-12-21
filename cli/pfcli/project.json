@@ -5,11 +5,9 @@
       "executor": "nx:run-commands",
       "options": {
         "cwd": "{projectRoot}",
-        "commands": [
-          "tsgo -p tsconfig.app.json && bun scripts/build-distribution.ts"
-        ]
+        "command": "bun scripts/build-distribution.ts"
       },
-      "outputs": ["{projectRoot}/out-tsc/app", "{projectRoot}/dist"],
+      "outputs": ["{projectRoot}/dist"],
       "dependsOn": ["^build", "@pf/graphql-schema:graphql-codegen"]
     },
     "test": {

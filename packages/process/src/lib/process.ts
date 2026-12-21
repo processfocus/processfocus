@@ -120,8 +120,9 @@ export interface ProcessProps {
   readonly sla?: SlaConfig
 
   /**
-   * Optional deploy-time recurring start metadata.
-   * Only supported for processes with exactly one system start step.
+   * Registers the sole starting System Step for recurring starts as
+   * PF::Trigger::"cron:<percent-encoded process path>". Manual starts
+   * require the caller's own complete permission on that Step.
    */
   readonly cron?: ProcessCron
 

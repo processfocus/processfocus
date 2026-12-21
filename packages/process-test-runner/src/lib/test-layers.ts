@@ -122,17 +122,7 @@ const MockExecutorHostLayer = Layer.succeed(ExecutorHost, {
     ),
 })
 
-/**
- * Creates the full test layer for the process test runner.
- *
- * @param org - The organisation whose processes will be tested
- * @param customDbLayer - Optional custom DB layer (for org-specific services)
- */
-export const createTestLayers = (
-  org: Organisation,
-  // biome-ignore lint/suspicious/noExplicitAny: Layer generics vary per org
-  customDbLayer?: Layer.Layer<any, any, any>,
-) => {
+const createIndependentLayers = (org: Organisation) => {
   // Process evaluation layers from the organisation
   const ConditionEvaluatorLive = Layer.succeed(
     ConditionEvaluator,
@@ -152,22 +142,7 @@ export const createTestLayers = (
     makeForEachItemsResolver(org),
   )
 
-  // Base database layer: in-memory SQLite + migrations + DbOperations
-  const BaseDbLayer = Layer.provideMerge(SqliteDbOperationsLive, DatabaseTest)
-
-  // Operation layers that depend on TypedSqliteDrizzle
-  const OperationLayers = Layer.provideMerge(
-    Layer.mergeAll(
-      SqliteFlowExecutionOperationsLive,
-      SqliteScheduledFlowOperationsLive,
-      SqliteCompletedJobOperationsLive,
-      SqliteGraphqlDbOperationsLive,
-    ),
-    BaseDbLayer,
-  )
-
-  // Independent layers (no TypedSqliteDrizzle dependency)
-  const IndependentLayers = Layer.mergeAll(
+  return Layer.mergeAll(
     ConditionEvaluatorLive,
     ScheduleEvaluatorLive,
     SystemStepExecutorLive,
@@ -183,6 +158,47 @@ export const createTestLayers = (
     MockTodoFromJobPublisherLayer,
     MockProcessFromJobPublisherLayer,
     MockExecutionFromJobPublisherLayer,
+  )
+}
+
+type TestLayers = Layer.Layer<
+  Layer.Success<
+    | typeof DatabaseTest
+    | typeof SqliteDbOperationsLive
+    | typeof SqliteFlowExecutionOperationsLive
+    | typeof SqliteScheduledFlowOperationsLive
+    | typeof SqliteCompletedJobOperationsLive
+    | typeof SqliteGraphqlDbOperationsLive
+    | ReturnType<typeof createIndependentLayers>
+  >,
+  Layer.Error<typeof DatabaseTest>,
+  Layer.Services<ReturnType<typeof createIndependentLayers>>
+>
+
+/**
+ * Creates the full test layer for the process test runner.
+ *
+ * @param org - The organisation whose processes will be tested
+ * @param customDbLayer - Optional custom DB layer (for org-specific services)
+ */
+export const createTestLayers = (
+  org: Organisation,
+  // biome-ignore lint/suspicious/noExplicitAny: Layer generics vary per org
+  customDbLayer?: Layer.Layer<any, any, any>,
+): TestLayers => {
+  const IndependentLayers = createIndependentLayers(org)
+  // Base database layer: in-memory SQLite + migrations + DbOperations
+  const BaseDbLayer = Layer.provideMerge(SqliteDbOperationsLive, DatabaseTest)
+
+  // Operation layers that depend on TypedSqliteDrizzle
+  const OperationLayers = Layer.provideMerge(
+    Layer.mergeAll(
+      SqliteFlowExecutionOperationsLive,
+      SqliteScheduledFlowOperationsLive,
+      SqliteCompletedJobOperationsLive,
+      SqliteGraphqlDbOperationsLive,
+    ),
+    BaseDbLayer,
   )
 
   // Compose all layers

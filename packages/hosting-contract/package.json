@@ -1,6 +1,6 @@
 {
   "name": "@processfocus/hosting-contract",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "license": "SEE LICENSE IN LICENSE.md",
   "repository": {
     "type": "git",
@@ -27,7 +27,7 @@
     "!**/*.tsbuildinfo"
   ],
   "dependencies": {
-    "effect": "4.1.7"
+    "effect": "4.2.1"
   },
   "publishConfig": {
     "access": "public",

@@ -27,15 +27,6 @@
       "outputs": ["{projectRoot}/src/generated"],
       "cache": true
     },
-    "build": {
-      "executor": "nx:run-commands",
-      "options": {
-        "cwd": "{projectRoot}",
-        "commands": ["tsgo --build tsconfig.lib.json"]
-      },
-      "outputs": ["{projectRoot}/out-tsc/lib"],
-      "dependsOn": ["graphql-codegen"]
-    },
     "typecheck": {
       "dependsOn": ["graphql-codegen"]
     }

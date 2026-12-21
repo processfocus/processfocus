@@ -1215,7 +1215,7 @@ permit (
         }),
       ))
 
-    it("allows scheduler service account to access cron-tagged GraphQL mutations", () =>
+    it("denies the former scheduler access to legacy cron-tagged mutations", () =>
       runTest(
         Effect.gen(function* () {
           const auth = yield* AuthorizationService
@@ -1232,7 +1232,7 @@ permit (
             "mutation",
           )
 
-          expect(result).toBe(true)
+          expect(result).toBe(false)
         }),
       ))
 
@@ -1285,52 +1285,6 @@ permit (
 
           expect(canStartEmbedded).toBe(true)
           expect(canStartRegular).toBe(false)
-        }),
-      ))
-
-    it("allows the scheduler to start only roleless cron steps by default", () =>
-      runTest(
-        Effect.gen(function* () {
-          const auth = yield* AuthorizationService
-
-          const scheduler = new ServiceAccountPrincipal("scheduler", [])
-          const cronStartStep = new Step({
-            stepPath: "/operations/nightly-sync/Start",
-            processPath: "/operations/nightly-sync",
-            startsProcess: true,
-          })
-          const regularStartStep = new Step({
-            stepPath: "/operations/manual-sync/Start",
-            rolePath: "/Employee",
-            processPath: "/operations/manual-sync",
-            startsProcess: true,
-          })
-          const nonStartSystemStep = new Step({
-            stepPath: "/operations/nightly-sync/Run",
-            processPath: "/operations/nightly-sync",
-          })
-
-          const canStartCron = yield* auth.canCompleteStep(
-            scheduler,
-            cronStartStep,
-            { cronStart: true },
-          )
-          const canStartRegular = yield* auth.canCompleteStep(
-            scheduler,
-            regularStartStep,
-            { cronStart: true },
-          )
-          const canCompleteNonStart = yield* auth.canCompleteStep(
-            scheduler,
-            nonStartSystemStep,
-          )
-
-          expect(canStartCron).toBe(true)
-          expect(yield* auth.canCompleteStep(scheduler, cronStartStep)).toBe(
-            false,
-          )
-          expect(canStartRegular).toBe(false)
-          expect(canCompleteNonStart).toBe(false)
         }),
       ))
   })

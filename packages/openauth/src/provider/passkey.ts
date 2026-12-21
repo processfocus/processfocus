@@ -93,7 +93,7 @@ const toAuthenticationResponseJSON = (
 })
 
 const RegisterVerifyRequestSchema = Schema.Struct({
-  challengeId: Schema.String,
+  challengeId: Schema.NonEmptyString,
   response: RegistrationResponseSchema,
   /**
    * Invitation registration re-supplies the Registration Session bearer from
@@ -103,12 +103,12 @@ const RegisterVerifyRequestSchema = Schema.Struct({
 })
 
 const AuthVerifyRequestSchema = Schema.Struct({
-  challengeId: Schema.String,
+  challengeId: Schema.NonEmptyString,
   response: AuthenticationResponseSchema,
 })
 
 const ExchangeRegistrationLinkSchema = Schema.Struct({
-  token: Schema.String,
+  token: Schema.Trim.check(Schema.isMinLength(1)),
 })
 
 export interface PasskeyCredential {
@@ -277,8 +277,13 @@ export type PasskeyProperties =
   | PasskeyRegistrationProperties
   | PasskeyAuthenticationProperties
 
-const isValidEmail = (email: string): boolean =>
-  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+const isRegistrationEmail = Schema.is(
+  Schema.String.check(Schema.isPattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)),
+)
+const RegisterOptions = Schema.Union([
+  Schema.Struct({ email: Schema.Trim }),
+  Schema.Struct({ sessionBearer: Schema.Trim.check(Schema.isMinLength(1)) }),
+])
 
 const uint8ArrayToBase64 = (array: Uint8Array): string =>
   Buffer.from(array).toString("base64url")
@@ -454,10 +459,10 @@ export function PasskeyProvider(
         const body = yield* request.json.pipe(
           Effect.catch(() => Effect.succeed(null)),
         )
-        const decoded = Schema.decodeUnknownResult(ExchangeRegistrationLinkSchema)(
+        const decoded = Schema.decodeUnknownResult(ExchangeRegistrationLinkSchema, { onExcessProperty: "error" })(
           body,
         )
-        if (Result.isFailure(decoded) || !decoded.success.token.trim()) {
+        if (Result.isFailure(decoded)) {
           return yield* json(
             {
               error:
@@ -479,7 +484,7 @@ export function PasskeyProvider(
 
         const result = yield* tryProviderCallback(
           "Passkey provider exchangeRegistrationLink failed",
-          () => config.exchangeRegistrationLink!(decoded.success.token.trim()),
+          () => config.exchangeRegistrationLink!(decoded.success.token),
         )
         if (!result.ok) {
           return yield* json({ error: result.error }, { status: 400 })
@@ -494,33 +499,17 @@ export function PasskeyProvider(
 
       const registerOptionsHandler = Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
-        const body = (yield* request.json.pipe(
-          Effect.catch(() => Effect.succeed(null)),
-        )) as Record<string, unknown> | null
-
-        if (!body) {
-          return yield* json({ error: "Invalid request body" }, { status: 400 })
+        const input = yield* request.json.pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(RegisterOptions, { onExcessProperty: "error" })),
+          Effect.result,
+        )
+        if (Result.isFailure(input)) {
+          return yield* json({ error: "Invalid registration request" }, { status: 400 })
         }
 
-        const sessionBearer =
-          typeof body["sessionBearer"] === "string"
-            ? body["sessionBearer"].trim()
-            : ""
-
-        // Invitation registration: Registration Session bearer, no caller email.
-        if (sessionBearer) {
+        if ("sessionBearer" in input.success) {
+          const { sessionBearer } = input.success
           if (!config.resolveInvitationRegistrationSession) {
-            return yield* json(
-              {
-                error:
-                  "This registration link is no longer valid. Ask an administrator for a new Registration Link.",
-              },
-              { status: 400 },
-            )
-          }
-
-          // Reject caller-supplied replacement email in Invitation mode.
-          if (typeof body["email"] === "string" && body["email"].trim()) {
             return yield* json(
               {
                 error:
@@ -566,15 +555,10 @@ export function PasskeyProvider(
         }
 
         // Open Registration: email-based, separate from Invitation acceptance.
-        if (typeof body["email"] !== "string") {
-          return yield* json({ error: "Email is required" }, { status: 400 })
-        }
-
-        const email = body["email"].toLowerCase().trim()
-        if (!isValidEmail(email)) {
+        const email = input.success.email.toLowerCase()
+        if (!isRegistrationEmail(email)) {
           return yield* json({ error: "Invalid email format" }, { status: 400 })
         }
-
         const canRegister = yield* tryProviderCallback(
           "Passkey provider canRegister failed",
           () => config.canRegister(email),

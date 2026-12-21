@@ -35,8 +35,6 @@ import {
   AuthorizationService,
   DelegationPrincipal,
   FileRef,
-  GraphQLField,
-  InspectingStep,
   ListRef,
   ProviderUserPrincipal,
   RoleRef,
@@ -160,6 +158,7 @@ import {
   submitAnonymousPage,
 } from "./anonymous-page"
 import {
+  authorizeFormRead,
   buildPrincipal,
   canModifyField,
   canSkipScheduleWaits,
@@ -169,10 +168,10 @@ import {
   checkListUpdateAuthorization,
   checkPublicCompletionCorrectionAuthorization,
   checkStepAuthorization,
-  checkTodoAuthorization,
   filterAuthorizedExecutionRows,
   filterAuthorizedProcessRows,
   filterAuthorizedTodoRows,
+  unavailableForm,
 } from "./authorization"
 import {
   clampPaginationWindow,
@@ -692,13 +691,10 @@ export const systemSchema = Effect.gen(function* () {
   // The catalog's Step permission is necessary but does not guarantee that
   // the current model has a callable start mutation.
   const startMutationRows = <Row extends { startStepPath: string }>(
-    context: UserContext,
     rows: readonly Row[],
   ) =>
     Effect.gen(function* () {
       const { organisation } = yield* OrganisationProvider
-      const auth = yield* AuthorizationService
-      const principal = yield* buildPrincipal(context)
       const result: Row[] = []
       for (const row of rows) {
         const step = organisation.stepByPath(row.startStepPath)
@@ -709,17 +705,6 @@ export const systemSchema = Effect.gen(function* () {
           normalizePath(starts[0]?.node.path ?? "") !== row.startStepPath
         )
           continue
-        if (step.process.props.cron && step.isSystemStep) {
-          const allowed = yield* auth.canAccessField(
-            principal,
-            new GraphQLField(
-              `Mutation.${step.process.startMutationName()}`,
-              "cron",
-            ),
-            "mutation",
-          )
-          if (!allowed) continue
-        }
         result.push(row)
       }
       return result
@@ -799,41 +784,6 @@ export const systemSchema = Effect.gen(function* () {
       }
 
       return hiddenFieldNames
-    })
-
-  const unavailableForm = (stepPath: string) =>
-    new NotAuthorized({
-      action: "complete",
-      resource: stepPath,
-      message: "This To-Do form is not available.",
-    })
-
-  const authorizeFormRead = (
-    context: UserContext,
-    stepPath: string,
-    todoId?: string | null,
-  ) =>
-    Effect.gen(function* () {
-      if (todoId == null) {
-        yield* checkStepAuthorization(context, stepPath)
-        return undefined
-      }
-      const operations = yield* StepCompletionOperations
-      const todo = yield* operations.queryTodoById(todoId)
-      if (
-        !todo ||
-        todo.correctionRequiredAt !== null ||
-        normalizePath(todo.targetStepPath) !== normalizePath(stepPath)
-      )
-        return yield* unavailableForm(stepPath)
-
-      yield* checkTodoAuthorization(context, todo).pipe(
-        Effect.provideService(InspectingStep, true),
-        Effect.catchTag("NotAuthorized", () =>
-          Effect.fail(unavailableForm(stepPath)),
-        ),
-      )
-      return todo
     })
 
   const resolveFormMetadata = (
@@ -1029,6 +979,10 @@ export const systemSchema = Effect.gen(function* () {
                   {
                     dependencies: override.dependencies ?? [],
                     queryName: form.lookupQueryName(name),
+                    ...(authorization === "complete" &&
+                      override.resolveSelection && {
+                        resolvesSelection: true,
+                      }),
                   },
                 ]),
             ),
@@ -1607,7 +1561,7 @@ export const systemSchema = Effect.gen(function* () {
               filterAuthorizedProcessRows(context, rows).pipe(
                 Effect.flatMap((authorized) =>
                   args.requireStartMutation
-                    ? startMutationRows(context, authorized)
+                    ? startMutationRows(authorized)
                     : Effect.succeed(authorized),
                 ),
               ),
@@ -1628,11 +1582,7 @@ export const systemSchema = Effect.gen(function* () {
           const [process] = yield* filterAuthorizedProcessRows(
             context,
             rows,
-          ).pipe(
-            Effect.flatMap((authorized) =>
-              startMutationRows(context, authorized),
-            ),
-          )
+          ).pipe(Effect.flatMap(startMutationRows))
           if (!process) return null
 
           const input = yield* Schema.decodeUnknownEffect(
@@ -2599,23 +2549,11 @@ export const systemSchema = Effect.gen(function* () {
               context,
               normalizePath(form.node.path),
               args.todoId,
+              selection === undefined ? undefined : form,
             )
             const fieldSchema = getSubmissionFields(form.output)[args.field]
             const limit = lookupLimit(fieldSchema)
             yield* checkFormLookupField(context, form, args.field, fieldSchema)
-            if (
-              selection !== undefined &&
-              !args.todoId &&
-              !form.process
-                .startNodes()
-                .some((node) => node.node.path === form.node.path)
-            ) {
-              return yield* new NotAuthorized({
-                action: "lookup",
-                resource: args.stepPath,
-                message: "Lookup selection requires a Todo",
-              })
-            }
             if (
               fieldSchema &&
               hasProviderUserInput(fieldSchema as Schema.Top)

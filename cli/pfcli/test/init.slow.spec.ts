@@ -114,11 +114,15 @@ describe("pfcli init slow smoke", () => {
     expect(existsSync(customCedarPath)).toBe(true)
     expect(existsSync(join(orgPath, "src/cloud-deploy.ts"))).toBe(false)
 
-    const guide = "node_modules/processfocus/AGENTS.md"
-    expect(readFileSync(join(orgPath, "AGENTS.md"), "utf8")).toContain(
-      `\`${guide}\``,
+    const template = Bun.resolveSync(
+      "processfocus/templates/AGENTS.md",
+      orgPath,
     )
-    const installedGuide = readFileSync(join(orgPath, guide), "utf8")
+    expect(readFileSync(join(orgPath, "AGENTS.md"), "utf8")).toBe(
+      readFileSync(template, "utf8"),
+    )
+    const guide = Bun.resolveSync("processfocus/AGENTS.md", orgPath)
+    const installedGuide = readFileSync(guide, "utf8")
     const examples =
       installedGuide.match(/(?<=\]\()\.\/examples\/[^)]+\.ts(?=\))/g) ?? []
     expect(examples.length).toBeGreaterThan(0)
@@ -142,7 +146,7 @@ describe("pfcli init slow smoke", () => {
 
     const verifyExample = spawnSync(
       process.execPath,
-      ["node_modules/processfocus/examples/verify-delivery.ts"],
+      [join(dirname(guide), "examples/verify-delivery.ts")],
       { cwd: orgPath, encoding: "utf8", timeout: 30_000 },
     )
     expect(

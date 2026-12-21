@@ -2,7 +2,8 @@
  * Unit tests for CookieAuthService.
  * Tests cookie operations and refresh token invalidation.
  */
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Schema } from "effect"
+import { withLayer } from "@pf/bun-test"
 import {
   CookieAuthService,
   CookieAuthServiceLive,
@@ -11,7 +12,7 @@ import { EncryptionServiceLive } from "../../src/services/encryption"
 import { KeyManagementServiceLive } from "../../src/services/key-management"
 import { MemoryStorageServiceLive } from "../../src/storage/memory"
 import { Storage as StorageOps, StorageService } from "../../src/storage/storage"
-import { describe, expect, it } from "bun:test"
+import { describe, expect } from "bun:test"
 
 /**
  * Helper to create CookieAuthService with all dependencies.
@@ -22,6 +23,8 @@ const makeTestLayer = () =>
     Layer.provide(KeyManagementServiceLive),
     Layer.provide(MemoryStorageServiceLive),
   )
+
+const it = withLayer(makeTestLayer())
 
 describe("CookieAuthService", () => {
   describe("set", () => {
@@ -51,71 +54,21 @@ describe("CookieAuthService", () => {
       expect(result).toContain("SameSite=Lax")
       expect(result).not.toContain("Secure")
     })
-
-    it("should handle different value types", async () => {
-      const layer = makeTestLayer()
-
-      // Test string
-      const strResult = await Effect.runPromise(
-        Effect.gen(function* () {
-          const cookieAuth = yield* CookieAuthService
-          return yield* cookieAuth.set("str", 3600, "hello", true)
-        }).pipe(Effect.provide(layer)),
-      )
-      expect(strResult).toContain("str=")
-
-      // Test number
-      const numResult = await Effect.runPromise(
-        Effect.gen(function* () {
-          const cookieAuth = yield* CookieAuthService
-          return yield* cookieAuth.set("num", 3600, 42, true)
-        }).pipe(Effect.provide(layer)),
-      )
-      expect(numResult).toContain("num=")
-
-      // Test object
-      const objResult = await Effect.runPromise(
-        Effect.gen(function* () {
-          const cookieAuth = yield* CookieAuthService
-          return yield* cookieAuth.set("obj", 3600, { complex: true }, true)
-        }).pipe(Effect.provide(layer)),
-      )
-      expect(objResult).toContain("obj=")
-    })
   })
 
   describe("get", () => {
-    it("should decrypt and return cookie value", async () => {
-      const layer = makeTestLayer()
-      const originalValue = { user: "testuser", role: "admin" }
-
-      const result = await Effect.runPromise(
-        Effect.gen(function* () {
-          const cookieAuth = yield* CookieAuthService
-
-          // Set a cookie to get the encrypted value
-          const setCookie = yield* cookieAuth.set(
-            "session",
-            3600,
-            originalValue,
-            true,
-          )
-
-          // Extract the cookie value from Set-Cookie header
-          const match = setCookie.match(/session=([^;]+)/)
-          const cookieValue = match?.[1]
-          expect(cookieValue).toBeDefined()
-
-          // Build a Cookie header as it would appear in a request
-          const cookieHeader = `session=${cookieValue}`
-
-          // Get the decrypted value
-          return yield* cookieAuth.get(cookieHeader, "session")
-        }).pipe(Effect.provide(layer)),
-      )
-
-      expect(result).toEqual(originalValue)
-    })
+    it.effect.prop(
+      "recovers JSON values from the cookie sent back by the client",
+      [Schema.Json],
+      ([value]) => Effect.gen(function* () {
+        const cookies = yield* CookieAuthService
+        const header = yield* cookies.set("session", 3600, value, true)
+        const pair = header.split(";")[0]!
+        const decoded = yield* cookies.get(`other=1; ${pair}; last=2`, "session")
+        expect(decoded).toEqual(value)
+      }),
+      { arbitrary: { runs: 100, size: 10 } },
+    )
 
     it("should return undefined for missing cookie", async () => {
       const result = await Effect.runPromise(
@@ -180,28 +133,6 @@ describe("CookieAuthService", () => {
 
       expect(result.first).toBe("value1")
       expect(result.second).toBe("value2")
-    })
-
-    it("should handle cookies with equals in value", async () => {
-      const layer = makeTestLayer()
-
-      const result = await Effect.runPromise(
-        Effect.gen(function* () {
-          const cookieAuth = yield* CookieAuthService
-
-          // Set a cookie
-          const setCookie = yield* cookieAuth.set("test", 3600, "data", true)
-          const value = setCookie.match(/test=([^;]+)/)?.[1]
-
-          // The encrypted JWE contains = characters in base64
-          // Simulate a header with the full value (which contains =)
-          const cookieHeader = `test=${value}`
-
-          return yield* cookieAuth.get(cookieHeader, "test")
-        }).pipe(Effect.provide(layer)),
-      )
-
-      expect(result).toBe("data")
     })
   })
 
@@ -335,44 +266,6 @@ describe("CookieAuthService", () => {
           expect(after).toBeUndefined()
         }).pipe(Effect.provide(fullLayer)),
       )
-    })
-  })
-
-  describe("integration: set and get round-trip", () => {
-    it("should round-trip complex authorization state", async () => {
-      const layer = makeTestLayer()
-      const authState = {
-        clientId: "my-app",
-        redirectUri: "https://example.com/callback",
-        scope: ["openid", "profile"],
-        state: "random-state-value",
-        nonce: "random-nonce",
-        codeChallenge: "challenge123",
-        codeChallengeMethod: "S256",
-      }
-
-      const result = await Effect.runPromise(
-        Effect.gen(function* () {
-          const cookieAuth = yield* CookieAuthService
-
-          // Set the authorization cookie
-          const setCookie = yield* cookieAuth.set(
-            "authorization",
-            600,
-            authState,
-            true,
-          )
-
-          // Extract and rebuild as request would
-          const value = setCookie.match(/authorization=([^;]+)/)?.[1]
-          const cookieHeader = `authorization=${value}`
-
-          // Get it back
-          return yield* cookieAuth.get(cookieHeader, "authorization")
-        }).pipe(Effect.provide(layer)),
-      )
-
-      expect(result).toEqual(authState)
     })
   })
 })

@@ -77,6 +77,12 @@ const turbopackOrganisationPluginPreparationModule =
  * @type {import("@nx/next/plugins/with-nx").WithNxOptions}
  **/
 const nextConfig = (phase: string): NextConfig => ({
+  // Check workspace sources directly. The packaged Dashboard has its own standalone tsconfig.
+  typescript: {
+    tsconfigPath: existsSync(join(import.meta.dirname, "tsconfig.next.json"))
+      ? "tsconfig.next.json"
+      : "tsconfig.json",
+  },
   ...(configuredBuildId === undefined
     ? {}
     : { generateBuildId: async () => configuredBuildId }),

@@ -84,7 +84,6 @@ const resolveStart = (processPath: string) =>
       step,
       path,
       stepPath: normalizePath(step.node.path),
-      cronStart: Boolean(model?.props.cron && step.isSystemStep),
     }
   })
 
@@ -217,7 +216,7 @@ const runStart = (
   admission?: TriggerAdmission,
 ) =>
   Effect.gen(function* () {
-    const { process, step, path, stepPath, cronStart } = yield* resolveStart(
+    const { process, step, path, stepPath } = yield* resolveStart(
       command.processPath,
     )
     const session = command.identity.session
@@ -243,7 +242,6 @@ const runStart = (
       command.identity,
       stepPath,
       "complete",
-      cronStart && !trigger ? { cronStart: true } : undefined,
       trigger,
     ).pipe(Effect.provideService(WorkloadTarget, target))
     yield* checkScheduleModeAuthorization(

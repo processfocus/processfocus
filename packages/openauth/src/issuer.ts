@@ -26,7 +26,6 @@
 import { Config, Data, Effect, Result, Schema, type Scope } from "effect"
 import { Headers, type HttpBody, HttpRouter, type HttpServerError, HttpServerRequest, HttpServerResponse } from "effect/http"
 import {
-  type AuthorizationState,
   type GeneratedTokens,
   type TokenEndpointResult,
   generateTokens,
@@ -37,6 +36,7 @@ import {
   handleToken,
   handleUserinfo,
 } from "./endpoints"
+import { decodeAuthorizationState } from "./endpoints/types"
 import { cors } from "./http-middleware/cors"
 import { securityHeaders } from "./http-middleware/security-headers"
 import { googleConfigurationRoute } from "./provider/google"
@@ -45,7 +45,7 @@ import type {
   ProviderCallbackError,
 } from "./provider/provider"
 import { tryProviderCallback } from "./provider/provider"
-import { getIssuerUrl, getProtocol } from "./request"
+import { MaxPasskeyBodySize, getIssuerUrl, getProtocol, readOAuthForm } from "./request"
 import { errorJson, noStoreJson } from "./response"
 import { makeRouter } from "./router"
 // Internal imports for local use - using aliases to avoid conflicts with re-exports
@@ -57,7 +57,6 @@ import {
   TokenTtlConfig as TokenTtlCfg,
 } from "./services"
 import { Storage, type StorageService } from "./storage/storage"
-import { formValues } from "./util"
 
 // Re-export types
 export type {
@@ -256,10 +255,7 @@ const buildProviderOptions = <Properties>(
 
       // Read authorization cookie
       const cookieHeader = request.headers["cookie"] ?? ""
-      const authorization = (yield* cookieAuth.get(
-        cookieHeader,
-        "authorization",
-      )) as AuthorizationState | undefined
+      const authorization = decodeAuthorizationState(yield* cookieAuth.get(cookieHeader, "authorization"))
 
       if (!authorization) {
         return yield* errorJson(
@@ -463,7 +459,7 @@ export const issuer: Effect.Effect<
 
       // Parse form data
       const contentType = request.headers["content-type"] ?? ""
-      if (!contentType.includes("application/x-www-form-urlencoded")) {
+      if (contentType.split(";")[0]?.trim().toLowerCase() !== "application/x-www-form-urlencoded") {
         return yield* errorJson(
           "invalid_request",
           "Content-Type must be application/x-www-form-urlencoded",
@@ -471,13 +467,8 @@ export const issuer: Effect.Effect<
         )
       }
 
-      const urlParams = yield* request.urlParamsBody
-      const form = formValues(urlParams)
-
-      if (form.get("grant_type") === "urn:ietf:params:oauth:grant-type:token-exchange" &&
-        [...urlParams].length !== form.size) {
-        return yield* errorJson("invalid_request", "Duplicate exchange parameters", 400)
-      }
+      const form = yield* readOAuthForm(request)
+      if (!form) return yield* errorJson("invalid_request", "Invalid token form", 400)
 
       const result: TokenEndpointResult = yield* handleToken(form)
 
@@ -656,8 +647,8 @@ export const issuer: Effect.Effect<
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest
 
-      const urlParams = yield* request.urlParamsBody
-      const form = formValues(urlParams)
+      const form = yield* readOAuthForm(request)
+      if (!form) return yield* errorJson("invalid_request", "Invalid revocation form", 400)
 
       return yield* handleRevoke(form)
     }).pipe(
@@ -898,5 +889,6 @@ export const issuer: Effect.Effect<
       return yield* app
     }),
     securityHeaders,
+    Effect.provideService(HttpServerRequest.MaxBodySize, MaxPasskeyBodySize),
   ) as unknown as Issuer
 })

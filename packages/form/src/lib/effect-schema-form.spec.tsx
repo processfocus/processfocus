@@ -14,6 +14,7 @@ import {
   ListField,
   LocalDateTimeField,
   LookupField,
+  NumberField,
   NumberFieldFrom,
   RadioField,
   ReadOnly,
@@ -678,6 +679,76 @@ test("local choices wait for visibility, filter the complete dataset and retain 
   expect(container.textContent).not.toContain("Partial choice")
 })
 
+test.each(["default", "local", "server"])(
+  "restores a dependent selection only for the saved parent (%s)",
+  async (mode) => {
+    await act(async () =>
+      root.render(
+        <LookupProvider
+          value={{
+            resolveSelection: async () => ({
+              value: "25",
+              label: "Wrong parent",
+            }),
+            fetchSuggestions: async () => [],
+            fetchDependentSuggestions: async (
+              query,
+              { input, selectedValue },
+            ) =>
+              query === "children" &&
+              selectedValue === "25" &&
+              typeof input === "object" &&
+              input &&
+              "parent" in input &&
+              input.parent === "north"
+                ? [{ value: "25", label: "North Hall" }]
+                : [],
+            fetchCalendarSlots: async () => [],
+          }}
+        >
+          <EffectSchemaForm
+            schema={Schema.Struct({
+              parent: Schema.String,
+              choice:
+                mode === "default"
+                  ? LookupField({ label: "Room" })
+                  : mode === "local"
+                    ? LookupField({ mode: "local", maxItems: 30 })
+                    : LookupField({ mode: "server" }),
+            })}
+            requestData={{
+              presentation: {},
+              inaccessible: [],
+              originalValues: {},
+              lookups: {
+                choice: {
+                  queryName: "children",
+                  dependencies: ["parent"],
+                  resolvesSelection: true,
+                },
+              },
+            }}
+            stepPath="/dependent/Submit"
+            defaultValues={{ parent: "north", choice: "25" }}
+            onSubmit={async (values) => {
+              submissions.push(values)
+            }}
+          >
+            {() => <button type="submit">Submit</button>}
+          </EffectSchemaForm>
+        </LookupProvider>,
+      ),
+    )
+    expect(input("choice").value).toBe("North Hall")
+    await submit()
+    expect(submissions).toEqual([{ parent: "north", choice: "25" }])
+    await edit("parent", "south")
+    expect(input("choice").value).toBe("")
+    await submit()
+    expect(submissions).toHaveLength(1)
+  },
+)
+
 test("local choices reload when a cleared dependency is restored", async () => {
   const requests: Record<string, unknown>[] = []
   await act(async () =>
@@ -1019,6 +1090,132 @@ test("server lookup keeps typing responsive, rejects stale choices and submits o
   expect(submissions.at(-1)).toEqual({ note: "A note", choice: undefined })
 })
 
+test.each(["default", "server"] as const)(
+  "prefill can clear an unavailable %s lookup without blocking submission",
+  async (mode) => {
+    await act(async () =>
+      root.render(
+        <LookupProvider
+          value={{
+            fetchSuggestions: async () => [],
+            fetchDependentSuggestions: async () => [],
+            fetchCalendarSlots: async () => [],
+            resolveSelection: async () => null,
+            fetchPrefill: async (_query, record) => ({
+              room: record === "one" ? "removed" : null,
+            }),
+          }}
+        >
+          <EffectSchemaForm
+            schema={Schema.Struct({
+              record: Schema.String,
+              room: Schema.NullOr(
+                LookupField(
+                  mode === "server"
+                    ? { mode, label: "Room" }
+                    : { label: "Room" },
+                ),
+              ),
+            })}
+            stepPath="/purchase/Submit"
+            defaultValues={{ record: "one" }}
+            requestData={{
+              originalValues: {},
+              inaccessible: [],
+              presentation: {},
+              prefill: {
+                dependency: "record",
+                fields: ["room"],
+                concealed: [],
+                queryName: "load",
+              },
+            }}
+            onSubmit={async (values) => {
+              submissions.push(values)
+            }}
+          >
+            {() => <button type="submit">Save</button>}
+          </EffectSchemaForm>
+        </LookupProvider>,
+      ),
+    )
+    if (mode === "default") {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 320)))
+      expect(container.textContent).toContain("Selection unavailable")
+    } else expect(input("room").placeholder).toBe("Selection unavailable")
+    await submit()
+    expect(submissions).toEqual([])
+    await edit("record", "two")
+    await submit()
+    expect(submissions).toEqual([{ record: "two", room: null }])
+  },
+)
+
+test.each(["off page", "query only", "missing", "edited during restore"])(
+  "restoring an independent lookup without a mode: %s",
+  async (scenario) => {
+    const room = { value: "room-25", label: "Willow Hall" }
+    const studio = { value: "room-1", label: "Studio" }
+    const { promise, resolve } = Promise.withResolvers<typeof room | null>()
+    dom.window.localStorage.setItem(
+      draftId,
+      JSON.stringify({ room: room.value, note: "Keep this draft" }),
+    )
+    await act(async () =>
+      root.render(
+        <LookupProvider
+          value={{
+            resolveSelection: async (_step, _field, value) =>
+              value === room.value ? promise : null,
+            fetchSuggestions: async () =>
+              scenario === "query only" ? [room] : [studio],
+            fetchDependentSuggestions: async () => [],
+            fetchCalendarSlots: async () => [],
+          }}
+        >
+          <EffectSchemaForm
+            schema={Schema.Struct({
+              room: LookupField({ label: "Room" }),
+              note: Schema.String,
+            })}
+            stepPath="/purchase/Submit"
+            draftId={draftId}
+            defaultValues={{ note: "" }}
+            onSubmit={async (values) => {
+              submissions.push(values)
+            }}
+          >
+            {() => <button type="submit">Submit</button>}
+          </EffectSchemaForm>
+        </LookupProvider>,
+      ),
+    )
+    await act(async () => input("room").focus())
+    if (scenario === "edited during restore") await edit("room", "Stud")
+    await act(async () =>
+      resolve(
+        scenario === "missing" || scenario === "query only" ? null : room,
+      ),
+    )
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 320)))
+    if (scenario === "missing" || scenario === "edited during restore") {
+      if (scenario === "missing") {
+        expect(container.textContent).toContain("Selection unavailable")
+        expect(input("room").value).toBe("")
+      } else expect(input("room").value).toBe("Stud")
+      await submit()
+      expect(submissions).toEqual([])
+      return
+    }
+    expect(input("room").value).toBe(room.label)
+    expect(document.querySelector('[role="option"]')?.textContent).toBe(
+      scenario === "query only" ? room.label : studio.label,
+    )
+    await submit()
+    expect(submissions).toEqual([{ room: room.value, note: "Keep this draft" }])
+  },
+)
+
 test.each(["restored", "unavailable", "edited while resolving"])(
   "restored lookup identity is independent of choices: %s",
   async (scenario) => {
@@ -1314,6 +1511,59 @@ test("executable ordered rules normalize controls, retain hidden drafts and pres
   await edit("status", " hide ")
   await submit()
   expect(submissions).toEqual([{ status: " hide ", locked: "original" }])
+})
+
+test("native number inputs drive rules and submit numbers while numeric strings keep their spelling", async () => {
+  const fields = withFormRules(
+    Schema.Struct({
+      amount: NumberField().check(Schema.isGreaterThan(0)),
+      reason: Schema.optional(Schema.String),
+      quantity: Schema.optional(NumberField()),
+      price: NumberFieldFrom(Schema.NumberFromString),
+    }),
+    ({ amount }) => ({
+      reason: {
+        hidden: amount === undefined || amount <= 500,
+        required: (amount ?? 0) > 500,
+      },
+    }),
+  )
+  await act(async () =>
+    root.render(
+      <EffectSchemaForm
+        schema={fields}
+        draftId={draftId}
+        defaultValues={{ price: "2.00" }}
+        onSubmit={async (values) => {
+          submissions.push(values)
+        }}
+      >
+        {() => <button type="submit">Submit</button>}
+      </EffectSchemaForm>,
+    ),
+  )
+  await edit("price", "4.00")
+  await edit("quantity", "6")
+  for (const amount of ["500.", "500.0", "500.00"]) {
+    await edit("amount", amount)
+    expect(input("amount").value).toBe(amount)
+    expect(container.querySelector('[name="reason"]')).toBeNull()
+  }
+  await submit()
+  expect(submissions).toEqual([{ amount: 500, price: "4.00", quantity: 6 }])
+  await edit("quantity", "")
+  for (const amount of ["", " ", "-1", "501x", "Infinity", "1e999", "500.01"]) {
+    await edit("amount", amount)
+    await submit()
+    expect(submissions).toHaveLength(1)
+  }
+  await edit("reason", "New equipment")
+  await submit()
+  expect(submissions[1]).toEqual({
+    amount: 500.01,
+    price: "4.00",
+    reason: "New equipment",
+  })
 })
 
 test("optional disabled placeholders and cleared dates submit as absent", async () => {
