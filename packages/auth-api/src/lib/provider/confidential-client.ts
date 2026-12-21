@@ -2,6 +2,7 @@ import { DateTime, Duration, Effect, Option } from "effect"
 import { AuthenticationDatabase } from "../authentication-database.js"
 import { InvariantViolationError } from "../invariant-violation-error.js"
 import { withM2MUpsertRetry } from "../non-critical-retry.js"
+import { decodeRoleScopes } from "../role-scope.js"
 import type { SuccessResult } from "./types.js"
 
 /**
@@ -30,7 +31,6 @@ export const handleConfidentialClientSuccess = (
   value: CredentialsValue,
 ): Effect.Effect<SuccessResult, unknown, AuthenticationDatabase> =>
   Effect.gen(function* () {
-    const requestedRoles: string[] = []
     const scopes = value.scope?.split(/\s+/) ?? []
     if (scopes.some((part) => part.startsWith("email:"))) {
       return new Response(
@@ -45,12 +45,10 @@ export const handleConfidentialClientSuccess = (
         },
       )
     }
-    for (const part of scopes) {
-      if (part.startsWith("role:")) {
-        requestedRoles.push(decodeURIComponent(part.slice(5)))
-      }
-    }
-    return yield* handleM2MUserToken(value.clientID, requestedRoles)
+    const roles = decodeRoleScopes(scopes)
+    if (Option.isNone(roles))
+      return Response.json({ error: "invalid_scope" }, { status: 400 })
+    return yield* handleM2MUserToken(value.clientID, roles.value)
   })
 
 /**

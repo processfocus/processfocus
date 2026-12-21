@@ -8,7 +8,12 @@ import {
   getAudience,
   getRealtimeRecipientId,
 } from "@pf/auth-session"
-import { type Issuer, KeyManagementService, getIssuerUrl } from "@pf/openauth"
+import {
+  type Issuer,
+  KeyManagementService,
+  bearerToken,
+  getIssuerUrl,
+} from "@pf/openauth"
 
 /** Exchange a verified human credential for subscription authority only. */
 export const makeProjectSubscriptionHandler = Effect.gen(function* () {
@@ -22,7 +27,7 @@ export const makeProjectSubscriptionHandler = Effect.gen(function* () {
       })
     if (request.method !== "POST")
       return json({ error: "method_not_allowed" }, 405)
-    const token = request.headers["authorization"]?.replace(/^Bearer /, "")
+    const token = bearerToken(request.headers["authorization"])
     if (!token) return json({ error: "invalid_token" }, 401)
     const issuer = yield* getIssuerUrl(request.headers)
     const signingKeys = yield* keys.allSigningKeys

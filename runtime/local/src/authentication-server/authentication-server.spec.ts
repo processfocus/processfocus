@@ -282,6 +282,22 @@ describe("Authentication Server", () => {
           expect(tokenResponse.status).toBe(200)
           const tokenData = yield* Effect.tryPromise(() => tokenResponse.json())
           expect(tokenData.access_token).toBeDefined()
+          const malformed = yield* Effect.tryPromise(() =>
+            fetch(`http://localhost:${server.port}/oauth/token`, {
+              method: "POST",
+              headers: {
+                Authorization: `Basic ${btoa(`dynamic-m2m-client:${clientSecret}`)}`,
+              },
+              body: new URLSearchParams({
+                grant_type: "client_credentials",
+                scope: "role:%",
+              }),
+            }),
+          )
+          expect(malformed.status).toBe(400)
+          expect(yield* Effect.promise(() => malformed.json())).toMatchObject({
+            error: "invalid_scope",
+          })
           const users = yield* (yield* SettingsQueries).queryAllUsers(1, 10)
           expect(users.totalCount).toBe(1)
           expect(users.items[0]!.lastLoggedIn.getTime()).toBe(0)

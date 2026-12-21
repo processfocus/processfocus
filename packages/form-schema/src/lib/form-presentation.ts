@@ -20,6 +20,7 @@ export const FormRequestData = Schema.Struct({
       Schema.Struct({
         dependencies: Schema.Array(Schema.String),
         queryName: Schema.String,
+        resolvesSelection: Schema.optionalKey(Schema.Boolean),
       }),
     ),
   ),

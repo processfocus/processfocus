@@ -2,11 +2,12 @@
  * Unit tests for EncryptionService.
  * Tests encrypt/decrypt round-trips and error handling.
  */
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Schema } from "effect"
+import { withLayer } from "@pf/bun-test"
 import { EncryptionService, EncryptionServiceLive } from "../../src/services/encryption"
 import { KeyManagementServiceLive } from "../../src/services/key-management"
 import { MemoryStorageServiceLive } from "../../src/storage/memory"
-import { describe, expect, it } from "bun:test"
+import { describe, expect } from "bun:test"
 
 /**
  * Helper to create EncryptionService with all dependencies.
@@ -17,177 +18,45 @@ const makeTestLayer = () =>
     Layer.provide(MemoryStorageServiceLive),
   )
 
+const it = withLayer(makeTestLayer())
+
 describe("EncryptionService", () => {
   describe("encrypt/decrypt round-trip", () => {
-    it("should encrypt and decrypt a string", async () => {
-      const original = "hello world"
+    const roundTrip = (value: Schema.Json) =>
+      Effect.gen(function* () {
+        const encryption = yield* EncryptionService
+        const encrypted = yield* encryption.encrypt(value)
+        return yield* encryption.decrypt(encrypted)
+      })
 
-      const result = await Effect.runPromise(
-        Effect.gen(function* () {
-          const encryption = yield* EncryptionService
-          const encrypted = yield* encryption.encrypt(original)
-          const decrypted = yield* encryption.decrypt(encrypted)
-          return decrypted
-        }).pipe(Effect.provide(makeTestLayer())),
-      )
+    it.effect.prop(
+      "preserves JSON values across encryption and decryption",
+      [Schema.Json],
+      ([value]) => Effect.gen(function* () {
+        const decoded = yield* roundTrip(value)
+        expect(decoded).toEqual(value)
+      }),
+      { arbitrary: { runs: 100, size: 10 } },
+    )
 
-      expect(result).toBe(original)
-    })
-
-    it("should encrypt and decrypt a number", async () => {
-      const original = 42
-
-      const result = await Effect.runPromise(
-        Effect.gen(function* () {
-          const encryption = yield* EncryptionService
-          const encrypted = yield* encryption.encrypt(original)
-          const decrypted = yield* encryption.decrypt(encrypted)
-          return decrypted
-        }).pipe(Effect.provide(makeTestLayer())),
-      )
-
-      expect(result).toBe(original)
-    })
-
-    it("should encrypt and decrypt a boolean", async () => {
-      const original = true
-
-      const result = await Effect.runPromise(
-        Effect.gen(function* () {
-          const encryption = yield* EncryptionService
-          const encrypted = yield* encryption.encrypt(original)
-          const decrypted = yield* encryption.decrypt(encrypted)
-          return decrypted
-        }).pipe(Effect.provide(makeTestLayer())),
-      )
-
-      expect(result).toBe(original)
-    })
-
-    it("should encrypt and decrypt null", async () => {
-      const original = null
-
-      const result = await Effect.runPromise(
-        Effect.gen(function* () {
-          const encryption = yield* EncryptionService
-          const encrypted = yield* encryption.encrypt(original)
-          const decrypted = yield* encryption.decrypt(encrypted)
-          return decrypted
-        }).pipe(Effect.provide(makeTestLayer())),
-      )
-
-      expect(result).toBe(original)
-    })
-
-    it("should encrypt and decrypt an object", async () => {
-      const original = { foo: "bar", count: 123, nested: { value: true } }
-
-      const result = await Effect.runPromise(
-        Effect.gen(function* () {
-          const encryption = yield* EncryptionService
-          const encrypted = yield* encryption.encrypt(original)
-          const decrypted = yield* encryption.decrypt(encrypted)
-          return decrypted
-        }).pipe(Effect.provide(makeTestLayer())),
-      )
-
-      expect(result).toEqual(original)
-    })
-
-    it("should encrypt and decrypt an array", async () => {
-      const original = [1, "two", { three: 3 }, null, true]
-
-      const result = await Effect.runPromise(
-        Effect.gen(function* () {
-          const encryption = yield* EncryptionService
-          const encrypted = yield* encryption.encrypt(original)
-          const decrypted = yield* encryption.decrypt(encrypted)
-          return decrypted
-        }).pipe(Effect.provide(makeTestLayer())),
-      )
-
-      expect(result).toEqual(original)
-    })
-
-    it("should handle empty string", async () => {
-      const original = ""
-
-      const result = await Effect.runPromise(
-        Effect.gen(function* () {
-          const encryption = yield* EncryptionService
-          const encrypted = yield* encryption.encrypt(original)
-          const decrypted = yield* encryption.decrypt(encrypted)
-          return decrypted
-        }).pipe(Effect.provide(makeTestLayer())),
-      )
-
-      expect(result).toBe(original)
-    })
-
-    it("should handle empty object", async () => {
-      const original = {}
-
-      const result = await Effect.runPromise(
-        Effect.gen(function* () {
-          const encryption = yield* EncryptionService
-          const encrypted = yield* encryption.encrypt(original)
-          const decrypted = yield* encryption.decrypt(encrypted)
-          return decrypted
-        }).pipe(Effect.provide(makeTestLayer())),
-      )
-
-      expect(result).toEqual(original)
-    })
-
-    it("should handle empty array", async () => {
-      const original: unknown[] = []
-
-      const result = await Effect.runPromise(
-        Effect.gen(function* () {
-          const encryption = yield* EncryptionService
-          const encrypted = yield* encryption.encrypt(original)
-          const decrypted = yield* encryption.decrypt(encrypted)
-          return decrypted
-        }).pipe(Effect.provide(makeTestLayer())),
-      )
-
-      expect(result).toEqual(original)
-    })
-
-    it("should handle special characters in strings", async () => {
-      const original = "Hello\nWorld\t\u0000\u{1F600}"
-
-      const result = await Effect.runPromise(
-        Effect.gen(function* () {
-          const encryption = yield* EncryptionService
-          const encrypted = yield* encryption.encrypt(original)
-          const decrypted = yield* encryption.decrypt(encrypted)
-          return decrypted
-        }).pipe(Effect.provide(makeTestLayer())),
-      )
-
-      expect(result).toBe(original)
-    })
-
-    it("should handle large objects", async () => {
-      const original = {
-        items: Array.from({ length: 100 }, (_, i) => ({
-          id: i,
-          name: `Item ${i}`,
-          data: "x".repeat(100),
-        })),
-      }
-
-      const result = await Effect.runPromise(
-        Effect.gen(function* () {
-          const encryption = yield* EncryptionService
-          const encrypted = yield* encryption.encrypt(original)
-          const decrypted = yield* encryption.decrypt(encrypted)
-          return decrypted
-        }).pipe(Effect.provide(makeTestLayer())),
-      )
-
-      expect(result).toEqual(original)
+    it.each([
+      { label: "an empty string", value: "" },
+      { label: "an empty object", value: {} },
+      { label: "an empty array", value: [] },
+      { label: "control characters and Unicode", value: "Hello\nWorld\t\u0000\u{1F600}" },
+      {
+        label: "a large object",
+        value: {
+          items: Array.from({ length: 100 }, (_, i) => ({
+            id: i,
+            name: `Item ${i}`,
+            data: "x".repeat(100),
+          })),
+        },
+      },
+    ])("round-trips $label", async ({ value }) => {
+      const result = await Effect.runPromise(roundTrip(value).pipe(Effect.provide(makeTestLayer())))
+      expect(result).toEqual(value)
     })
   })
 

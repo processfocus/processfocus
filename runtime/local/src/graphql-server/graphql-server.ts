@@ -5,7 +5,7 @@ import { NodeFileSystem } from "@effect/platform-node"
 import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http"
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http"
 import { PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics"
-import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base"
+import { BatchSpanProcessor } from "@opentelemetry/sdk-trace"
 import { Runtime } from "@processfocus/runtime"
 import {
   Cause,
@@ -30,6 +30,10 @@ import {
 } from "@pf/auth-config"
 import { LocalCedarAuthorizationLive } from "@pf/auth-local-cedar"
 import { CurrentPrincipal, type ProviderUserPrincipal } from "@pf/auth-policy"
+import {
+  batchSpanConfigFromEnv,
+  tracerConfigFromEnv,
+} from "@pf/aws-common/trace-config"
 import { LOCAL_SQLITE_BUSY_TIMEOUT_MS } from "@pf/db-info"
 import { DelegationSessionServiceIsolated } from "@pf/delegation/authorization"
 import {
@@ -203,6 +207,7 @@ const NodeSdkLive = Layer.unwrap(
     )
 
     return NodeSdk.layer(() => ({
+      tracerConfig: tracerConfigFromEnv(),
       resource: {
         serviceName: "graphql-server",
         attributes: {
@@ -218,11 +223,12 @@ const NodeSdkLive = Layer.unwrap(
           url: otlpMetricsUrl,
         }),
       }),
-      spanProcessor: new BatchSpanProcessor(
-        new OTLPTraceExporter({
+      spanProcessor: new BatchSpanProcessor({
+        ...batchSpanConfigFromEnv(),
+        exporter: new OTLPTraceExporter({
           url: otlpTracesUrl,
         }),
-      ),
+      }),
     }))
   }),
 )

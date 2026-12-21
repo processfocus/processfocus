@@ -16,7 +16,7 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@opentelemetry/core": "2.12.0",
+    "@opentelemetry/core": "3.1.2",
     "@pf/audit": "workspace:*",
     "@pf/auth-config": "workspace:*",
     "@pf/auth-policy": "workspace:*",
@@ -25,9 +25,11 @@
     "@pf/delegation": "workspace:*",
     "@pf/openauth": "workspace:*",
     "@pf/request-time": "workspace:*",
-    "effect": "4.1.7",
+    "effect": "4.2.1",
     "jose": "^6.2.19"
   },
-  "devDependencies": {},
+  "devDependencies": {
+    "@pf/bun-test": "workspace:*"
+  },
   "license": "SEE LICENSE IN LICENSE.md"
 }

@@ -33,6 +33,9 @@
     },
     {
       "path": "../audit/tsconfig.lib.json"
+    },
+    {
+      "path": "../bun-test/tsconfig.lib.json"
     }
   ],
   "exclude": ["test/**/*.test.ts"]

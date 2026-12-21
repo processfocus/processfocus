@@ -8,9 +8,11 @@ import {
   ClientRegistryService,
   type Issuer,
   KeyManagementService,
+  MaxPasskeyBodySize,
   PasskeyRegistrationResponseSchema,
   Storage,
   StorageService,
+  bearerToken,
   createPasskeyRegistrationOptions,
   getIssuerUrl,
   verifyPasskeyRegistrationAttestation,
@@ -152,8 +154,7 @@ export const makePasskeyManagementHandler: Effect.Effect<
     ) {
       return json({ error: "method_not_allowed" }, 405)
     }
-    const token =
-      request.headers["authorization"]?.match(/^Bearer ([^ ]+)$/)?.[1]
+    const token = bearerToken(request.headers["authorization"])
     if (!token) return json({ error: "invalid_token" }, 401)
     const signingKeys = yield* keys.allSigningKeys
     const issuer = yield* getIssuerUrl(request.headers).pipe(
@@ -308,6 +309,7 @@ export const makePasskeyManagementHandler: Effect.Effect<
     const start = Schema.decodeUnknownResult(StartPasskeyEnrollment, {
       onExcessProperty: "error",
     })(rawBody)
+    // Browser WebAuthn responses may include additional authenticator fields.
     const verify = Schema.decodeUnknownResult(VerifyPasskeyEnrollment)(rawBody)
 
     if (Result.isSuccess(start) && Result.isFailure(verify)) {
@@ -431,6 +433,7 @@ export const makePasskeyManagementHandler: Effect.Effect<
       ),
     )
   }).pipe(
+    Effect.provideService(HttpServerRequest.MaxBodySize, MaxPasskeyBodySize),
     Effect.catchTag("PasskeyManagementRequestError", ({ status, error }) =>
       Effect.succeed(json({ error }, status)),
     ),

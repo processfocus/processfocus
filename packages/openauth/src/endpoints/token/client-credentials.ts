@@ -3,7 +3,7 @@
  * @packageDocumentation
  */
 
-import { Effect } from "effect"
+import { Effect, Result, Schema } from "effect"
 import type { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { errorJson } from "../../response"
 import type { ClientRegistryService } from "../../services/client-registry"
@@ -13,6 +13,14 @@ import {
   authenticateClient,
   buildInvalidClientResponse,
 } from "../_internal/client-authentication"
+
+const ClientCredentials = Schema.Struct({
+  grant_type: Schema.Literal("client_credentials"),
+  provider: Schema.optional(Schema.NonEmptyString),
+  provider_client_id: Schema.optional(Schema.NonEmptyString),
+  provider_client_secret: Schema.optional(Schema.NonEmptyString),
+  scope: Schema.optional(Schema.String),
+})
 
 /**
  * Result of client credentials grant.
@@ -74,11 +82,13 @@ export const handleClientCredentialsGrant = (
       )
     }
 
-    const provider = form.get("provider")
+    const decoded = Schema.decodeUnknownResult(ClientCredentials)(Object.fromEntries(form))
+    if (Result.isFailure(decoded))
+      return yield* errorJson("invalid_request", "Invalid client credentials request", 400)
+    const { provider, scope } = decoded.success
 
     // Direct client credentials flow (M2M without upstream provider)
     if (!provider) {
-      const scope = form.get("scope")
       // Signal to caller that success callback should be invoked
       return {
         needsSuccessCallback: true as const,

@@ -4,9 +4,9 @@
     "declaration": true,
     "emitDeclarationOnly": true,
     "rootDir": "..",
-    "composite": false,
-    "outDir": "dist",
-    "tsBuildInfoFile": "dist/tsconfig.lib.tsbuildinfo"
+    "composite": true,
+    "outDir": "out-tsc/lib",
+    "tsBuildInfoFile": "out-tsc/lib/tsconfig.lib.tsbuildinfo"
   },
   "include": ["src/**/*.ts"],
   "references": [

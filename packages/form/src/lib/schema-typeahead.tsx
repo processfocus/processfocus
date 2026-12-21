@@ -76,16 +76,48 @@ export function SchemaTypeahead({
   const resolutionGeneration = useRef(0)
   const selectedValue = control.state.value
   const markUnmatched = useEffectEvent(onUnmatchedChange)
+  const parents = Object.fromEntries(
+    (binding?.dependencies ?? []).map((name) => [name, values[name] ?? null]),
+  )
+  const dependencyKey = JSON.stringify(parents)
+  const dependencyMissing = Object.values(parents).some(
+    (value) => value == null || value === "",
+  )
+  const currentParents = useEffectEvent(() => parents)
+  const clearRestoredSelection = useEffectEvent(() => {
+    // A typed search also clears the ID, but owns its text and validation.
+    if (selected.current === null && resolution === "idle") return
+    selected.current = null
+    setText("")
+    setResolution("idle")
+    markUnmatched(false)
+  })
   useEffect(() => {
-    if (!selectedValue || selected.current === selectedValue) return
+    if (!selectedValue) return clearRestoredSelection()
+    if (selected.current === selectedValue) return
     let live = true
     const version = ++resolutionGeneration.current
     setText("")
     setResolution("loading")
     markUnmatched(true)
-    const request = service.resolveSelection
-      ? service.resolveSelection(stepPath, field, selectedValue, options)
-      : Promise.resolve(null)
+    const resolveSelection = async () => {
+      if (binding?.dependencies.length) {
+        if (!binding.resolvesSelection || dependencyMissing) return null
+        const items = await service.fetchDependentSuggestions(
+          binding.queryName,
+          {
+            input: currentParents(),
+            selectedValue,
+            todoId: options?.todoId,
+          },
+        )
+        return items[0] ?? null
+      }
+      return (
+        service.resolveSelection?.(stepPath, field, selectedValue, options) ??
+        null
+      )
+    }
     const finish = (item: LookupSuggestion | null) => {
       if (!live || version !== resolutionGeneration.current) return
       if (item?.value === selectedValue) {
@@ -98,11 +130,19 @@ export function SchemaTypeahead({
         markUnmatched(true)
       }
     }
-    request.then(finish, () => finish(null))
+    resolveSelection().then(finish, () => finish(null))
     return () => {
       live = false
     }
-  }, [selectedValue, service, stepPath, field, options])
+  }, [
+    selectedValue,
+    service,
+    stepPath,
+    field,
+    options,
+    binding,
+    dependencyMissing,
+  ])
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
   const [request, setRequest] = useState<{
@@ -122,14 +162,6 @@ export function SchemaTypeahead({
   const maxItems = local?.maxItems
   const cache = local?.cache
   const revision = local?.revision ?? 0
-  const dependencyKey = JSON.stringify(
-    Object.fromEntries(
-      (binding?.dependencies ?? []).map((name) => [name, values[name] ?? null]),
-    ),
-  )
-  const dependencyMissing = (binding?.dependencies ?? []).some(
-    (name) => values[name] == null || values[name] === "",
-  )
   const unavailable = disabled || dependencyMissing
   const [previousDependency, setPreviousDependency] = useState(dependencyKey)
   if (previousDependency !== dependencyKey) {
@@ -174,9 +206,7 @@ export function SchemaTypeahead({
       ? service.fetchDependentSuggestions(binding.queryName, {
           input: {
             filter: "",
-            ...Object.fromEntries(
-              binding.dependencies.map((name) => [name, values[name]]),
-            ),
+            ...parents,
           },
           limit: local.maxItems + 1,
         })
@@ -293,9 +323,7 @@ export function SchemaTypeahead({
         .fetchDependentSuggestions(binding.queryName, {
           input: {
             filter,
-            ...Object.fromEntries(
-              binding.dependencies.map((name) => [name, values[name]]),
-            ),
+            ...parents,
           },
           limit: 21,
         })

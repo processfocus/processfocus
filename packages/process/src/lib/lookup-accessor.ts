@@ -1,4 +1,4 @@
-import type { Effect, Schema } from "effect"
+import { Effect, type Schema } from "effect"
 import type { LookupFieldMetadata, LookupItem } from "@pf/form-schema"
 
 /**
@@ -25,6 +25,10 @@ export type DependentQueryInput<D extends LookupAccessor<any, any>[]> = {
  * Internal override stored by LookupAccessor/LookupBuilder.
  */
 export interface LookupOverride {
+  readonly resolveSelection?: (
+    value: string,
+    parents: Readonly<Record<string, string>>,
+  ) => Effect.Effect<LookupItem | null, unknown, unknown>
   readonly query: (
     input: Record<string, string>,
     limit: number,
@@ -112,17 +116,33 @@ export class LookupBuilder<
   }
 
   /**
-   * Set the query for this dependent lookup.
+   * The optional resolver must check the selected ID against the same eligible
+   * parent values as the query. Return null when the choice is unavailable.
    */
   setQuery(
     query: (
       input: DependentQueryInput<D>,
       limit: number,
     ) => Effect.Effect<ReadonlyArray<LookupItem>, unknown, unknown>,
+    resolve?: (
+      value: string,
+      parents: Readonly<Record<ExtractFieldName<D[number]>, string>>,
+    ) => Effect.Effect<LookupItem | null, unknown, unknown>,
   ): void {
+    const dependencies = this._deps.map((d) => d.fieldName)
+    const complete = (
+      parents: Readonly<Record<string, string>>,
+    ): parents is Readonly<Record<ExtractFieldName<D[number]>, string>> =>
+      dependencies.every(
+        (key) => typeof parents[key] === "string" && parents[key] !== "",
+      )
     this._store._setLookupOverride(this._fieldName, {
       query: query as LookupOverride["query"],
-      dependencies: this._deps.map((d) => d.fieldName),
+      dependencies,
+      ...(resolve && {
+        resolveSelection: (value, parents) =>
+          complete(parents) ? resolve(value, parents) : Effect.succeed(null),
+      }),
     })
   }
 }

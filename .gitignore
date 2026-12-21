@@ -2,6 +2,7 @@
 dist
 tmp
 out-tsc
+*.bun-check.tsbuildinfo
 __pycache__/
 **/.processfocus/local-graphql/
 

@@ -1,17 +1,27 @@
 {
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "targets": {
+    "test": {
+      "options": {
+        "command": "bash ../../scripts/test-provider-neutral.sh"
+      },
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/scripts/test-provider-neutral.sh"
+      ]
+    },
     "build": {
       "executor": "nx:run-commands",
       "options": {
         "cwd": "{projectRoot}",
-        "command": "bun ../../scripts/clean-package-distribution.ts && tsgo --build tsconfig.lib.json"
+        "command": "bun ../../scripts/build-package-distribution.ts"
       },
       "outputs": ["{projectRoot}/dist"],
       "inputs": [
         "production",
         "^production",
-        "{workspaceRoot}/scripts/clean-package-distribution.ts"
+        "{workspaceRoot}/scripts/build-package-distribution.ts"
       ]
     },
     "pack-check": {

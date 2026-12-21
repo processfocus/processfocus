@@ -1,6 +1,6 @@
 {
   "name": "processfocus",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE.md",
   "repository": {
@@ -12,6 +12,7 @@
     "dist",
     "examples",
     "AGENTS.md",
+    "templates/AGENTS.md",
     "README.md",
     "LICENSE.md"
   ],
@@ -48,12 +49,14 @@
       "types": "./dist/testing.d.ts",
       "import": "./dist/testing.mjs"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./AGENTS.md": "./AGENTS.md",
+    "./templates/AGENTS.md": "./templates/AGENTS.md"
   },
   "dependencies": {
     "@processfocus/runtime": "workspace:*",
     "constructs": "^10.8.1",
-    "effect": "4.1.7",
+    "effect": "4.2.1",
     "graphology": "^0.26.0",
     "validator": "^13.15.35"
   },

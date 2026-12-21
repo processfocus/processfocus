@@ -15,10 +15,10 @@
   },
   "dependencies": {
     "@cedar-policy/cedar-wasm": "^4.15.0",
-    "@effect/platform-node": "4.1.7",
+    "@effect/platform-node": "4.2.1",
     "@pf/auth-policy": "workspace:*",
     "@pf/request-time": "workspace:*",
-    "effect": "4.1.7"
+    "effect": "4.2.1"
   },
   "license": "SEE LICENSE IN LICENSE.md"
 }

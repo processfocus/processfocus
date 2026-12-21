@@ -13,6 +13,7 @@ import {
   Storage,
   type StorageService,
   authenticateClient,
+  hasDuplicateParameters,
 } from "@pf/openauth"
 
 const UNAPPROVED_REGISTRATION_TTL_SECONDS = 30 * 86_400
@@ -24,9 +25,12 @@ const registration = Schema.Struct({
   ).check(Schema.isMaxLength(5)),
   token_endpoint_auth_method: Schema.optional(Schema.Literal("none")),
 })
+const ClientId = Schema.String.check(
+  Schema.isPattern(/^mcp-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/),
+)
 const approval = Schema.Struct({
   resource: Schema.String,
-  client_id: Schema.String,
+  client_id: ClientId,
   redirect_uri: Schema.String,
   code_challenge: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/)),
   secret: Schema.String.check(Schema.isMaxLength(48)),
@@ -45,8 +49,8 @@ const validRedirect = (uri: string) => {
   )
 }
 type Registration = typeof registration.Type
-export const isDelegationClientId = (id: string | null) =>
-  id !== null && /^mcp-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)
+export const isDelegationClientId: (id: string | null) => boolean =
+  Schema.is(ClientId)
 export const lookupDelegationClient = (id: string) =>
   isDelegationClientId(id)
     ? Storage.get<Registration>(["delegation:client", id])
@@ -149,6 +153,8 @@ export const makeDelegationClientHandler = Effect.fnUntraced(function* ({
   const handler: Issuer = Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest
     const url = new URL(request.url, "http://localhost")
+    if (hasDuplicateParameters(url.searchParams))
+      return json({ error: "invalid_request" }, 400)
     const registry = yield* ClientRegistryService
     const dashboard = registry.staticClients.get(frontendClientId)
     if (!dashboard || Option.isNone(credentials))
@@ -237,7 +243,9 @@ export const makeDelegationClientHandler = Effect.fnUntraced(function* ({
     }
     if (url.pathname !== "/oauth/delegation/code" || request.method !== "POST")
       return json({ error: "method_not_allowed" }, 405)
-    const input = yield* Schema.decodeUnknownEffect(approval)(yield* body)
+    const input = yield* Schema.decodeUnknownEffect(approval, {
+      onExcessProperty: "error",
+    })(yield* body)
     const entry = yield* lookupDelegationClient(input.client_id)
     if (
       !entry?.redirect_uris.includes(input.redirect_uri) ||

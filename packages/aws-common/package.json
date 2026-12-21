@@ -32,6 +32,11 @@
       "import": "./src/lib/project-deployment-policy.ts",
       "default": "./src/lib/project-deployment-policy.ts"
     },
+    "./trace-config": {
+      "types": "./src/lib/trace-config.ts",
+      "import": "./src/lib/trace-config.ts",
+      "default": "./src/lib/trace-config.ts"
+    },
     "./trace-context": {
       "types": "./src/lib/trace-context.ts",
       "import": "./src/lib/trace-context.ts",
@@ -46,11 +51,12 @@
   "dependencies": {
     "@aws-sdk/client-acm": "^3.1183.0",
     "@aws-sdk/client-ssm": "^3.1183.0",
-    "@effect/opentelemetry": "4.1.7",
-    "@effect/platform-node": "4.1.7",
+    "@effect/opentelemetry": "4.2.1",
+    "@effect/platform-node": "4.2.1",
     "@opentelemetry/api": "^1.10.0",
-    "@opentelemetry/core": "2.12.0",
-    "effect": "4.1.7",
+    "@opentelemetry/core": "3.1.2",
+    "@opentelemetry/sdk-trace": "3.1.2",
+    "effect": "4.2.1",
     "undici": "8.14.0"
   },
   "license": "SEE LICENSE IN LICENSE.md"

@@ -19,6 +19,9 @@ export function LookupField(props: {
   label: string
   descriptionHtml?: string | undefined | null
   items: LookupFieldItem[]
+  resolveSelection?:
+    | ((value: string) => Promise<LookupFieldItem | null>)
+    | undefined
   onSearch: (filter: string) => void
   loading: boolean
   error?: string | undefined
@@ -34,6 +37,7 @@ export function LookupField(props: {
     label,
     descriptionHtml,
     items,
+    resolveSelection,
     onSearch,
     loading,
     error,
@@ -55,6 +59,39 @@ export function LookupField(props: {
   const inputRef = useRef<HTMLInputElement>(null)
   const selectedItem = items.find((item) => item.value === field.state.value)
   if (selectedItem && selectedItem !== remembered) setRemembered(selectedItem)
+  // A restored ID may never occur in this page of suggestions. Keep its
+  // label separate from the selectable results, just like a manual choice.
+  const selectedValue = field.state.value
+  const unresolved =
+    !selectedItem && remembered?.value !== selectedValue
+      ? selectedValue
+      : undefined
+  const [missing, setMissing] = useState<string>()
+  const markUnmatched = useEffectEvent((value: boolean) =>
+    onUnmatchedChange?.(value),
+  )
+  useEffect(() => {
+    // Prefill can clear the ID without going through the Clear button. Keep
+    // unmatched text flagged while the user is typing a replacement.
+    if (!selectedValue) {
+      if (!editing) markUnmatched(false)
+      return
+    }
+    if (!resolveSelection) return
+    markUnmatched(Boolean(unresolved))
+    if (!unresolved) return
+    let current = true
+    setMissing(undefined)
+    const finish = (item: LookupFieldItem | null) => {
+      if (!current) return
+      if (item?.value === unresolved) setRemembered(item)
+      else setMissing(unresolved)
+    }
+    resolveSelection(unresolved).then(finish, () => finish(null))
+    return () => {
+      current = false
+    }
+  }, [unresolved, resolveSelection, selectedValue, editing])
   if (previousValue !== field.state.value) {
     setPreviousValue(field.state.value)
     setEditing(null)
@@ -67,7 +104,7 @@ export function LookupField(props: {
       (remembered?.value === field.state.value
         ? remembered?.label
         : undefined) ??
-      field.state.value ??
+      (resolveSelection ? "" : field.state.value) ??
       "")
   const errors = field.state.meta.errors.map((issue) =>
     typeof issue === "string" ? { message: issue } : issue,
@@ -270,6 +307,13 @@ export function LookupField(props: {
           </PopoverContent>
         )}
       </Popover>
+      {resolveSelection && unresolved && (
+        <div role="status">
+          {missing === unresolved && !loading
+            ? t("Selection unavailable")
+            : t("Loading selection…")}
+        </div>
+      )}
       {error && !readOnly && (
         <Button
           type="button"

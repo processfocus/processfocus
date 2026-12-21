@@ -30,6 +30,7 @@ import { completeTodo, startProcess } from "@pf/process-execution"
 import { checkProviderUserTargetFields } from "@pf/process-execution/authorization"
 import { presentListActors } from "./actor-presentation"
 import {
+  authorizeFormRead,
   checkFormLookupField,
   checkListAuthorization,
   checkListCreateAuthorization,
@@ -447,16 +448,38 @@ const createLookupQueryResolver = (
 
   return (
     _parent: unknown,
-    args: { input: Record<string, string>; limit?: number | null },
+    args: {
+      input: Record<string, string>
+      limit?: number | null
+      selectedValue?: string | null
+      todoId?: string | null
+    },
     context: UserContext,
     _info: GraphQLResolveInfo,
   ) =>
     Effect.gen(function* () {
-      yield* checkStepAuthorization(context, stepPath)
+      if (args.selectedValue != null)
+        yield* authorizeFormRead(context, stepPath, args.todoId, form)
+      else yield* checkStepAuthorization(context, stepPath)
 
       const filter = args.input["filter"] ?? ""
-      const field = getSubmissionFields(form.output)[fieldName]
+      const fields = getSubmissionFields(form.output)
+      const field = fields[fieldName]
       yield* checkFormLookupField(context, form, fieldName, field)
+      const deps: Record<string, string> = {}
+      for (const dep of dependencies) {
+        const parent = args.input[dep]
+        if (parent !== undefined) deps[dep] = parent
+      }
+      if (args.selectedValue != null) {
+        const resolve = form.lookupOverrides().get(fieldName)?.resolveSelection
+        if (!resolve || !field || !args.selectedValue) return []
+        for (const dep of dependencies) {
+          yield* checkFormLookupField(context, form, dep, fields[dep])
+        }
+        const item = yield* resolve(args.selectedValue, deps)
+        return item?.value === args.selectedValue ? [item] : []
+      }
       const metadata = field
         ? Option.getOrUndefined(getSchemaAnnotationDeep(field, FormLookupInput))
         : undefined
@@ -469,11 +492,6 @@ const createLookupQueryResolver = (
         typeof metadata.maxItems === "number"
           ? metadata.maxItems + 1
           : Math.min(args.limit ?? 20, 100)
-
-      const deps: Record<string, string | undefined> = {}
-      for (const dep of dependencies) {
-        deps[dep] = args.input[dep]
-      }
 
       return yield* form.executeLookup(fieldName, filter, limit, deps)
     })
@@ -535,11 +553,10 @@ export const dynamicSchema = Effect.gen(function* () {
       continue
     }
 
-    const startResolver = createStartMutationResolver(processPath)
-    mutationResolvers[startMutationName] =
-      process.props.cron && startNode.isSystemStep
-        ? startResolver
-        : processPermissionResolver(startMutationName, startResolver)
+    mutationResolvers[startMutationName] = processPermissionResolver(
+      startMutationName,
+      createStartMutationResolver(processPath),
+    )
 
     // Generate complete mutation resolvers for all Form steps in this process
     for (const { form, path: stepPath } of process.forms()) {

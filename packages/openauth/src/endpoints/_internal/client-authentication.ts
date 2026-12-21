@@ -4,10 +4,10 @@
  * @packageDocumentation
  */
 
-import { Config, Effect, Result } from "effect"
+import { Config, Effect, Result, Schema } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { jwtVerify } from "jose"
-import { getIssuerUrl } from "../../request"
+import { bearerToken, getIssuerUrl } from "../../request"
 import { json } from "../../response"
 import { ClientRegistryService } from "../../services/client-registry"
 import { KeyManagementService } from "../../services/key-management"
@@ -75,46 +75,8 @@ function sanitizeAuthenticateDescription(input: string): string {
   return input.replace(/["\r\n]/g, "")
 }
 
-/**
- * Decode base64 string safely, returning an Result-like result.
- */
-function decodeBase64(
-  encoded: string,
-): { ok: true; value: string } | { ok: false; error: ClientAuthError } {
-  try {
-    return { ok: true, value: Buffer.from(encoded, "base64").toString("utf8") }
-  } catch {
-    return {
-      ok: false,
-      error: new ClientAuthError({
-        description: "Authorization header is not valid base64",
-      }),
-    }
-  }
-}
-
-/**
- * Decode URI components safely, returning an Result-like result.
- */
-function decodeUriComponents(
-  clientPart: string,
-  secretPart: string,
-): { ok: true; clientId: string; secret: string } | { ok: false; error: ClientAuthError } {
-  try {
-    return {
-      ok: true,
-      clientId: decodeURIComponent(clientPart),
-      secret: decodeURIComponent(secretPart),
-    }
-  } catch {
-    return {
-      ok: false,
-      error: new ClientAuthError({
-        description: "Authorization header contains invalid percent encoding",
-      }),
-    }
-  }
-}
+// RFC 6749 §2.3.1: split the decoded pair before unescaping its components.
+const BasicCredentials = Schema.Tuple([Schema.StringFromUriComponent, Schema.StringFromUriComponent])
 
 /**
  * Verify a client JWT and extract client ID from claims.
@@ -249,39 +211,28 @@ export const authenticateClient = (
     let providedSecret: string | undefined
 
     if (header) {
-      const [schemeRaw, credentials] = header.split(" ")
-      const scheme = schemeRaw?.toLowerCase()
-      if (!scheme || !credentials) {
-        return yield* new ClientAuthError({
-          description: "Authorization header is malformed",
-        })
-      }
+      const basic = /^Basic +([^\s]+)$/i.exec(header)
+      const token = bearerToken(header)
+      if (basic) {
+        const decoded = Schema.decodeUnknownResult(Schema.StringFromBase64)(basic[1])
+        if (Result.isFailure(decoded))
+          return yield* new ClientAuthError({ description: "Authorization header is not valid base64" })
 
-      if (scheme === "basic") {
-        const decodeResult = decodeBase64(credentials)
-        if (!decodeResult.ok) {
-          return yield* decodeResult.error
-        }
-        const decoded = decodeResult.value
-
-        const separator = decoded.indexOf(":")
-        if (separator === -1) {
+        const pair = decoded.success
+        const separator = pair.indexOf(":")
+        if (separator === -1)
           return yield* new ClientAuthError({
-            description:
-              "Authorization header must contain client_id and client_secret",
+            description: "Authorization header must contain client_id and client_secret",
           })
-        }
-
-        const uriDecodeResult = decodeUriComponents(
-          decoded.slice(0, separator),
-          decoded.slice(separator + 1),
-        )
-        if (!uriDecodeResult.ok) {
-          return yield* uriDecodeResult.error
-        }
-        clientId = uriDecodeResult.clientId
-        providedSecret = uriDecodeResult.secret
-
+        const credentials = Schema.decodeUnknownResult(BasicCredentials)([
+          pair.slice(0, separator), pair.slice(separator + 1),
+        ])
+        if (Result.isFailure(credentials))
+          return yield* new ClientAuthError({
+            description: "Authorization header contains invalid percent encoding",
+          })
+        clientId = credentials.success[0]
+        providedSecret = credentials.success[1]
         method = "client_secret_basic"
         if (form.has("client_id") || form.has("oauth_client_id")) {
           return yield* new ClientAuthError({
@@ -289,9 +240,9 @@ export const authenticateClient = (
               "client_id must not be included in the body when Basic Authorization is used",
           })
         }
-      } else if (scheme === "bearer") {
+      } else if (token) {
         method = "client_jwt"
-        clientId = yield* verifyClientJwt(credentials)
+        clientId = yield* verifyClientJwt(token)
 
         const bodyClientId = form.get("oauth_client_id") ?? form.get("client_id")
         if (bodyClientId && bodyClientId !== clientId) {

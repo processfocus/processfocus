@@ -4,9 +4,49 @@
  * @packageDocumentation
  */
 
-import { Effect } from "effect"
-import type { HttpServerRequest } from "effect/http"
+import { ByteSize, Effect, Schema } from "effect"
+import { HttpServerRequest } from "effect/http"
 import { MissingHostError, OAuthEndpointError } from "./endpoints/errors"
+import { formValues } from "./util"
+
+const MaxOAuthFormSize = ByteSize.bytes(65_536)
+export const MaxPasskeyBodySize = ByteSize.bytes(262_144)
+
+export const hasDuplicateParameters = (params: URLSearchParams): boolean =>
+  new Set(params.keys()).size !== params.size
+
+const Bearer = Schema.String.check(Schema.isPattern(/^Bearer +[A-Za-z0-9._~+/-]+=*$/i))
+
+export const bearerToken = (header: string | undefined): string | undefined =>
+  Schema.is(Bearer)(header) ? header.slice(7).trimStart() : undefined
+
+// Form fields are single-valued. Reject duplicates before any grant or
+// provider can interpret the collapsed map differently.
+export const readOAuthForm = (
+  request: HttpServerRequest.HttpServerRequest,
+): Effect.Effect<Map<string, string> | undefined> =>
+  request.urlParamsBody.pipe(
+    Effect.provideService(HttpServerRequest.MaxBodySize, MaxOAuthFormSize),
+    Effect.map((fields) => {
+      const form = formValues(fields)
+      return fields.params.length === form.size ? form : undefined
+    }),
+    Effect.catch(({ reason }) =>
+      reason._tag === "RequestParseError" && reason.reason === "BodyTooLarge"
+        ? Effect.logDebug("OAuth form exceeded the request size limit").pipe(Effect.as(undefined))
+        : Effect.succeed(undefined),
+    ),
+  )
+
+// Subjects may themselves contain colons; only the final segment is the secret.
+export const refreshTokenParts = (
+  value: string | undefined,
+): { readonly subject: string; readonly secret: string } | undefined => {
+  if (!value) return undefined
+  const separator = value.lastIndexOf(":")
+  if (separator < 1 || separator === value.length - 1) return undefined
+  return { subject: value.slice(0, separator), secret: value.slice(separator + 1) }
+}
 
 /**
  * Headers object type for request header extraction.

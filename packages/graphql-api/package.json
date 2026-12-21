@@ -24,15 +24,15 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@effect/platform-node": "4.1.7",
+    "@effect/platform-node": "4.2.1",
     "@envelop/core": "^6.0.1",
     "@graphql-tools/executor": "^4.1.10",
     "@graphql-tools/merge": "^10.0.10",
     "@graphql-tools/utils": "^13.2.3",
     "@graphql-yoga/plugin-jwt": "^4.1.1",
-    "@opentelemetry/exporter-logs-otlp-proto": "^0.223.2",
-    "@opentelemetry/resources": "2.12.0",
-    "@opentelemetry/sdk-logs": "0.223.2",
+    "@opentelemetry/exporter-logs-otlp-proto": "0.302.0",
+    "@opentelemetry/resources": "3.1.2",
+    "@opentelemetry/sdk-logs": "3.1.2",
     "@pf/audit": "workspace:*",
     "@pf/auth-api": "workspace:*",
     "@pf/auth-config": "workspace:*",
@@ -55,7 +55,7 @@
     "@pf/todo-summary": "workspace:*",
     "@processfocus/runtime": "workspace:*",
     "@whatwg-node/promise-helpers": "^2.0.2",
-    "effect": "4.1.7",
+    "effect": "4.2.1",
     "graphql": "^17.1.0",
     "graphql-scalars": "^2.0.1",
     "graphql-yoga": "^6.1.1",
@@ -67,7 +67,7 @@
     "@pf/org-to-db": "workspace:*",
     "@pf/service-drizzle-sqlite": "workspace:*",
     "@pf/sqlite-operations": "workspace:*",
-    "@types/bun": "^1.4.5"
+    "@types/bun": "^1.5.0"
   },
   "license": "SEE LICENSE IN LICENSE.md"
 }

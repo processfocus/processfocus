@@ -21,6 +21,7 @@
     "packages/auth-policy",
     "packages/auth-session",
     "packages/aws-common",
+    "packages/bun-test",
     "packages/business-calendar",
     "packages/business-metrics",
     "packages/cloud-deploy",

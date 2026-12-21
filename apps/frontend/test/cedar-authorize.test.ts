@@ -4,7 +4,7 @@ import { mock } from "bun:test"
 
 mock.module("server-only", () => ({}))
 
-const { evaluateWithArtifacts } = await import(
+const { evaluateWithArtifacts, scheduledStartRequests } = await import(
   "../app/(protected)/settings/cedar/cedar-authorize"
 )
 const schema = readFileSync(
@@ -26,6 +26,34 @@ const input = {
 }
 
 describe("Cedar artifact reuse", () => {
+  test("shows the scheduled Step and evaluates a trigger-only forbid even without manual access", () => {
+    const permit = `permit (
+      principal == PF::Trigger::"cron:%2Fops%2Fdaily%20sync",
+      action == PF::Action::"complete",
+      resource == PF::Step::"/ops/daily sync/Run"
+    ) when { resource.startsProcess && !(context has todoId) };`
+    const forbid = `forbid(principal == PF::Trigger::"cron:%2Fops%2Fdaily%20sync",
+      action == PF::Action::"complete", resource)
+      when { resource in PF::Process::"/ops/daily sync" };`
+    const policies = [permit, forbid].join("\n")
+    const requests = scheduledStartRequests(policies, {
+      typeName: "PF::Step",
+      memberOf: ["PF::Process"],
+      attributes: [
+        { control: "boolean", name: "startsProcess", required: true },
+        { control: "boolean", name: "embedded", required: true },
+      ],
+    })
+    expect(requests).toHaveLength(1)
+    const request = requests[0]!
+    expect(evaluateWithArtifacts(permit, schema, request, false).decision).toBe(
+      "allow",
+    )
+    const denied = evaluateWithArtifacts(policies, schema, request, true)
+    expect(denied.decision).toBe("deny")
+    expect(denied.policyTexts).toEqual([forbid])
+  })
+
   test("simulates Step completion with independent public-link and assignment context", () => {
     const policies = readFileSync(
       new URL(

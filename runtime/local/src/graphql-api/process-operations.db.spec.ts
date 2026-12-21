@@ -369,7 +369,7 @@ it("authorizes GraphQL form reads and generated mutations on the actual Step and
   })
   const cron = new Process(seed.org, "nightly", {
     name: "Nightly",
-    purpose: "Check the retained cron field gate",
+    purpose: "Check manual starts of a scheduled process",
     cron: { type: "daily", at: { hour: 2, minute: 0 } },
   })
   const sync = new NodeStep(cron, "Sync", {
@@ -388,7 +388,6 @@ it("authorizes GraphQL form reads and generated mutations on the actual Step and
     seed.givenNameStepPath,
     seed.familyNameStepPath,
     lookupForm.node.path,
-    sync.node.path,
   ]
     .map(normalizePath)
     .map((path) => `PF::Step::${JSON.stringify(path)}`)
@@ -397,6 +396,10 @@ it("authorizes GraphQL form reads and generated mutations on the actual Step and
     .map((name) => `PF::GraphQLField::"Mutation.${name}"`)
     .join(", ")
   const policies = `
+    permit (principal in PF::Role::"/Administrator", action == PF::Action::"complete", resource == PF::Step::"/nightly/Sync");
+    permit (principal == PF::ServiceAccount::"nightly-ci", action == PF::Action::"complete", resource == PF::Step::"/nightly/Sync")
+    when { resource.startsProcess && !(context has todoId) };
+    forbid (principal == PF::ProviderUser::"blocked@example.com", action == PF::Action::"complete", resource == PF::Step::"/nightly/Sync");
     permit (principal == PF::ProviderUser::"delegate@example.com", action == PF::Action::"complete", resource is PF::Step)
     when { context has todoId && context has assignedTo && context.assignedTo == PF::ProviderUser::"assignee@example.com" };
     forbid (principal == PF::ProviderUser::"blocked@example.com", action == PF::Action::"complete", resource is PF::Step)
@@ -433,13 +436,14 @@ it("authorizes GraphQL form reads and generated mutations on the actual Step and
     ),
   )
   const orgLayer = OrganisationProviderTest(seed.org)
+  const jobs: EnqueuedJob[] = []
   const runtime = ManagedRuntime.make(
     Layer.mergeAll(
       db.layer,
       NodeFileSystem.layer,
       cedar,
       orgLayer,
-      makeQueueLayer([], true),
+      makeQueueLayer(jobs, true),
     ),
   )
   try {
@@ -484,7 +488,10 @@ it("authorizes GraphQL form reads and generated mutations on the actual Step and
         type FormMetadata { requestData: JSON }
         directive @auth(tag: String) on FIELD_DEFINITION
         input ListSortInput { field: String! }
+        type CatalogPage { nodes: [CatalogProcess!]! }
+        type CatalogProcess { path: String! }
         type Query {
+          processes(page: Int! = 1, limit: Int! = 50, processPath: String, requireStartMutation: Boolean! = false): CatalogPage!
           formMetadata(stepPath: String!, todoId: ID): FormMetadata
           lookupSuggestions(stepPath: String!, field: String!): [LookupItem!]!
           lookupSelection(stepPath: String!, field: String!, value: String!, listCreate: Boolean): LookupItem
@@ -499,6 +506,7 @@ it("authorizes GraphQL form reads and generated mutations on the actual Step and
           ...generated.resolvers,
           Query: {
             ...generated.resolvers.Query,
+            processes: system.resolvers.Query?.["processes"],
             formMetadata: system.resolvers.Query?.["formMetadata"],
             lookupSuggestions: system.resolvers.Query?.["lookupSuggestions"],
             lookupSelection: system.resolvers.Query?.["lookupSelection"],
@@ -753,24 +761,75 @@ it("authorizes GraphQL form reads and generated mutations on the actual Step and
       })
     }
 
-    const cronMutation = `mutation { ${cron.startMutationName()} { executionId } }`
+    const scheduledStart = (
+      actor: UserContext,
+      id: string,
+      withoutWaiting = false,
+    ) =>
+      execute(
+        `mutation { ${cron.startMutationName()}(executionId: "${id}", withoutWaiting: ${withoutWaiting}) { executionId } }`,
+        actor,
+      )
+    const catalog = (actor: UserContext) =>
+      execute(
+        '{ processes(processPath: "/nightly", requireStartMutation: true) { nodes { path } } }',
+        actor,
+      )
+    const admin = makeContext(
+      "employee@example.com",
+      "/Administrator",
+      seed.orgUnitPath,
+    )
+    const blocked = makeContext(
+      "blocked@example.com",
+      "/Administrator",
+      seed.orgUnitPath,
+    )
+    expect((await catalog(admin)).data).toEqual({
+      processes: { nodes: [{ path: "/nightly" }] },
+    })
+    expect((await catalog(blocked)).data).toEqual({ processes: { nodes: [] } })
+    const jobsBeforeDenials = jobs.length
+    for (const actor of [
+      employee,
+      blocked,
+      machine("field-only"),
+      machine("scheduler"),
+    ]) {
+      expect(
+        (await scheduledStart(actor, "pex-denied")).errors?.[0]?.message,
+      ).toContain("not authorized to start step")
+    }
+    const ci = machine("nightly-ci")
     expect(
-      (await execute(cronMutation, domain)).errors?.[0]?.message,
-    ).toContain("no permission to use field")
+      (await scheduledStart(ci, "pex-denied", true)).errors?.[0]?.extensions?.[
+        "action"
+      ],
+    ).toBe("skipScheduleWaits")
     expect(
-      (await execute(cronMutation, machine("field-only"))).errors?.[0]?.message,
-    ).toContain("not authorized to start step")
-    expect(
-      (await execute(cronMutation, machine("scheduler"))).errors,
-    ).toBeUndefined()
-    expect(
-      (
-        await execute(
-          `mutation { ${start} { executionId } }`,
-          machine("scheduler"),
-        )
-      ).errors?.[0]?.message,
-    ).toContain("not authorized to start step")
+      await runtime.runPromise(db.getProcessStateByExecutionId("pex-denied")),
+    ).toBeNull()
+    expect(jobs).toHaveLength(jobsBeforeDenials)
+    for (const [actor, by, executionId] of [
+      [admin, "employee@example.com", "pex-manual-admin"],
+      [ci, "nightly-ci", "pex-manual-ci"],
+    ] as const) {
+      const result = await scheduledStart(actor, executionId)
+      expect(result.errors).toBeUndefined()
+      expect(result.data).toEqual({
+        [cron.startMutationName()]: { executionId },
+      })
+      const [execution] = await runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* TypedSqliteDrizzle
+          return yield* sql
+            .select()
+            .from(sqliteSchema.processExecution)
+            .where(eq(sqliteSchema.processExecution.id, executionId))
+        }),
+      )
+      expect(execution?.createdBy).toBe(by)
+    }
     expect(
       (
         await execute(
@@ -1738,11 +1797,19 @@ it("admits Weekly Access Review occurrences under current Cedar and converges wi
       const denial = `${dir}/deny.cedar`
       yield* fs.writeFileString(
         policy,
-        'permit(principal == PF::ProviderUser::"operator@example.com", action in [PF::Action::"view",PF::Action::"restart"], resource is PF::Execution);',
+        // Reproduce a pre-cutover receipt with an explicit legacy grant.
+        `permit(principal == PF::ProviderUser::"operator@example.com", action in [PF::Action::"view",PF::Action::"restart"], resource is PF::Execution);
+         permit(principal == PF::ServiceAccount::"scheduler", action == PF::Action::"complete", resource == PF::Step::"${target.stepPath}")
+         when { resource.startsProcess && !(context has todoId) };`,
       )
       yield* fs.writeFileString(
         denial,
         `forbid(principal == PF::Trigger::"${triggerId}", action == PF::Action::"complete", resource);`,
+      )
+      const manualDenial = `${dir}/manual-denial.cedar`
+      yield* fs.writeFileString(
+        manualDenial,
+        'forbid(principal == PF::ServiceAccount::"scheduler", action == PF::Action::"complete", resource);',
       )
       const queue = yield* QueueService
       const deliver = Effect.gen(function* () {
@@ -1796,7 +1863,7 @@ it("admits Weekly Access Review occurrences under current Cedar and converges wi
           ],
         })
         expect(yield* retry("operator")).toBe(true)
-        yield* deliver
+        yield* deliver.pipe(Effect.provide(cedar(policy, manualDenial)))
         yield* accept
         expect(yield* queue.rawClaim(TRIGGER_START_QUEUE)).toEqual(
           Option.none(),
@@ -1850,7 +1917,15 @@ it("admits Weekly Access Review occurrences under current Cedar and converges wi
           ...event,
           scheduledFor: "2026-08-09T21:00:00Z",
         })
-        expect((yield* legacy(next)).deduplicated).toBe(false)
+        expect(
+          yield* Effect.flip(
+            legacy(next).pipe(Effect.provide(cedar(policy, manualDenial))),
+          ),
+        ).toMatchObject({ _tag: "NotAuthorized" })
+        expect(
+          (yield* legacy(next).pipe(Effect.provide(cedar(policy, denial))))
+            .deduplicated,
+        ).toBe(false)
         const legacyRun = db
           .select()
           .from(sqliteSchema.processExecution)

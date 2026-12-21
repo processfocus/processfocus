@@ -271,7 +271,7 @@ const maskedArtifactUrl = (
 ): URL | null => {
   if (!target || !artifact) return null
   const url = URL.parse(artifact.url)
-  const owner = url?.pathname.split("/")[4]
+  const owner = url?.pathname.split("/")[5]
   if (
     !url ||
     !Schema.is(sha256Hex)(owner) ||
@@ -281,7 +281,7 @@ const maskedArtifactUrl = (
     (environment !== target.environmentId &&
       environment !== artifact.environmentName) ||
     url.pathname !==
-      `/verified/${artifact.projectNumber}/${artifact.environmentName}/${owner}/${requestId}.sqlite`
+      `/masked-downloads/verified/${artifact.projectNumber}/${artifact.environmentName}/${owner}/${requestId}.sqlite`
   )
     return null
   return url

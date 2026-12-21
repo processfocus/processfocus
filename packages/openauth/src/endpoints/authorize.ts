@@ -4,12 +4,12 @@
  * @packageDocumentation
  */
 
-import { Effect } from "effect"
+import { Effect, Result, Schema } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { serializeCookie } from "../http-middleware/cookies"
 import { googleConfigurationRoute } from "../provider/google"
 import { isValidRedirectUri, normalizeRedirectUri } from "../redirect-uri"
-import { getProtocol } from "../request"
+import { getProtocol, hasDuplicateParameters } from "../request"
 import { errorJson } from "../response"
 import { IssuerCallbacks } from "../services/callbacks"
 import { ClientRegistryService } from "../services/client-registry"
@@ -20,6 +20,19 @@ import {
 import { ProviderRegistryService } from "../services/provider-registry"
 import type { StorageError } from "../storage/storage"
 import type { AuthorizationState, NormalizedClient } from "./types"
+
+const AuthorizationQuery = Schema.Struct({
+  client_id: Schema.NonEmptyString,
+  redirect_uri: Schema.NonEmptyString,
+  response_type: Schema.optional(Schema.String),
+  provider: Schema.optional(Schema.String),
+  state: Schema.optional(Schema.String),
+  google_revalidation_sub: Schema.optional(Schema.String),
+  google_revalidation_config: Schema.optional(Schema.String),
+  audience: Schema.optional(Schema.String),
+  code_challenge: Schema.optional(Schema.String),
+  code_challenge_method: Schema.optional(Schema.String),
+})
 
 /**
  * Validate redirect URI and return normalized form.
@@ -88,45 +101,19 @@ export const handleAuthorize: Effect.Effect<
       ? new URLSearchParams(urlPath.slice(queryStart + 1))
       : new URLSearchParams()
 
-  const provider = searchParams.get("provider") ?? undefined
-  const responseType = searchParams.get("response_type") ?? undefined
-  const redirectUriParam = searchParams.get("redirect_uri") ?? undefined
-  const state = searchParams.get("state") ?? undefined
-  const googleRevalidationSubject = searchParams.get("google_revalidation_sub")
-  const googleRevalidationConfiguration = searchParams.get("google_revalidation_config")
-  const clientIdParam = searchParams.get("client_id") ?? undefined
-  const audience = searchParams.get("audience") ?? undefined
-  const codeChallenge = searchParams.get("code_challenge") ?? undefined
-  const codeChallengeMethod =
-    searchParams.get("code_challenge_method") ?? undefined
-
-  // Validate required parameters (return JSON error before redirect_uri validation)
-  if (!clientIdParam) {
-    return yield* errorJson(
-      "invalid_request",
-      "Missing parameter: client_id",
-      400,
-    )
-  }
-
-  if (!redirectUriParam) {
-    return yield* errorJson(
-      "invalid_request",
-      "Missing parameter: redirect_uri",
-      400,
-    )
-  }
-
-  if (!responseType) {
-    return yield* errorJson(
-      "invalid_request",
-      "Missing parameter: response_type",
-      400,
-    )
-  }
-
-  const clientId = clientIdParam
-  const redirectUri = redirectUriParam
+  const decoded = Schema.decodeUnknownResult(AuthorizationQuery)(Object.fromEntries(searchParams))
+  // Never choose a callback destination from ambiguous routing parameters.
+  if (Result.isFailure(decoded) ||
+      searchParams.getAll("client_id").length !== 1 ||
+      searchParams.getAll("redirect_uri").length !== 1)
+    return yield* errorJson("invalid_request", "Invalid authorization parameters", 400)
+  const {
+    client_id: clientId, redirect_uri: redirectUri, response_type: responseType,
+    provider, state, audience,
+    google_revalidation_sub: googleRevalidationSubject,
+    google_revalidation_config: googleRevalidationConfiguration,
+    code_challenge: codeChallenge, code_challenge_method: codeChallengeMethod,
+  } = decoded.success
 
   // Validate client exists (use static registry for authorize endpoint)
   const client = clientRegistry.staticClients.get(clientId)
@@ -149,6 +136,15 @@ export const handleAuthorize: Effect.Effect<
   const normalizedRedirect = redirectResult.value
 
   // After redirect_uri validation, errors redirect back to client (OAuth spec)
+  if (hasDuplicateParameters(searchParams)) {
+    return yield* errorRedirect(
+      normalizedRedirect,
+      "invalid_request",
+      "Duplicate authorization parameters",
+      searchParams.getAll("state").length === 1 ? state : undefined,
+    )
+  }
+
   if (responseType !== "code") {
     return yield* errorRedirect(
       normalizedRedirect,
@@ -202,9 +198,9 @@ export const handleAuthorize: Effect.Effect<
     ? yield* selectGoogleConfiguration(input)
     : undefined
 
-  if (googleRevalidationSubject !== null || googleRevalidationConfiguration !== null) {
+  if (googleRevalidationSubject !== undefined || googleRevalidationConfiguration !== undefined) {
     if (!googleRevalidationSubject || !state || !usesGoogle ||
-      (googleConfiguration ?? null) !== googleRevalidationConfiguration) {
+      (googleConfiguration ?? null) !== (googleRevalidationConfiguration ?? null)) {
       return yield* errorRedirect(
         normalizedRedirect,
         "invalid_request",

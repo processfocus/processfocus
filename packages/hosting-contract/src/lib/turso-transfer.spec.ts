@@ -6,6 +6,7 @@ import {
   httpsUrlFromTursoLibsqlUrl,
   isPlausibleTursoSqlDumpPrefix,
   isPlausibleTursoSqlDumpSuffix,
+  streamTursoSqlStatements,
 } from "./turso-transfer.js"
 
 const bytes = (value: string): Uint8Array => new TextEncoder().encode(value)
@@ -54,6 +55,52 @@ describe("Turso transfer contract", () => {
     expect(isPlausibleTursoSqlDumpSuffix(bytes("BEGIN TRANSACTION;\n"))).toBe(
       false,
     )
+  })
+
+  it("emits statements before the next chunk on a line without newlines", async () => {
+    const statements: string[] = []
+    function* chunks() {
+      yield bytes("BEGIN;SELECT 1;SELECT 'par")
+      expect(statements).toEqual(["BEGIN;", "SELECT 1;"])
+      yield bytes("tial';-- ignored;")
+      yield bytes("still ignored;\nCOMMIT;")
+    }
+    await streamTursoSqlStatements(chunks(), (sql) => statements.push(sql))
+    expect(statements).toEqual([
+      "BEGIN;",
+      "SELECT 1;",
+      "SELECT 'partial';",
+      "COMMIT;",
+    ])
+  })
+
+  it("streams whole statements across byte boundaries and trigger body semicolons", async () => {
+    const insert = `INSERT INTO notes VALUES('café 🍎; it''s
+DELETE FROM __turso_internal_text;
+still text');`
+    const trigger = `CREATE /* definition */ -- log changes
+TRIGGER log AFTER INSERT ON notes BEGIN
+  UPDATE notes SET body=CASE WHEN body=';' THEN 'END;' ELSE body END;
+  -- END;
+  INSERT INTO audit VALUES('done');
+  /* ; */ END;`
+    const dump = bytes(`BEGIN TRANSACTION;-- ignored ;
+/* multiline ;
+*/ INSERT INTO __turso_internal_meta VALUES(';
+more');
+${insert}${trigger}
+UPDATE __turso_internal_meta SET v=1;COMMIT;`)
+    const statements: string[] = []
+    await streamTursoSqlStatements(
+      Array.from(dump, (byte) => Uint8Array.of(byte)),
+      (statement) => statements.push(statement),
+    )
+    expect(statements).toEqual([
+      "BEGIN TRANSACTION;",
+      insert,
+      trigger,
+      "COMMIT;",
+    ])
   })
 
   it("filters Turso internal objects without filtering user values", () => {

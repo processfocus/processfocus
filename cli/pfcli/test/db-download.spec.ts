@@ -212,6 +212,7 @@ describe("pfcli db download", () => {
     "expired",
     "environment",
     "environment by ID",
+    "wrong prefix",
   ])(
     "verifies masked transfers before replacing output: %s",
     async (reason) => {
@@ -241,7 +242,7 @@ describe("pfcli db download", () => {
           ? "0000-0000-0003"
           : "0000-0000-0002"
       const env = reason.startsWith("environment") ? "dev" : "prd"
-      const url = `https://store.example.test/verified/${projectNumber}/${env}/${"c".repeat(64)}/${requestId}.sqlite?signature=secret`
+      const url = `https://store.example.test/${reason === "wrong prefix" ? "other" : "masked-downloads"}/verified/${projectNumber}/${env}/${"c".repeat(64)}/${requestId}.sqlite?signature=secret`
       let retrieved = false
       const backend = createGraphqlFetch(() =>
         graphqlResponse({
@@ -310,7 +311,10 @@ describe("pfcli db download", () => {
         expect(result.output).toContain("Masked transfer failed")
       expect(result.status).not.toBe(0)
       expect(retrieved).toBe(
-        !persisted && reason !== "expired" && !reason.startsWith("environment"),
+        !persisted &&
+          reason !== "wrong prefix" &&
+          reason !== "expired" &&
+          !reason.startsWith("environment"),
       )
       if (reason === "validation")
         expect(result.output).toContain("foreign_key_check")

@@ -8,7 +8,7 @@
     "@processfocus/cloud-deploy": "workspace:*",
     "@processfocus/runtime": "workspace:*",
     "@tursodatabase/database": "0.8.4",
-    "effect": "4.1.7"
+    "effect": "4.2.1"
   },
   "exports": {
     ".": {

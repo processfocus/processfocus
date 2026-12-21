@@ -120,28 +120,37 @@ type SqlLexicalState =
   | "blockComment"
   | "bracketIdentifier"
   | "doubleQuotedIdentifier"
+  | "lineComment"
   | "normal"
   | "singleQuotedString"
 
 interface SqlLineScan {
   readonly state: SqlLexicalState
-  readonly statementTerminated: boolean
+  readonly statementEnd: number | undefined
 }
 
 const scanSqlLine = (
   line: string,
   initialState: SqlLexicalState,
+  start = 0,
+  endOfLine = true,
 ): SqlLineScan => {
   let state = initialState
 
-  for (let index = 0; index < line.length; index += 1) {
+  for (let index = start; index < line.length; index += 1) {
     const character = line[index]
     const next = line[index + 1]
 
     switch (state) {
+      case "lineComment":
+        return {
+          state: endOfLine ? "normal" : "lineComment",
+          statementEnd: undefined,
+        }
       case "normal":
         if (character === "-" && next === "-") {
-          return { state, statementTerminated: false }
+          state = "lineComment"
+          break
         }
         if (character === "/" && next === "*") {
           state = "blockComment"
@@ -155,7 +164,7 @@ const scanSqlLine = (
         } else if (character === "[") {
           state = "bracketIdentifier"
         } else if (character === ";") {
-          return { state: "normal", statementTerminated: true }
+          return { state: "normal", statementEnd: index + 1 }
         }
         break
       case "singleQuotedString":
@@ -193,7 +202,84 @@ const scanSqlLine = (
     }
   }
 
-  return { state, statementTerminated: false }
+  return { state, statementEnd: undefined }
+}
+
+// Inspect only the start of each semicolon-delimited fragment. In a trigger,
+// SQLite requires a separate END; after the last body statement (so a CASE
+// expression ending in END does not close the trigger).
+const trivia = /(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)/u.source
+const leadingTrivia = new RegExp(`^${trivia}*`, "u")
+const triggerStart = new RegExp(
+  String.raw`^CREATE${trivia}+(?:TEMP(?:ORARY)?${trivia}+)?TRIGGER\b`,
+  "iu",
+)
+const triggerEnd = /^END\b/iu
+
+/** Emit complete user statements without buffering a whole multi-statement line. */
+export const streamTursoSqlStatements = async (
+  chunks: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+  emit: (statement: string) => void,
+): Promise<void> => {
+  const decoder = new TextDecoder("utf-8", { fatal: true })
+  let state: SqlLexicalState = "normal"
+  let fragment = ""
+  let trigger = ""
+
+  const consumeLine = (line: string, endOfLine = true) => {
+    let start = 0
+    while (start < line.length) {
+      const scan = scanSqlLine(line, state, start, endOfLine)
+      state = scan.state
+      if (scan.statementEnd === undefined) {
+        fragment += line.slice(start)
+        return
+      }
+      fragment += line.slice(start, scan.statementEnd)
+      start = scan.statementEnd
+      const sql = fragment.replace(leadingTrivia, "")
+      if (trigger) {
+        trigger += fragment
+        if (triggerEnd.test(sql)) {
+          emit(trigger)
+          trigger = ""
+        }
+      } else if (triggerStart.test(sql)) {
+        trigger = sql
+      } else if (!isTursoInternalSchemaOrMutationStatement(sql)) {
+        emit(sql)
+      }
+      fragment = ""
+    }
+  }
+
+  let pending = ""
+  for await (const chunk of chunks) {
+    const text = decoder.decode(chunk, { stream: true })
+    let start = 0
+    for (
+      let end = text.indexOf("\n");
+      end !== -1;
+      end = text.indexOf("\n", start)
+    ) {
+      consumeLine(pending + text.slice(start, end + 1))
+      pending = ""
+      start = end + 1
+    }
+    // A semicolon cannot bisect a two-character quote or comment delimiter.
+    // The scanner decides whether it actually ends a statement.
+    const lastSemicolon = text.lastIndexOf(";")
+    if (lastSemicolon >= start) {
+      consumeLine(pending + text.slice(start, lastSemicolon + 1), false)
+      pending = ""
+      start = lastSemicolon + 1
+    }
+    pending += text.slice(start)
+  }
+  consumeLine(pending + decoder.decode())
+  if (trigger || fragment.replace(leadingTrivia, "").trim()) {
+    throw new Error("Incomplete Turso dump statement")
+  }
 }
 
 /**
@@ -210,7 +296,7 @@ export const filterTursoInternalStatements = (sql: string): string => {
     if (skippingStatement) {
       const scan = scanSqlLine(line, lexicalState)
       lexicalState = scan.state
-      if (scan.statementTerminated) {
+      if (scan.statementEnd !== undefined) {
         skippingStatement = false
         lexicalState = "normal"
       }
@@ -223,7 +309,7 @@ export const filterTursoInternalStatements = (sql: string): string => {
     ) {
       const scan = scanSqlLine(line, lexicalState)
       lexicalState = scan.state
-      if (!scan.statementTerminated) {
+      if (scan.statementEnd === undefined) {
         skippingStatement = true
       } else {
         lexicalState = "normal"

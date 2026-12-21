@@ -6,10 +6,12 @@ import type {
   AuthorizationCall,
   CedarValueJson,
   EntityJson,
+  PolicyJson,
   TypeAndId,
 } from "@cedar-policy/cedar-wasm"
 import {
   policySetTextToParts,
+  policyToJson,
   preparsePolicySet,
   preparseSchema,
   statefulIsAuthorized,
@@ -67,6 +69,51 @@ const formatLocalTimeAsUtc = (date: Date): string => {
 const roleRef = (path: string) => uid("PF::Role", path)
 const orgUnitRef = (id: string) => uid("PF::OrgUnit", id)
 
+const exactEntity = (scope: PolicyJson["principal"] | PolicyJson["action"]) => {
+  if (scope.op !== "==" || !("entity" in scope)) return
+  return "__entity" in scope.entity ? scope.entity.__entity : scope.entity
+}
+
+// Read the exact bindings from the combined policies. The operator's manual
+// process catalogue can omit a scheduled Step that only the trigger may start.
+export const scheduledStartRequests = (
+  policies: string,
+  step: AuthorizationEvalInput["entity"],
+): AuthorizationEvalInput[] => {
+  if (!step || !policies.includes("cron:")) return []
+  const parts = policySetTextToParts(policies)
+  if (parts.type === "failure") return []
+  const requests = new Map<string, AuthorizationEvalInput>()
+  for (const text of parts.policies) {
+    if (!text.includes("cron:")) continue
+    const parsed = policyToJson(text)
+    if (parsed.type !== "success" || parsed.json.effect !== "permit") continue
+    const principal = exactEntity(parsed.json.principal)
+    const action = exactEntity(parsed.json.action)
+    const resource = exactEntity(parsed.json.resource)
+    if (
+      principal?.type !== "PF::Trigger" ||
+      action?.type !== "PF::Action" ||
+      action.id !== "complete" ||
+      resource?.type !== "PF::Step"
+    )
+      continue
+    const processPath = resource.id.slice(0, resource.id.lastIndexOf("/"))
+    if (principal.id !== `cron:${encodeURIComponent(processPath)}`) continue
+    requests.set(principal.id, {
+      principal,
+      action: action.id,
+      resource,
+      processPath,
+      roles: [],
+      orgUnitId: "",
+      entity: step,
+      attrValues: { startsProcess: true, embedded: false },
+    })
+  }
+  return [...requests.values()]
+}
+
 const buildEntities = (input: AuthorizationEvalInput): EntityJson[] => {
   const entities: EntityJson[] = []
   const principalUid = uid(input.principal.type, input.principal.id)
@@ -103,6 +150,8 @@ const buildEntities = (input: AuthorizationEvalInput): EntityJson[] => {
       },
       parents: [],
     })
+  } else if (input.principal.type === "PF::Trigger") {
+    entities.push({ uid: principalUid, attrs: {}, parents: [] })
   } else if (input.principal.type === "PF::PublicLink") {
     entities.push({
       uid: principalUid,

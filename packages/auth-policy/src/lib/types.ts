@@ -347,11 +347,6 @@ export interface CompletionContext {
   readonly assignedToProviderUserEmail?: string | null | undefined
 }
 
-/** Evidence from the resolved process model, not from a field tag or caller. */
-export interface CronStartContext {
-  readonly cronStart: true
-}
-
 /**
  * Execution resource for authorization checks (view action)
  * Contains the provider user who started the execution, the process,

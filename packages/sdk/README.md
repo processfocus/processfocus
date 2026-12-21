@@ -33,7 +33,8 @@ test -f package.json || printf '%s\n' '{"name":"@my-org/pf","private":true,"type
 ```
 
 For SDK-only use, install `processfocus` and its React peer. If your code
-imports `effect`, add the version in `node_modules/processfocus/package.json`:
+imports `effect`, match the version printed by
+`bun -p 'require("processfocus/package.json").dependencies.effect'`:
 
 ```sh
 bun add processfocus react@^19.3.1
@@ -48,7 +49,7 @@ Match the Effect version used by the SDK.
 ```sh
 PF_VERSION=$(bun pm view processfocus version)
 bun add --exact processfocus@"$PF_VERSION" @processfocus/runtime-local@"$PF_VERSION"
-bun add --exact @processfocus/runtime@"$PF_VERSION" effect@4.1.7 react@19.3.1 \
+bun add --exact @processfocus/runtime@"$PF_VERSION" effect@4.2.1 react@19.3.1 \
   @tursodatabase/database@0.8.4 @tursodatabase/serverless@1.4.1 \
   @tursodatabase/sync@0.8.4 @cedar-policy/cedar-wasm@^4.15.0
 bun add --dev --exact @processfocus/cli@"$PF_VERSION"
@@ -62,6 +63,29 @@ copy the [delivery process](./examples/delivery-process.ts) and its
 ```ts
 export { org } from "./delivery-process.js"
 ```
+
+#### Configure your coding agent
+
+From `apps/pf`, run:
+
+```sh
+bunx --package @processfocus/cli pfcli agents init
+```
+
+With the CLI installed locally, use `bun run pfcli agents init`. This creates
+the same `AGENTS.md` as `pfcli init` or appends the missing `## Process Focus`
+section. An existing section stays unchanged.
+
+For manual SDK-only setup, copy the template without overwriting an existing file:
+
+```sh
+cp -n "$(bun -p 'require.resolve("processfocus/templates/AGENTS.md")')" AGENTS.md
+```
+
+If `apps/pf/AGENTS.md` already exists, merge the
+[Process Focus section](./templates/AGENTS.md) into it once. Commit the
+file with the app. It points agents to the installed SDK's guide and
+examples, so they follow SDK upgrades even when Bun hoists the package.
 
 ### Running a project
 

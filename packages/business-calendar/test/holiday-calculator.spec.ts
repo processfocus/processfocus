@@ -1,9 +1,9 @@
-import { Cause, DateTime, Effect, Option } from "effect"
+import { Cause, DateTime, Effect, Equal, Option, Schema } from "effect"
+import { it } from "@pf/bun-test"
 import {
-  Friday,
+  DayOfWeek,
   Monday,
-  type Month,
-  Thursday,
+  Month,
   easterRelativeHoliday,
   fixedHoliday,
   lastWeekdayHoliday,
@@ -16,7 +16,7 @@ import {
   getLastWeekdayOfMonth,
   getNthWeekdayOfMonth,
 } from "../src/lib/holiday-calculator.js"
-import { describe, expect, it } from "bun:test"
+import { describe, expect } from "bun:test"
 
 describe("calculateEasterSunday", () => {
   it("should calculate Easter 2024 correctly", () => {
@@ -74,74 +74,54 @@ describe("calculateEasterSunday", () => {
   })
 })
 
-describe("getNthWeekdayOfMonth", () => {
-  it("should find the 3rd Monday of January 2024 (MLK Day)", () => {
-    const date = Effect.runSync(
-      getNthWeekdayOfMonth(2024, 1 as Month, Monday, 3),
-    )
-    expect(date).toBeDefined()
-    const parts = DateTime.toParts(date!)
-    expect(parts.year).toBe(2024)
-    expect(parts.month).toBe(1)
-    expect(parts.day).toBe(15)
-    expect(parts.weekDay).toBe(1) // Monday
-  })
-
-  it("should find the 4th Thursday of November 2024 (Thanksgiving)", () => {
-    const date = Effect.runSync(
-      getNthWeekdayOfMonth(2024, 11 as Month, Thursday, 4),
-    )
-    expect(date).toBeDefined()
-    const parts = DateTime.toParts(date!)
-    expect(parts.year).toBe(2024)
-    expect(parts.month).toBe(11)
-    expect(parts.day).toBe(28)
-    expect(parts.weekDay).toBe(4) // Thursday
-  })
-
-  it("should return undefined if the nth occurrence doesn't exist", () => {
-    // 5th Monday of February 2024 doesn't exist
-    const date = Effect.runSync(
-      getNthWeekdayOfMonth(2024, 2 as Month, Monday, 5),
-    )
-    expect(date).toBeUndefined()
-  })
-
-  it("should fail for invalid years", () => {
-    const result = Effect.runSyncExit(
-      getNthWeekdayOfMonth(1500, 1 as Month, Monday, 3),
-    )
-    expect(result._tag).toBe("Failure")
-  })
+it("February 2024 has no fifth Monday despite the leap day", () => {
+  expect(
+    Effect.runSync(getNthWeekdayOfMonth(2024, Month.make(2), Monday, 5)),
+  ).toBeUndefined()
 })
 
-describe("getLastWeekdayOfMonth", () => {
-  it("should find the last Monday of May 2024 (Memorial Day)", () => {
-    const date = Effect.runSync(getLastWeekdayOfMonth(2024, 5 as Month, Monday))
-    const parts = DateTime.toParts(date)
-    expect(parts.year).toBe(2024)
-    expect(parts.month).toBe(5)
-    expect(parts.day).toBe(27)
-    expect(parts.weekDay).toBe(1) // Monday
-  })
+it.effect.prop(
+  "finds the nth and last occurrences of a weekday in a UTC month",
+  [
+    Schema.Int.check(Schema.isBetween({ minimum: 1583, maximum: 9999 })),
+    Month,
+    DayOfWeek,
+  ],
+  ([year, month, weekday]) =>
+    Effect.gen(function* () {
+      // Enumerate the month independently of the calculators' week offsets.
+      const first = DateTime.makeUnsafe({ year, month, day: 1 })
+      const days = DateTime.toPartsUtc(DateTime.endOf(first, "month")).day
+      const matches = Array.from({ length: days }, (_, i) =>
+        DateTime.makeUnsafe({ year, month, day: i + 1 }),
+      ).filter((date) => DateTime.toPartsUtc(date).weekDay === weekday)
 
-  it("should find the last Friday of December 2024", () => {
-    const date = Effect.runSync(
-      getLastWeekdayOfMonth(2024, 12 as Month, Friday),
-    )
-    const parts = DateTime.toParts(date)
-    expect(parts.year).toBe(2024)
-    expect(parts.month).toBe(12)
-    expect(parts.day).toBe(27)
-    expect(parts.weekDay).toBe(5) // Friday
-  })
+      for (let nth = 1; nth <= 5; nth++) {
+        const actual = yield* getNthWeekdayOfMonth(year, month, weekday, nth)
+        const expected = matches[nth - 1]
+        if (!Equal.equals(actual, expected)) {
+          return yield* Effect.fail({ nth, expected, actual })
+        }
+      }
+      const last = yield* getLastWeekdayOfMonth(year, month, weekday)
+      return Equal.equals(last, matches.at(-1))
+    }),
+  // Preserve Arbitrary.checkEffect’s default size; the shared runner uses 20.
+  { arbitrary: { runs: 1000, size: 10 } },
+)
 
-  it("should fail for invalid years", () => {
-    const result = Effect.runSyncExit(
-      getLastWeekdayOfMonth(1500, 5 as Month, Monday),
-    )
-    expect(result._tag).toBe("Failure")
-  })
+it("getNthWeekdayOfMonth rejects invalid years", () => {
+  const error = Effect.runSync(
+    Effect.flip(getNthWeekdayOfMonth(1500, Month.make(1), Monday, 3)),
+  )
+  expect(error).toBeInstanceOf(InvalidYearError)
+})
+
+it("getLastWeekdayOfMonth rejects invalid years", () => {
+  const error = Effect.runSync(
+    Effect.flip(getLastWeekdayOfMonth(1500, Month.make(5), Monday)),
+  )
+  expect(error).toBeInstanceOf(InvalidYearError)
 })
 
 describe("calculateHolidaysForYear", () => {

@@ -17,15 +17,40 @@ describe("fetchDependentLookupSuggestions", () => {
         const result = await graphql({
           schema: buildSchema(`
             type LookupItem { value: String!, label: String!, searchText: String }
-            input LookupInput { filter: String, schoolId: String! }
-            type Query { schoolClassLookup(input: LookupInput!, limit: Int): [LookupItem!]! }
+            input SchoolClassLookupInput { filter: String, schoolId: String! }
+            type Query { schoolClassLookup(input: SchoolClassLookupInput!, limit: Int, selectedValue: String, todoId: ID): [LookupItem!]! }
           `),
           source: document,
           variableValues: variables,
           rootValue: {
-            schoolClassLookup: () => [
-              { value: "class-1", label: "Class 1", searchText: "eldest" },
-            ],
+            schoolClassLookup: ({
+              input,
+              selectedValue,
+              todoId,
+            }: {
+              input: { schoolId: string }
+              selectedValue?: string
+              todoId?: string
+            }) =>
+              selectedValue
+                ? todoId === "todo-1" &&
+                  input.schoolId === "school-1" &&
+                  selectedValue === "class-25"
+                  ? [
+                      {
+                        value: selectedValue,
+                        label: "Evening",
+                        searchText: null,
+                      },
+                    ]
+                  : []
+                : [
+                    {
+                      value: "class-1",
+                      label: "Class 1",
+                      searchText: "eldest",
+                    },
+                  ],
           },
         })
         if (result.errors) throw result.errors[0]
@@ -48,6 +73,13 @@ describe("fetchDependentLookupSuggestions", () => {
       schoolId: "school-1",
       limit: 20,
     })
+    expect(
+      await fetchDependentLookupSuggestions(client, "schoolClassLookup", {
+        input: { schoolId: "school-1" },
+        selectedValue: "class-25",
+        todoId: "todo-1",
+      }),
+    ).toEqual([{ value: "class-25", label: "Evening" }])
   })
 
   test("omits optional limit when it is not provided", async () => {

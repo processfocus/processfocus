@@ -1,5 +1,8 @@
 # SDK authoring examples
 
+For runnable Lists, Form Rules, lookups, approvals and storage examples,
+see the [application authoring guide](./authoring/README.md).
+
 The source-available Process Focus authoring package for organisations,
 processes, forms, authentication configuration, business calendars, frontend
 manifests, and plugin declarations.
@@ -216,3 +219,17 @@ forbid (
 
 Reloading the local Organisation or rebuilding the hosted bundle replaces
 the generated permits. Removing a registration removes its grant.
+
+### Scheduled starts
+
+Set `cron` on a Process with one starting System Step. For example,
+`cron: { type: "daily", at: { hour: 8, minute: 0 } }` registers a daily
+start. Process Focus reserves the trigger type `cron` and derives the name
+with `encodeURIComponent` on the full process path. For `/operations/sync`,
+the principal is `PF::Trigger::"cron:%2Foperations%2Fsync"`. It receives
+the same start-only permit as the trigger above.
+
+Manual GraphQL starts run as the caller and require their own `complete`
+permission on the starting Step. Before upgrading, migrate any cron field
+permits and forbids to Step policies and rebuild the organisation. See
+[scheduled start policies](https://processfocus.com/docs/reference/authorisation/cedar-policies/#scheduled-starts).

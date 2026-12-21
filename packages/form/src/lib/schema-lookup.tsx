@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import type { FormRequestData } from "@pf/form-schema"
 import {
   LookupField,
@@ -76,6 +76,13 @@ export function SchemaLookup({
     }
   }, [dependencyKey, control, emptyValue, onUnmatchedChange])
   const queryName = binding?.dependencies.length ? binding.queryName : undefined
+  const resolveSelection = useMemo(() => {
+    const resolve = lookup.resolveSelection
+    // The selected-ID endpoint is independent of search. It cannot authorize
+    // dependent choices without their parents, and free text is not an ID.
+    if (!resolve || allowFreeText || queryName || unavailable) return
+    return (value: string) => resolve(stepPath, field, value, options)
+  }, [lookup, allowFreeText, queryName, unavailable, stepPath, field, options])
   useEffect(() => {
     if (unavailable) return
     let active = true
@@ -117,6 +124,7 @@ export function SchemaLookup({
       emptyMessage={emptyMessage}
       readOnly={unavailable}
       allowFreeText={allowFreeText}
+      resolveSelection={resolveSelection}
       {...result}
       onSearch={(value) => {
         setResult({ items: [], loading: true })

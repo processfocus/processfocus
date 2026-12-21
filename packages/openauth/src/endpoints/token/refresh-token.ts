@@ -3,8 +3,9 @@
  * @packageDocumentation
  */
 
-import { Clock, Effect, Result } from "effect"
+import { Clock, Effect, Result, Schema } from "effect"
 import type { HttpServerRequest, HttpServerResponse } from "effect/http"
+import { refreshTokenParts } from "../../request"
 import { errorJson, noStoreJson, sessionValidationError } from "../../response"
 import { IssuerCallbacks } from "../../services/callbacks"
 import type { ClientRegistryService } from "../../services/client-registry"
@@ -26,6 +27,13 @@ import {
 import { generateTokens } from "../_internal/token-generation"
 import type { MissingHostError, OAuthEndpointError } from "../errors"
 import { InvariantViolationError } from "../errors"
+
+const RefreshToken = Schema.Struct({
+  grant_type: Schema.Literal("refresh_token"),
+  refresh_token: Schema.NonEmptyString,
+  scope: Schema.optional(Schema.String),
+  resource: Schema.optional(Schema.String),
+})
 
 /**
  * Handle grant_type=refresh_token
@@ -53,10 +61,10 @@ export const handleRefreshTokenGrant = (
     const cookieAuth = yield* CookieAuthService
     const callbacks = yield* IssuerCallbacks
 
-    const refreshToken = form.get("refresh_token")
-    if (!refreshToken) {
-      return yield* errorJson("invalid_request", "Missing refresh_token", 400)
-    }
+    const decoded = Schema.decodeUnknownResult(RefreshToken)(Object.fromEntries(form))
+    if (Result.isFailure(decoded))
+      return yield* errorJson("invalid_request", "Invalid refresh token request", 400)
+    const { refresh_token: refreshToken, scope: requestedScope, resource: requestedResource } = decoded.success
 
     const authResult = yield* authenticateClient(form).pipe(
       Effect.catchTag("@pf/openauth/ClientAuthError", (error) =>
@@ -70,10 +78,10 @@ export const handleRefreshTokenGrant = (
 
     const { client } = authResult
 
-    const splits = refreshToken.split(":")
-    const token = splits.pop()!
-    const subject = splits.join(":")
-    const key = ["oauth:refresh", subject, token]
+    const parts = refreshTokenParts(refreshToken)
+    if (!parts) return yield* errorJson("invalid_grant", "Refresh token has been used or expired", 400)
+    const { subject, secret } = parts
+    const key = ["oauth:refresh", subject, secret]
 
     let payload = yield* Storage.get<{
       type: string
@@ -109,10 +117,8 @@ export const handleRefreshTokenGrant = (
     }
 
     const now = yield* Clock.currentTimeMillis
-    const requestedResource = form.get("resource")
     if (payload.resource && requestedResource !== undefined && requestedResource !== payload.resource)
       return yield* errorJson("invalid_target", "Resource mismatch", 400)
-    const requestedScope = form.get("scope")
     if (payload.scope && requestedScope !== undefined && requestedScope !== payload.scope)
       return yield* errorJson("invalid_scope", "Scope mismatch", 400)
     // A resource-bound grant retains its original scope on every renewal.

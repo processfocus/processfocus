@@ -17,7 +17,7 @@
   ],
   "references": [
     {
-      "path": "../../packages/sdk"
+      "path": "../../packages/sdk/tsconfig.lib.json"
     },
     {
       "path": "../../packages/runtime/tsconfig.lib.json"

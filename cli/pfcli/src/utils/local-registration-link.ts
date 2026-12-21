@@ -49,7 +49,18 @@ export const localRegistrationLinkInput = (options: {
   }
 }
 
-export const makeLocalRegistrationLinkLayer = (databasePath: string) =>
+export const makeLocalRegistrationLinkLayer = (
+  databasePath: string,
+): Layer.Layer<
+  Layer.Success<
+    | typeof SqliteSettingsQueriesLive
+    | typeof SqliteAuthenticationDatabaseLive
+    | typeof SqliteOpenAuthStorageServiceLive
+    | typeof TypedSqliteDrizzleLayer
+    | ReturnType<typeof makePfcliSqlClientLayer>
+  >,
+  Layer.Error<ReturnType<typeof makePfcliSqlClientLayer>>
+> =>
   Layer.mergeAll(
     SqliteSettingsQueriesLive,
     SqliteAuthenticationDatabaseLive,

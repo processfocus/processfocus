@@ -42,12 +42,28 @@ const UserDetailsTest = Layer.succeed(UserDetails, {
 
 const RequestTimeTest = Layer.succeed(RequestTime, fixedRequestTime)
 
-const SqliteBaseDbLayer = Layer.provideMerge(
-  SqliteDbOperationsLive,
-  SqliteDatabaseTest,
-)
+type SqliteBaseProvided = Layer.Success<
+  typeof SqliteDbOperationsLive | typeof SqliteDatabaseTest
+>
 
-const SqliteOperationLayer = Layer.provideMerge(
+const SqliteBaseDbLayer: Layer.Layer<
+  SqliteBaseProvided,
+  Layer.Error<typeof SqliteDatabaseTest>
+> = Layer.provideMerge(SqliteDbOperationsLive, SqliteDatabaseTest)
+
+type SqliteOperationProvided =
+  | SqliteBaseProvided
+  | Layer.Success<
+      | typeof SqliteGraphqlDbOperationsLive
+      | typeof SqliteScheduledFlowOperationsLive
+      | typeof SqliteFlowExecutionOperationsLive
+      | typeof SqliteCompletedJobOperationsLive
+    >
+
+const SqliteOperationLayer: Layer.Layer<
+  SqliteOperationProvided,
+  Layer.Error<typeof SqliteDatabaseTest>
+> = Layer.provideMerge(
   Layer.mergeAll(
     SqliteGraphqlDbOperationsLive,
     SqliteScheduledFlowOperationsLive,
@@ -58,8 +74,7 @@ const SqliteOperationLayer = Layer.provideMerge(
 )
 
 type SqliteRequirements =
-  | Layer.Success<typeof SqliteBaseDbLayer>
-  | Layer.Success<typeof SqliteOperationLayer>
+  | SqliteOperationProvided
   | Layer.Success<typeof RequestTimeTest>
   | Layer.Success<typeof UserDetailsTest>
 

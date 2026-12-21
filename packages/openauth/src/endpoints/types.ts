@@ -3,7 +3,7 @@
  * @packageDocumentation
  */
 
-import type { Effect } from "effect"
+import { type Effect, Option, Schema } from "effect"
 import type { HttpBody, HttpServerRequest, HttpServerResponse } from "effect/http"
 import type {
   KeyManagementService,
@@ -39,24 +39,26 @@ export interface NormalizedClient {
 /**
  * Stored authorization state during OAuth flow.
  */
-export interface AuthorizationState {
-  readonly redirect_uri: string
-  readonly response_type: string
-  readonly state: string | undefined
-  readonly client_id: string
-  readonly audience: string | undefined
-  readonly googleRevalidationSubject?: string
-  readonly google?: {
-    readonly configuration: string
-    readonly transactionId: string
-  }
-  readonly pkce:
-    | {
-        readonly challenge: string
-        readonly method: "S256"
-      }
-    | undefined
-}
+const AuthorizationCookie = Schema.Struct({
+  redirect_uri: Schema.String.check(Schema.makeFilter((uri) => URL.canParse(uri))),
+  response_type: Schema.Literal("code"),
+  state: Schema.optional(Schema.String),
+  client_id: Schema.NonEmptyString,
+  audience: Schema.optional(Schema.String),
+  googleRevalidationSubject: Schema.optional(Schema.NonEmptyString),
+  google: Schema.optional(Schema.Struct({
+    configuration: Schema.NonEmptyString,
+    transactionId: Schema.NonEmptyString,
+  })),
+  pkce: Schema.optional(Schema.Struct({
+    challenge: Schema.NonEmptyString,
+    method: Schema.Literal("S256"),
+  })),
+})
+
+export type AuthorizationState = typeof AuthorizationCookie.Type
+export const decodeAuthorizationState = (value: unknown): AuthorizationState | undefined =>
+  Option.getOrUndefined(Schema.decodeUnknownOption(AuthorizationCookie)(value))
 
 /**
  * Input for the onRefreshScope callback.

@@ -676,6 +676,26 @@ describe("auth-server Google verified human identity", () => {
         const google = new URL(providerResponse.headers.get("location")!)
         const state = google.searchParams.get("state")!
         const both = `${authorization}; ${provider}`
+        for (const method of ["GET", "POST"]) {
+          const url = new URL(google.searchParams.get("redirect_uri")!)
+          const params = new URLSearchParams({ state })
+          params.append("state", "private-duplicate")
+          if (method === "GET") url.search = params.toString()
+          const response = yield* Effect.promise(() =>
+            auth.request(url, {
+              method,
+              headers: { cookie: both },
+              ...(method === "POST" && { body: params }),
+            }),
+          )
+          expect(response.status).toBe(302)
+          const target = new URL(response.headers.get("location")!)
+          expect(target.origin + target.pathname).toBe(REDIRECT_URI)
+          expect(target.searchParams.get("state")).toBe(challenge.state)
+          expect(target.searchParams.get("error")).toBe("invalid_request")
+          expect(response.headers.get("set-cookie")).toContain("authorization=")
+          expect(response.headers.get("set-cookie")).toContain("Max-Age=0")
+        }
         for (const [cookie, query, reason, error] of [
           [authorization, {}, "provider_mismatch", "invalid_request"],
           [provider, {}, "transaction_mismatch", "invalid_request"],
@@ -700,6 +720,12 @@ describe("auth-server Google verified human identity", () => {
           [both, {}, "missing_code", "invalid_request"],
           [
             both,
+            { code: "private-code", error: "access_denied" },
+            "callback_failed",
+            "invalid_request",
+          ],
+          [
+            both,
             { error: "login_required" },
             "provider_error",
             "interaction_required",
@@ -722,7 +748,7 @@ describe("auth-server Google verified human identity", () => {
           )
           const target = new URL(response.headers.get("location")!)
           expect(response.status).toBe(302)
-          if (cookie === provider) {
+          if (cookie === provider || cookie === both) {
             expect(target.searchParams.get("state")).toBe(challenge.state)
             expect(target.origin + target.pathname).toBe(REDIRECT_URI)
           }

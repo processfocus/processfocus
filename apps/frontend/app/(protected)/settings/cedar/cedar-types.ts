@@ -21,6 +21,7 @@ export interface AuthorizationEntityType {
 export interface AuthorizationCedar {
   actions: AuthorizationAction[]
   entities: AuthorizationEntityType[]
+  scheduledStarts: AuthorizationEvalInput[]
   policiesText: string
   schemaText: string
   loadError: string | null
@@ -57,7 +58,8 @@ export interface HandbookPicture {
 interface HandbookNavItem {
   id: string
   label: string
-  group: "Roles" | "Service accounts" | "Public"
+  group: "Roles" | "Service accounts" | "Public" | "Trigger start"
+  trigger?: { step: string; decision: AuthorizationEvalResult["decision"] }
 }
 
 export interface HandbookData {

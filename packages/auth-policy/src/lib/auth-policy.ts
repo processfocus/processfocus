@@ -5,7 +5,6 @@ import type { AuthorizationError } from "./errors"
 import type {
   AnonymousPagePrincipal,
   CompletionContext,
-  CronStartContext,
   DelegationIssuanceContext,
   DelegationPrincipalType,
   ExecutionResource,
@@ -70,7 +69,7 @@ export class AuthorizationService extends Context.Service<
         | AnonymousPagePrincipal
         | TriggerPrincipal,
       resource: StepResource,
-      context?: CompletionContext | CronStartContext,
+      context?: CompletionContext,
     ) => Effect.Effect<boolean, AuthorizationError, RequestTime>
 
     /** Read public start-form data without granting access to Todo state. */

@@ -73,7 +73,8 @@ const ruleBearingDefinition = (detailsLabel: string) =>
     }),
     (values) => ({ details: { hidden: values.status === true } }),
   )
-const formLoaders: Record<string, (() => Promise<unknown>) | undefined> = {}
+const formLoaders: Record<string, (() => Promise<unknown>) | undefined> =
+  vi.hoisted(() => ({}))
 const startPath = "/operations/example/Start"
 const reviewPath = "/operations/example/Review"
 const selectSchema = (schema: ReturnType<typeof ruleBearingDefinition>) => {

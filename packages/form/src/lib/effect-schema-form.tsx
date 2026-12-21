@@ -4,6 +4,7 @@ import type { StandardSchemaV1 } from "@standard-schema/spec"
 import { getBy, useStore } from "@tanstack/react-form"
 import { Result, Schema, SchemaAST } from "effect"
 import {
+  type ComponentPropsWithoutRef,
   type ReactNode,
   type RefObject,
   useCallback,
@@ -86,6 +87,60 @@ const literalChoices = (ast: SchemaAST.AST): string[] =>
       : []
 
 type SubmissionError = { readonly field: string; readonly message: string }
+
+function emptyNumberValue(
+  optional: boolean | undefined,
+  members: readonly SchemaAST.AST[],
+): "" | null | undefined {
+  if (optional || members.some((member) => member._tag === "Undefined"))
+    return undefined
+  return members.some((member) => member._tag === "Null") ? null : ""
+}
+
+// Keep the spelling in the editor (including "5." and "5.00"). Only fields
+// whose *encoded* type is a number should supply numbers to rules and submit.
+function ScalarInput({
+  value,
+  nativeNumber,
+  emptyValue,
+  onValueChange,
+  ...props
+}: Omit<ComponentPropsWithoutRef<"input">, "value" | "onChange"> & {
+  value: unknown
+  nativeNumber: boolean
+  emptyValue: "" | null | undefined
+  onValueChange: (value: string | number | null | undefined) => void
+}) {
+  const [editing, setEditing] = useState<{ text: string; number: number }>()
+  return (
+    <input
+      {...props}
+      value={
+        editing && editing.number === value
+          ? editing.text
+          : typeof value === "string" || typeof value === "number"
+            ? value
+            : ""
+      }
+      onChange={(event) => {
+        const text = event.target.value
+        if (!nativeNumber) return onValueChange(text)
+        const number = Number(text)
+        if (
+          /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text) &&
+          Number.isFinite(number)
+        ) {
+          setEditing({ text, number })
+          onValueChange(number)
+        } else {
+          // Keep invalid input for schema feedback. A blank must never become 0.
+          setEditing(undefined)
+          onValueChange(text === "" ? emptyValue : text)
+        }
+      }}
+    />
+  )
+}
 
 export function EffectSchemaForm({
   schema,
@@ -820,7 +875,17 @@ export function EffectSchemaForm({
                 ),
               }),
             )(radioAnnotation)
+      const members = encoded._tag === "Union" ? encoded.types : [encoded]
+      const nativeNumber =
+        members.some((member) => member._tag === "Number") &&
+        members.every(
+          (member) =>
+            member._tag === "Number" ||
+            member._tag === "Undefined" ||
+            member._tag === "Null",
+        )
       const numeric =
+        nativeNumber ||
         fieldAnnotation(property.type, FormNumberInput) !== undefined
       const lookup =
         fieldAnnotation(property.type, FormLookupInput) !== undefined
@@ -853,6 +918,7 @@ export function EffectSchemaForm({
       }
       const lookupField = prefix.includes("[") ? String(property.name) : path
       const lookupMetadata = fieldAnnotation(property.type, FormLookupInput)
+      const binding = requestData?.lookups?.[path]
       const emptyMessage =
         typeof lookupMetadata === "object" &&
         lookupMetadata !== null &&
@@ -865,8 +931,10 @@ export function EffectSchemaForm({
         stepPath &&
         typeof lookupMetadata === "object" &&
         lookupMetadata !== null &&
-        "mode" in lookupMetadata &&
-        (lookupMetadata.mode === "server" || lookupMetadata.mode === "local")
+        (binding?.resolvesSelection ||
+          ("mode" in lookupMetadata &&
+            (lookupMetadata.mode === "server" ||
+              lookupMetadata.mode === "local")))
       ) {
         return (
           <form.AppField
@@ -887,9 +955,10 @@ export function EffectSchemaForm({
                 emptyMessage={emptyMessage}
                 disabled={disabled}
                 options={lookupOptions}
-                binding={requestData?.lookups?.[path]}
+                binding={binding}
                 values={values}
                 local={
+                  "mode" in lookupMetadata &&
                   lookupMetadata.mode === "local" &&
                   "maxItems" in lookupMetadata &&
                   typeof lookupMetadata.maxItems === "number"
@@ -950,7 +1019,7 @@ export function EffectSchemaForm({
                   if (unmatched) unmatchedLookups.current.add(path)
                   else unmatchedLookups.current.delete(path)
                 }}
-                binding={requestData?.lookups?.[path]}
+                binding={binding}
                 values={values}
                 options={lookupOptions}
                 label={label}
@@ -1141,7 +1210,7 @@ export function EffectSchemaForm({
                     </label>
                   </div>
                 ) : (
-                  <input
+                  <ScalarInput
                     id={path}
                     name={path}
                     type={email ? "email" : "text"}
@@ -1150,16 +1219,16 @@ export function EffectSchemaForm({
                     aria-required={state?.required}
                     inputMode={numeric ? "decimal" : "text"}
                     className="w-full rounded-md border border-slate-300 bg-transparent px-3 py-2 dark:border-slate-600"
-                    value={
-                      typeof field.state.value === "string" ||
-                      typeof field.state.value === "number"
-                        ? field.state.value
-                        : ""
-                    }
+                    nativeNumber={nativeNumber}
+                    value={field.state.value}
+                    emptyValue={emptyNumberValue(
+                      property.type.context?.isOptional,
+                      members,
+                    )}
                     onBlur={field.handleBlur}
-                    onChange={(event) => {
+                    onValueChange={(value) => {
                       setServerErrors([])
-                      field.handleChange(event.target.value)
+                      field.handleChange(value)
                     }}
                     aria-invalid={errors.length > 0}
                     aria-describedby={`${path}-description ${path}-errors`}

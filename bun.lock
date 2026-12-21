@@ -10,7 +10,7 @@
         "aws-cdk-lib": "^2.278.0",
         "constructs": "^10.8.1",
         "drizzle-orm": "^1.0.0-rc.6",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
         "graphology": "^0.26.0",
         "graphology-types": "^0.24.8",
         "knip": "6.49.0",
@@ -27,9 +27,10 @@
         "@nx/vite": "24.1.0",
         "@nx/vitest": "24.1.0",
         "@opentelemetry/api": "^1.10.0",
-        "@opentelemetry/exporter-trace-otlp-http": "0.223.2",
-        "@opentelemetry/resources": "^2.12.1",
-        "@opentelemetry/sdk-trace-base": "^2.12.1",
+        "@opentelemetry/exporter-trace-otlp-http": "0.302.0",
+        "@opentelemetry/resources": "3.1.2",
+        "@opentelemetry/sdk-trace": "3.1.2",
+        "@pf/aws-common": "workspace:*",
         "@pf/openauth": "workspace:*",
         "@playwright/test": "^1.65.2",
         "@swc-node/register": "1.12.1",
@@ -37,12 +38,11 @@
         "@swc/core": "1.16.22",
         "@swc/helpers": "0.5.24",
         "@tursodatabase/database": "0.8.4",
-        "@types/bun": "^1.4.5",
+        "@types/bun": "^1.5.0",
         "@types/jsdom": "^30.0.0",
         "@types/node": "^26.6.11",
         "@types/react": "^19.3.3",
         "@types/react-dom": "^19.3.0",
-        "@typescript/native-preview": "^7.0.0-dev.20260707.2",
         "@vitest/coverage-v8": "5.1.2",
         "@vitest/ui": "5.1.2",
         "esbuild": "^0.28.2",
@@ -65,15 +65,15 @@
       "dependencies": {
         "@aws-sdk/client-ssm": "^3.1183.0",
         "@cedar-policy/cedar-wasm": "^4.15.0",
-        "@effect/opentelemetry": "4.1.7",
+        "@effect/opentelemetry": "4.2.1",
         "@graphql-typed-document-node/core": "^3.2.0",
         "@modelcontextprotocol/sdk": "1.32.2",
         "@opentelemetry/api": "^1.10.0",
-        "@opentelemetry/context-async-hooks": "^2.12.1",
-        "@opentelemetry/core": "^2.12.1",
-        "@opentelemetry/exporter-trace-otlp-http": "0.223.2",
-        "@opentelemetry/resources": "^2.12.1",
-        "@opentelemetry/sdk-trace-base": "^2.12.1",
+        "@opentelemetry/context-async-hooks": "3.1.2",
+        "@opentelemetry/core": "3.1.2",
+        "@opentelemetry/exporter-trace-otlp-http": "0.302.0",
+        "@opentelemetry/resources": "3.1.2",
+        "@opentelemetry/sdk-trace": "3.1.2",
         "@pf/auth-local-cedar": "workspace:*",
         "@pf/auth-policy": "workspace:*",
         "@pf/auth-session": "workspace:*",
@@ -109,7 +109,7 @@
         "clsx": "^2.1.1",
         "date-fns": "^4.4.0",
         "dompurify": "^3.5.0",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
         "graphql": "^17.1.0",
         "graphql-request": "^7.4.0",
         "i18next": "^27.2.10",
@@ -141,7 +141,7 @@
       "dependencies": {
         "@pf/auth-session": "workspace:*",
         "@pf/frontend-endpoints": "workspace:*",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
       "devDependencies": {
         "@next/playwright": "16.4.6",
@@ -159,7 +159,7 @@
         "@pf/graphql-schema": "workspace:*",
         "@pf/realtime-client": "workspace:*",
         "@types/ws": "^8.18.2",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
         "graphql": "^17.1.0",
         "graphql-ws": "^6.4.3",
         "jose": "^6.2.19",
@@ -174,36 +174,36 @@
       },
       "dependencies": {
         "@pf/rxdb-collections": "*",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "cli/generate-triggers": {
       "name": "@pf/generate-triggers",
       "version": "0.0.1",
       "dependencies": {
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "cli/pfcli": {
       "name": "@processfocus/cli",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "bin": {
         "pfcli": "./dist/main.mjs",
       },
       "dependencies": {
         "@cedar-policy/cedar-wasm": "^4.15.0",
         "@processfocus/cloud-deploy": "workspace:*",
-        "@processfocus/hosting-contract": "0.4.0",
-        "@processfocus/runtime": "0.4.0",
+        "@processfocus/hosting-contract": "0.5.0",
+        "@processfocus/runtime": "0.5.0",
         "@tursodatabase/database": "0.8.4",
         "@tursodatabase/serverless": "1.4.1",
         "@tursodatabase/sync": "0.8.4",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
         "open": "11.0.4",
-        "processfocus": "0.4.0",
+        "processfocus": "0.5.0",
       },
       "devDependencies": {
-        "@effect/platform-node": "4.1.7",
+        "@effect/platform-node": "4.2.1",
         "@pf/audit": "workspace:*",
         "@pf/auth-api": "workspace:*",
         "@pf/auth-config": "workspace:*",
@@ -235,15 +235,15 @@
     },
     "cli/pforg": {
       "name": "@processfocus/pforg",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "bin": {
         "pforg": "./dist/main.mjs",
       },
       "dependencies": {
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
       "devDependencies": {
-        "@effect/platform-node": "4.1.7",
+        "@effect/platform-node": "4.2.1",
         "typescript": "^7.1.2",
         "usage-spec-effect": "1.0.0",
       },
@@ -258,7 +258,7 @@
         "@pf/xplain-ddl": "*",
         "@theothergothamdev/pluralize-ts": "^1.1.0",
         "drizzle-orm": "^1.0.0-rc.6",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
       "devDependencies": {
         "@pf/service-drizzle-sqlite": "*",
@@ -287,7 +287,7 @@
         "@tursodatabase/database": "0.8.4",
         "@tursodatabase/serverless": "1.4.1",
         "drizzle-orm": "^1.0.0-rc.6",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
         "ulidx": "^2.4.1",
       },
       "devDependencies": {
@@ -304,21 +304,21 @@
         "@processfocus/cloud-deploy": "workspace:*",
         "@processfocus/runtime": "workspace:*",
         "@tursodatabase/database": "0.8.4",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "packages/audit": {
       "name": "@pf/audit",
       "version": "0.0.1",
       "dependencies": {
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "packages/auth-api": {
       "name": "@pf/auth-api",
       "version": "0.0.1",
       "dependencies": {
-        "@opentelemetry/core": "2.12.0",
+        "@opentelemetry/core": "3.1.2",
         "@pf/audit": "workspace:*",
         "@pf/auth-config": "workspace:*",
         "@pf/auth-policy": "workspace:*",
@@ -327,18 +327,21 @@
         "@pf/delegation": "workspace:*",
         "@pf/openauth": "workspace:*",
         "@pf/request-time": "workspace:*",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
         "jose": "^6.2.19",
+      },
+      "devDependencies": {
+        "@pf/bun-test": "workspace:*",
       },
     },
     "packages/auth-config": {
       "name": "@pf/auth-config",
       "version": "0.0.1",
       "dependencies": {
-        "@effect/platform-node": "4.1.7",
+        "@effect/platform-node": "4.2.1",
         "@pf/process": "workspace:*",
         "constructs": "^10.8.1",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "packages/auth-local-cedar": {
@@ -346,10 +349,10 @@
       "version": "0.0.1",
       "dependencies": {
         "@cedar-policy/cedar-wasm": "^4.15.0",
-        "@effect/platform-node": "4.1.7",
+        "@effect/platform-node": "4.2.1",
         "@pf/auth-policy": "workspace:*",
         "@pf/request-time": "workspace:*",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "packages/auth-policy": {
@@ -358,7 +361,7 @@
       "dependencies": {
         "@pf/auth-session": "workspace:*",
         "@pf/request-time": "workspace:*",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "packages/auth-session": {
@@ -367,7 +370,7 @@
       "dependencies": {
         "@pf/auth-config": "workspace:*",
         "@pf/openauth": "workspace:*",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "packages/aws-common": {
@@ -376,43 +379,55 @@
       "dependencies": {
         "@aws-sdk/client-acm": "^3.1183.0",
         "@aws-sdk/client-ssm": "^3.1183.0",
-        "@effect/opentelemetry": "4.1.7",
-        "@effect/platform-node": "4.1.7",
+        "@effect/opentelemetry": "4.2.1",
+        "@effect/platform-node": "4.2.1",
         "@opentelemetry/api": "^1.10.0",
-        "@opentelemetry/core": "2.12.0",
-        "effect": "4.1.7",
+        "@opentelemetry/core": "3.1.2",
+        "@opentelemetry/sdk-trace": "3.1.2",
+        "effect": "4.2.1",
         "undici": "8.14.0",
+      },
+    },
+    "packages/bun-test": {
+      "name": "@pf/bun-test",
+      "version": "0.0.1",
+      "dependencies": {
+        "effect": "4.2.1",
+      },
+      "devDependencies": {
+        "@types/bun": "1.5.0",
       },
     },
     "packages/business-calendar": {
       "name": "@pf/business-calendar",
       "version": "0.0.1",
       "dependencies": {
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
       "devDependencies": {
-        "@types/bun": "1.4.5",
+        "@pf/bun-test": "workspace:*",
+        "@types/bun": "1.5.0",
       },
     },
     "packages/business-metrics": {
       "name": "@pf/business-metrics",
       "version": "0.0.1",
       "dependencies": {
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "packages/cloud-deploy": {
       "name": "@processfocus/cloud-deploy",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "dependencies": {
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "packages/db-info": {
       "name": "@pf/db-info",
       "version": "0.0.1",
       "dependencies": {
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "packages/delegation": {
@@ -424,7 +439,7 @@
         "@pf/db-info": "workspace:*",
         "@pf/openauth": "workspace:*",
         "@pf/request-time": "workspace:*",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
         "jose": "^6.2.19",
       },
     },
@@ -434,7 +449,7 @@
         "ulidx": "^2.4.1",
       },
       "devDependencies": {
-        "@types/bun": "1.4.5",
+        "@types/bun": "1.5.0",
         "drizzle-kit": "1.0.0-rc.6",
       },
       "peerDependencies": {
@@ -446,11 +461,11 @@
       "dependencies": {
         "@pf/process": "workspace:*",
         "drizzle-orm": "^1.0.0-rc.6",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
         "ulidx": "^2.4.1",
       },
       "devDependencies": {
-        "@types/bun": "1.4.5",
+        "@types/bun": "1.5.0",
         "drizzle-kit": "1.0.0-rc.6",
       },
       "peerDependencies": {
@@ -461,7 +476,7 @@
       "name": "@pf/effect-json-logger",
       "version": "0.0.1",
       "dependencies": {
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "packages/form": {
@@ -474,7 +489,7 @@
         "@pf/shadcn-components": "workspace:*",
         "@standard-schema/spec": "^1.1.0",
         "@tanstack/react-form": "^1.33.6",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
       "devDependencies": {
         "react": "^19.3.1",
@@ -486,7 +501,7 @@
       "version": "0.0.1",
       "dependencies": {
         "@pf/frontend-manifest": "workspace:*",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
         "validator": "^13.15.35",
       },
       "devDependencies": {
@@ -498,7 +513,7 @@
       "version": "0.0.1",
       "dependencies": {
         "@pf/form-schema": "workspace:*",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "packages/frontend-endpoints": {
@@ -523,15 +538,15 @@
       "name": "@pf/graphql-api",
       "version": "0.0.1",
       "dependencies": {
-        "@effect/platform-node": "4.1.7",
+        "@effect/platform-node": "4.2.1",
         "@envelop/core": "^6.0.1",
         "@graphql-tools/executor": "^4.1.10",
         "@graphql-tools/merge": "^10.0.10",
         "@graphql-tools/utils": "^13.2.3",
         "@graphql-yoga/plugin-jwt": "^4.1.1",
-        "@opentelemetry/exporter-logs-otlp-proto": "^0.223.2",
-        "@opentelemetry/resources": "2.12.0",
-        "@opentelemetry/sdk-logs": "0.223.2",
+        "@opentelemetry/exporter-logs-otlp-proto": "0.302.0",
+        "@opentelemetry/resources": "3.1.2",
+        "@opentelemetry/sdk-logs": "3.1.2",
         "@pf/audit": "workspace:*",
         "@pf/auth-api": "workspace:*",
         "@pf/auth-config": "workspace:*",
@@ -554,7 +569,7 @@
         "@pf/todo-summary": "workspace:*",
         "@processfocus/runtime": "workspace:*",
         "@whatwg-node/promise-helpers": "^2.0.2",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
         "graphql": "^17.1.0",
         "graphql-scalars": "^2.0.1",
         "graphql-yoga": "^6.1.1",
@@ -566,7 +581,7 @@
         "@pf/org-to-db": "workspace:*",
         "@pf/service-drizzle-sqlite": "workspace:*",
         "@pf/sqlite-operations": "workspace:*",
-        "@types/bun": "^1.4.5",
+        "@types/bun": "^1.5.0",
       },
     },
     "packages/graphql-db-operations": {
@@ -577,14 +592,14 @@
         "@pf/graphql-schema": "workspace:*",
         "@pf/identity-management": "workspace:*",
         "@pf/request-time": "workspace:*",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "packages/graphql-schema": {
       "name": "@pf/graphql-schema",
       "version": "0.0.1",
       "dependencies": {
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
       "devDependencies": {
         "@graphql-codegen/add": "^8.0.0",
@@ -595,16 +610,16 @@
     },
     "packages/hosting-contract": {
       "name": "@processfocus/hosting-contract",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "dependencies": {
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "packages/identity-management": {
       "name": "@pf/identity-management",
       "version": "0.0.1",
       "dependencies": {
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "packages/job-handler": {
@@ -620,23 +635,23 @@
         "@pf/request-time": "workspace:*",
         "@pf/todo-summary": "workspace:*",
         "@processfocus/runtime": "workspace:*",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
       "devDependencies": {
         "@pf/drizzle-sqlite": "workspace:*",
         "@pf/org-to-db": "workspace:*",
         "@pf/service-drizzle-sqlite": "workspace:*",
         "@pf/sqlite-operations": "workspace:*",
-        "@types/bun": "^1.4.5",
+        "@types/bun": "^1.5.0",
       },
     },
     "packages/layer-sqlite-bun": {
       "name": "@pf/layer-sqlite-bun",
       "version": "0.0.1",
       "dependencies": {
-        "@effect/sql-sqlite-bun": "4.1.7",
+        "@effect/sql-sqlite-bun": "4.2.1",
         "@pf/db-info": "workspace:*",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "packages/layer-turso-cloud": {
@@ -645,7 +660,7 @@
       "dependencies": {
         "@pf/db-info": "workspace:*",
         "@tursodatabase/serverless": "1.4.1",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "packages/layer-turso-local": {
@@ -654,7 +669,7 @@
       "dependencies": {
         "@pf/db-info": "workspace:*",
         "@tursodatabase/database": "0.8.4",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "packages/openauth": {
@@ -665,13 +680,14 @@
         "@simplewebauthn/types": "^12.0.0",
         "@standard-schema/spec": "^1.1.0",
         "aws4fetch": "^1.0.20",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
         "jose": "^6.2.19",
         "validator": "^13.15.35",
       },
       "devDependencies": {
         "@cloudflare/workers-types": "^5.20261201.1",
-        "@types/bun": "1.4.5",
+        "@pf/bun-test": "workspace:*",
+        "@types/bun": "1.5.0",
         "@types/validator": "^13.15.11",
         "arctic": "^3.7.0",
         "valibot": "^1.5.0",
@@ -684,10 +700,10 @@
         "@pf/auth-config": "workspace:*",
         "@pf/form-schema": "workspace:*",
         "@pf/process": "*",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
       "devDependencies": {
-        "@types/bun": "1.4.5",
+        "@types/bun": "1.5.0",
       },
     },
     "packages/org-to-graphql-schema": {
@@ -698,11 +714,11 @@
         "@pf/form-submission-schema": "*",
         "@pf/graphql-schema": "workspace:*",
         "@pf/process": "*",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
         "graphql": "^17.1.0",
       },
       "devDependencies": {
-        "@types/bun": "^1.4.5",
+        "@types/bun": "^1.5.0",
       },
     },
     "packages/postgres-operations": {
@@ -718,11 +734,11 @@
         "@pf/request-time": "workspace:*",
         "@pf/service-drizzle-postgres": "*",
         "drizzle-orm": "^1.0.0-rc.6",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
         "ulidx": "^2.4.1",
       },
       "devDependencies": {
-        "@effect/vitest": "4.1.7",
+        "@effect/vitest": "4.2.1",
         "@pf/business-calendar": "*",
         "@pf/form-schema": "workspace:*",
         "@pf/org-to-db": "*",
@@ -740,10 +756,10 @@
         "@pf/service-drizzle-postgres": "workspace:*",
         "@processfocus/runtime": "workspace:*",
         "drizzle-orm": "^1.0.0-rc.6",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
       "devDependencies": {
-        "@effect/vitest": "4.1.7",
+        "@effect/vitest": "4.2.1",
       },
     },
     "packages/process": {
@@ -757,7 +773,7 @@
         "@processfocus/runtime": "workspace:*",
         "constructs": "^10.8.1",
         "drizzle-orm": "^1.0.0-rc.6",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
         "graphology": "^0.26.0",
         "validator": "^13.15.35",
       },
@@ -783,7 +799,7 @@
         "@pf/public-completion": "workspace:*",
         "@pf/request-time": "workspace:*",
         "@processfocus/runtime": "workspace:*",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "packages/process-test-runner": {
@@ -802,10 +818,10 @@
         "@pf/sqlite-operations": "workspace:*",
         "@pf/sqlite-queue-service": "workspace:*",
         "@processfocus/runtime": "workspace:*",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
       "devDependencies": {
-        "@types/bun": "^1.4.5",
+        "@types/bun": "^1.5.0",
       },
     },
     "packages/project-accounting": {
@@ -813,14 +829,14 @@
       "version": "0.0.1",
       "dependencies": {
         "@pf/auth-policy": "workspace:*",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "packages/public-completion": {
       "name": "@pf/public-completion",
       "version": "0.0.1",
       "dependencies": {
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "packages/realtime-client": {
@@ -831,30 +847,30 @@
       "name": "@pf/request-time",
       "version": "0.0.1",
       "dependencies": {
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "packages/runtime": {
       "name": "@processfocus/runtime",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "dependencies": {
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "packages/rxdb-collections": {
       "name": "@pf/rxdb-collections",
       "version": "0.0.1",
       "dependencies": {
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "packages/sdk": {
       "name": "processfocus",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "dependencies": {
         "@processfocus/runtime": "workspace:*",
         "constructs": "^10.8.1",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
         "graphology": "^0.26.0",
         "validator": "^13.15.35",
       },
@@ -869,14 +885,14 @@
       "name": "@pf/service-drizzle-postgres",
       "version": "0.0.1",
       "dependencies": {
-        "@effect/sql-pg": "4.1.7",
+        "@effect/sql-pg": "4.2.1",
         "@pf/db-info": "workspace:*",
         "@pf/drizzle-postgres": "*",
         "drizzle-orm": "^1.0.0-rc.6",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
       "devDependencies": {
-        "@effect/vitest": "4.1.7",
+        "@effect/vitest": "4.2.1",
         "@testcontainers/postgresql": "^12.2.2",
       },
     },
@@ -887,10 +903,10 @@
         "@pf/db-info": "workspace:*",
         "@pf/drizzle-sqlite": "*",
         "drizzle-orm": "^1.0.0-rc.6",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
       "devDependencies": {
-        "@effect/sql-sqlite-bun": "4.1.7",
+        "@effect/sql-sqlite-bun": "4.2.1",
         "@pf/layer-sqlite-bun": "*",
       },
     },
@@ -932,7 +948,7 @@
         "@pf/request-time": "workspace:*",
         "@pf/service-drizzle-sqlite": "*",
         "drizzle-orm": "^1.0.0-rc.6",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
         "ulidx": "^2.4.1",
       },
       "devDependencies": {
@@ -962,11 +978,11 @@
         "@pf/sqlite-operations": "workspace:*",
         "@processfocus/runtime": "workspace:*",
         "drizzle-orm": "^1.0.0-rc.6",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
       "devDependencies": {
         "@pf/layer-turso-local": "workspace:*",
-        "@types/bun": "1.4.5",
+        "@types/bun": "1.5.0",
       },
     },
     "packages/todo-summary": {
@@ -975,7 +991,7 @@
       "dependencies": {
         "@pf/graphql-db-operations": "workspace:*",
         "@pf/process": "workspace:*",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "packages/usage-costs": {
@@ -999,30 +1015,30 @@
       "version": "0.0.1",
       "dependencies": {
         "chevrotain": "^13.2.0",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "plugins/aws": {
       "name": "@processfocus/plugin-aws-lambda",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "dependencies": {
         "@aws-sdk/client-lambda": "^3.1183.0",
         "@pf/process": "workspace:*",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "plugins/docker": {
       "name": "@processfocus/plugin-docker",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "dependencies": {
         "@pf/process": "workspace:*",
         "@processfocus/runtime": "workspace:*",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "plugins/google-drive": {
       "name": "@processfocus/plugin-google-drive",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "dependencies": {
         "@googleworkspace/drive-picker-element": "^0.7.3",
         "@pf/form-schema": "workspace:*",
@@ -1030,7 +1046,7 @@
         "@pf/process": "workspace:*",
         "@processfocus/runtime": "workspace:*",
         "constructs": "^10.8.1",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
         "tailwindcss": "4.3.5",
       },
       "devDependencies": {
@@ -1043,14 +1059,14 @@
     },
     "plugins/posthog": {
       "name": "@processfocus/plugin-posthog",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "dependencies": {
         "@pf/frontend-manifest": "workspace:*",
         "@pf/frontend-plugin-host": "workspace:*",
         "@pf/process": "workspace:*",
         "@processfocus/runtime": "workspace:*",
         "constructs": "^10.8.1",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
         "posthog-js": "^1.455.4",
       },
       "devDependencies": {
@@ -1066,34 +1082,34 @@
     },
     "plugins/resend": {
       "name": "@processfocus/plugin-resend",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "dependencies": {
         "@pf/process": "workspace:*",
         "@processfocus/runtime": "workspace:*",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "plugins/resend-inbox": {
       "name": "@processfocus/plugin-resend-inbox",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "dependencies": {
         "@pf/process": "workspace:*",
         "@processfocus/runtime": "workspace:*",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "plugins/xero": {
       "name": "@processfocus/plugin-xero",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "dependencies": {
         "@pf/process": "workspace:*",
         "@processfocus/runtime": "workspace:*",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
       },
     },
     "runtime/local": {
       "name": "@processfocus/runtime-local",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "bin": {
         "pf-runtime-local": "./dist/main.mjs",
       },
@@ -1102,22 +1118,21 @@
         "@aws-sdk/client-ssm": "^3.1183.0",
         "@cedar-policy/cedar-wasm": "^4.15.0",
         "@date-fns/utc": "^2.1.1",
-        "@effect/opentelemetry": "4.1.7",
-        "@effect/platform-node": "4.1.7",
+        "@effect/opentelemetry": "4.2.1",
+        "@effect/platform-node": "4.2.1",
         "@graphql-typed-document-node/core": "^3.2.0",
         "@modelcontextprotocol/sdk": "1.32.2",
         "@next/bundle-analyzer": "~16.4.6",
         "@opentelemetry/api": "^1.10.0",
-        "@opentelemetry/context-async-hooks": "^2.12.1",
-        "@opentelemetry/core": "^2.12.1",
-        "@opentelemetry/exporter-metrics-otlp-http": "0.223.2",
-        "@opentelemetry/exporter-trace-otlp-http": "0.223.2",
-        "@opentelemetry/resources": "^2.12.1",
-        "@opentelemetry/sdk-metrics": "^2.12.1",
-        "@opentelemetry/sdk-trace-base": "^2.12.1",
-        "@opentelemetry/sdk-trace-node": "^2.12.1",
-        "@processfocus/cli": "0.4.0",
-        "@processfocus/runtime": "0.4.0",
+        "@opentelemetry/context-async-hooks": "3.1.2",
+        "@opentelemetry/core": "3.1.2",
+        "@opentelemetry/exporter-metrics-otlp-http": "0.302.0",
+        "@opentelemetry/exporter-trace-otlp-http": "0.302.0",
+        "@opentelemetry/resources": "3.1.2",
+        "@opentelemetry/sdk-metrics": "3.1.2",
+        "@opentelemetry/sdk-trace": "3.1.2",
+        "@processfocus/cli": "0.5.0",
+        "@processfocus/runtime": "0.5.0",
         "@radix-ui/react-checkbox": "^1.4.1",
         "@radix-ui/react-dialog": "^1.3.1",
         "@radix-ui/react-dropdown-menu": "^2.2.1",
@@ -1149,7 +1164,7 @@
         "cmdk": "^1.1.1",
         "date-fns": "^4.4.0",
         "dompurify": "^3.5.0",
-        "effect": "4.1.7",
+        "effect": "4.2.1",
         "graphql": "^17.1.0",
         "graphql-request": "^7.4.0",
         "i18next": "^27.2.10",
@@ -1180,6 +1195,7 @@
         "@pf/auth-local-cedar": "workspace:*",
         "@pf/auth-policy": "workspace:*",
         "@pf/auth-session": "workspace:*",
+        "@pf/aws-common": "workspace:*",
         "@pf/db-info": "workspace:*",
         "@pf/delegation": "workspace:*",
         "@pf/drizzle-postgres": "workspace:*",
@@ -1223,7 +1239,7 @@
   },
   "overrides": {
     "@ast-grep/napi": "0.40.5",
-    "@effect/platform-node-shared": "4.1.7",
+    "@effect/platform-node-shared": "4.2.1",
     "drizzle-orm": "1.0.0-rc.6",
     "graphql": "17.1.0",
     "rxdb": "17.6.0",
@@ -1649,17 +1665,17 @@
 
     "@effect/language-service": ["@effect/language-service@0.87.5", "", { "bin": { "effect-language-service": "cli.js" } }, "sha512-np/zJgk71/PyHxtoqyUKLYcpQhoRBI+L6+1Z0ILk35JSQ/lvXzwlwOwddYZLDkeC4bdF2ukKekqKlla/F88R5w=="],
 
-    "@effect/opentelemetry": ["@effect/opentelemetry@4.1.7", "", { "peerDependencies": { "@opentelemetry/api": ">=1.9.0 <2.0.0", "@opentelemetry/api-logs": ">=0.203.0 <0.300.0", "@opentelemetry/resources": ">=2.0.0 <3.0.0", "@opentelemetry/sdk-logs": ">=0.203.0 <0.300.0", "@opentelemetry/sdk-metrics": ">=2.0.0 <3.0.0", "@opentelemetry/sdk-trace-base": ">=2.0.0 <3.0.0", "@opentelemetry/sdk-trace-node": ">=2.0.0 <3.0.0", "@opentelemetry/sdk-trace-web": ">=2.0.0 <3.0.0", "@opentelemetry/semantic-conventions": ">=1.33.0 <2.0.0", "effect": "^4.1.7" }, "optionalPeers": ["@opentelemetry/api", "@opentelemetry/api-logs", "@opentelemetry/resources", "@opentelemetry/sdk-logs", "@opentelemetry/sdk-metrics", "@opentelemetry/sdk-trace-base", "@opentelemetry/sdk-trace-node", "@opentelemetry/sdk-trace-web"] }, "sha512-DrUjhfxDBShaH4DZ/bT4gzh1/+dWtefLaHUC/MbpkWP/J9GweGRzlQDVdf0CVb08aZ4ms2GoAnbv9/SjVgYr4g=="],
+    "@effect/opentelemetry": ["@effect/opentelemetry@4.2.1", "", { "peerDependencies": { "@opentelemetry/api": ">=1.10.0 <2.0.0", "@opentelemetry/resources": ">=3.0.0 <4.0.0", "@opentelemetry/sdk-logs": ">=3.0.0 <4.0.0", "@opentelemetry/sdk-metrics": ">=3.0.0 <4.0.0", "@opentelemetry/sdk-trace": ">=3.0.0 <4.0.0", "@opentelemetry/semantic-conventions": ">=1.33.0 <2.0.0", "effect": "^4.2.1" }, "optionalPeers": ["@opentelemetry/api", "@opentelemetry/resources", "@opentelemetry/sdk-logs", "@opentelemetry/sdk-metrics", "@opentelemetry/sdk-trace"] }, "sha512-BGFDMK3qyHrmnWhxMsE/+96ugBVYXHTUCITF5EE2FZgSb6lHMoDN2PNTGJ5EJ6xdVVIi4dIYlxhgeAEZ5RbXdA=="],
 
-    "@effect/platform-node": ["@effect/platform-node@4.1.7", "", { "dependencies": { "@effect/platform-node-shared": "4.1.7", "undici": "^8.13.1" }, "peerDependencies": { "effect": "^4.1.7", "redis": ">=5.1.0 <7.0.0" } }, "sha512-+hWmfkd5QtfeDKdCnyf+Vs/XK6lnNCfwXWMXWb6YOAyhAQC6qBvHNR5Tx6Lkk8l33eL8xAalHexXF64jL8ABiQ=="],
+    "@effect/platform-node": ["@effect/platform-node@4.2.1", "", { "dependencies": { "@effect/platform-node-shared": "4.2.1", "undici": "^8.14.0" }, "peerDependencies": { "effect": "^4.2.1", "redis": ">=5.1.0 <7.0.0" } }, "sha512-CnhbuIoM8oxEzgsRznv7cCyaQtN8XBMoDuUtd7z/V759GlJOBZccu6L84Su5LQb+i1ywoZQ+K2laF8ZX9v7rHQ=="],
 
-    "@effect/platform-node-shared": ["@effect/platform-node-shared@4.1.7", "", { "dependencies": { "@types/ws": "^8.18.2", "ws": "^8.23.0" }, "peerDependencies": { "effect": "^4.1.7" } }, "sha512-EDnlB5zL6EW0ahVAeQAUtpuMHc/0yruMLKBsX3nC4Zn3PuG4McWv2A6Rvdk2OUSFM/OFTCclt3sKWNCvk3pEUw=="],
+    "@effect/platform-node-shared": ["@effect/platform-node-shared@4.2.1", "", { "dependencies": { "@types/ws": "^8.18.2", "ws": "^8.23.1" }, "peerDependencies": { "effect": "^4.2.1" } }, "sha512-c2dtjIuXQZ9O5NfizsFnV5ecIDGx/AekcS8dMXT1WVAf+hreBypVyYnpWYjkKqCxaJUqBfFkByJWsm8yruzsMQ=="],
 
-    "@effect/sql-pg": ["@effect/sql-pg@4.1.7", "", { "peerDependencies": { "effect": "^4.1.7" } }, "sha512-rVt9TItjhfxC7IURYpSD7J9tq4Ylvd2WgJO5zqMecnps4TgFjsUIAg+/T87dwLjV0nLlhKexlfpRAxrOEt4jhg=="],
+    "@effect/sql-pg": ["@effect/sql-pg@4.2.1", "", { "peerDependencies": { "effect": "^4.2.1" } }, "sha512-C4WzGmF60i0oss4KAxw4XRgquLIx/dciz3DVFAxNluho0to5DXzfHLYXbvO00YNz/pngc3K89bTO8kmAFweV2w=="],
 
-    "@effect/sql-sqlite-bun": ["@effect/sql-sqlite-bun@4.1.7", "", { "peerDependencies": { "effect": "^4.1.7" } }, "sha512-bnJAUku+uZy/CWdIwoI9ua89dSPl1sFh0HkZ8qGa6rcEtrSwM1Vw1gi7qJ7DhNsHpiuaqYHo8/IA9nu1qnJIgg=="],
+    "@effect/sql-sqlite-bun": ["@effect/sql-sqlite-bun@4.2.1", "", { "peerDependencies": { "effect": "^4.2.1" } }, "sha512-4IKmlWFNkes1Hz4yX3Rs2pPyH20hztyQWN/0jN2WOPScqEHmrWrbohxOC6EH33bckJ2utQQIiI60nwRF9yJElQ=="],
 
-    "@effect/vitest": ["@effect/vitest@4.1.7", "", { "peerDependencies": { "effect": "^4.1.7", "vitest": ">=5.0.0 <6.0.0" } }, "sha512-4Rj7db3Zol7HtCkuQ2KZ26KrbIWIKAS2rpvH5s3drB1sMZh93nSaK6zXZ6EOtMtWl2CM/flz7tJ8ADaMCRHUWw=="],
+    "@effect/vitest": ["@effect/vitest@4.2.1", "", { "peerDependencies": { "effect": "^4.2.1", "vitest": ">=5.0.0 <6.0.0" } }, "sha512-7F/u/v1xbegPssiyTjGUzpFe2U0V/+jJ4I0KgPPjdc4HNHb35fDPJBWd57Ok8GdT2EDF9n8DIa6EHMcFCCFQfg=="],
 
     "@emnapi/core": ["@emnapi/core@1.4.5", "", { "dependencies": { "@emnapi/wasi-threads": "1.0.4", "tslib": "^2.4.0" } }, "sha512-XsLw1dEOpkSX/WucdqUhPWP7hDxSvZiY+fsUC14h+FtQ2Ifni4znbBt8punRX+Uj2JG/uDb8nEHVKvrVlvdZ5Q=="],
 
@@ -2129,35 +2145,27 @@
 
     "@opentelemetry/api": ["@opentelemetry/api@1.10.0", "", {}, "sha512-lMkyes8iHrG+mk6WH7X70MdCLI2RS0FwNBY1PyQ8UemaijE2m5mv5A0Niy3HtbYTFrgkUEQjFMXmSAk2hQDuPQ=="],
 
-    "@opentelemetry/api-logs": ["@opentelemetry/api-logs@0.223.2", "", { "dependencies": { "@opentelemetry/api": "^1.3.0" } }, "sha512-pKr/0bxkzNPhWKTqqSP2KtPVxqmC2oQrWjUjr4EDHrJCCiRkGIN52m2c7ILhCnQkYKmlTQBiESIEeyg0hlmotQ=="],
+    "@opentelemetry/context-async-hooks": ["@opentelemetry/context-async-hooks@3.1.2", "", { "peerDependencies": { "@opentelemetry/api": ">=1.0.0 <1.11.0" } }, "sha512-2TDXgwntFgi+A3/7eu7IBhBuxtyFSKiId+piSBGv6+MYxx1qMMYRslf2iwl8CiT0hOHnzo8XU9WeDI4xOxkgeg=="],
 
-    "@opentelemetry/context-async-hooks": ["@opentelemetry/context-async-hooks@2.12.1", "", { "peerDependencies": { "@opentelemetry/api": ">=1.0.0 <1.10.0" } }, "sha512-1+zgZyD7QvBr0/K6+FVx5UAzdGo0shnQf8pbWUFFbj43qZPIKTtfK4xX4J3bS7AmkifiZzAEMdk8dztiEfkgmg=="],
+    "@opentelemetry/core": ["@opentelemetry/core@3.1.2", "", { "dependencies": { "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.10.0 <1.11.0" } }, "sha512-Vbur9GXZq8dev/3urTac9519yJjQohCOyWBl1F2wF8oLvBmHo13QYL5VmBJUaU2GVyoGzYwv/tupCv/34s79OQ=="],
 
-    "@opentelemetry/core": ["@opentelemetry/core@2.12.0", "", { "dependencies": { "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.0.0 <1.10.0" } }, "sha512-1HsSAuvT4/my0QrXWsyXFdWjKaPeCHsismKZgEEIb8NK13LP6DrMRlsUbvD/0F9mDWK3xDom9AMv3IscxgOnOQ=="],
+    "@opentelemetry/exporter-logs-otlp-proto": ["@opentelemetry/exporter-logs-otlp-proto@0.302.0", "", { "dependencies": { "@opentelemetry/otlp-exporter-base": "0.302.0", "@opentelemetry/otlp-transformer": "0.302.0", "@opentelemetry/sdk-logs": "3.1.2" }, "peerDependencies": { "@opentelemetry/api": "^1.10.0" } }, "sha512-gvdGBpr6rIa8JdWHcVihjDlmZ+sUYr1+yaMCo/9mHhTjYr7IonXg9uweytdna3BKDV59nvO6QEETmtK7LANCVg=="],
 
-    "@opentelemetry/exporter-logs-otlp-proto": ["@opentelemetry/exporter-logs-otlp-proto@0.223.2", "", { "dependencies": { "@opentelemetry/otlp-exporter-base": "0.223.2", "@opentelemetry/otlp-transformer": "0.223.2", "@opentelemetry/sdk-logs": "0.223.2" }, "peerDependencies": { "@opentelemetry/api": "^1.3.0" } }, "sha512-YeLfxkE3tFQOwqeFEmsPOOGUn8OHHPEK1FXrWCjsxqlWyI5l/8viqjX5EpytZRDGZZa6cpfbzdWEKhkTk2vzfQ=="],
+    "@opentelemetry/exporter-metrics-otlp-http": ["@opentelemetry/exporter-metrics-otlp-http@0.302.0", "", { "dependencies": { "@opentelemetry/core": "3.1.2", "@opentelemetry/otlp-exporter-base": "0.302.0", "@opentelemetry/otlp-transformer": "0.302.0", "@opentelemetry/sdk-metrics": "3.1.2" }, "peerDependencies": { "@opentelemetry/api": "^1.10.0" } }, "sha512-S8nvqhgAz01pMvpVEAiRnA71ca6Q+jLEtURBRIJ65QfAHylK1cFatpKxeCUleyaG9aYUkCMNDmyI2vqB5jb9oA=="],
 
-    "@opentelemetry/exporter-metrics-otlp-http": ["@opentelemetry/exporter-metrics-otlp-http@0.223.2", "", { "dependencies": { "@opentelemetry/core": "2.12.1", "@opentelemetry/otlp-exporter-base": "0.223.2", "@opentelemetry/otlp-transformer": "0.223.2", "@opentelemetry/resources": "2.12.1", "@opentelemetry/sdk-metrics": "2.12.1" }, "peerDependencies": { "@opentelemetry/api": "^1.3.0" } }, "sha512-m+uLSgSFt2GeWgpRtvgnCCXVpzmvLWaqnJGiCeunv2/ge70P5jhhRk6iT9/VKXjRiZckGbvNquy0TYdYGsv3Ww=="],
+    "@opentelemetry/exporter-trace-otlp-http": ["@opentelemetry/exporter-trace-otlp-http@0.302.0", "", { "dependencies": { "@opentelemetry/otlp-exporter-base": "0.302.0", "@opentelemetry/otlp-transformer": "0.302.0", "@opentelemetry/sdk-trace": "3.1.2" }, "peerDependencies": { "@opentelemetry/api": "^1.10.0" } }, "sha512-JIhzcga7ERPg6mi2sV9adK8/QcGitnk8Of7HQMbAnKw4KsDJNOgCtpumSUKKVqbRDsmmGvuKtXVhUh9erdIJWw=="],
 
-    "@opentelemetry/exporter-trace-otlp-http": ["@opentelemetry/exporter-trace-otlp-http@0.223.2", "", { "dependencies": { "@opentelemetry/otlp-exporter-base": "0.223.2", "@opentelemetry/otlp-transformer": "0.223.2", "@opentelemetry/sdk-trace": "2.12.1" }, "peerDependencies": { "@opentelemetry/api": "^1.3.0" } }, "sha512-ERCu66nR7+0x/KzwxI+6GW9m26+u/Ett78yApmB/Oy42AaYJGhJSA0JTyrsFChyKvBQ9Bywo+dPSccYDY48UZQ=="],
+    "@opentelemetry/otlp-exporter-base": ["@opentelemetry/otlp-exporter-base@0.302.0", "", { "dependencies": { "@opentelemetry/core": "3.1.2", "@opentelemetry/otlp-transformer": "0.302.0" }, "peerDependencies": { "@opentelemetry/api": "^1.10.0" } }, "sha512-gZhzzeTkN5wc1yPclYCoRcPkqN9ro9ZBP/2GzfVSX3OR5LqmqurnfGCOPLiaPEPxQc3RkMlBQ8vhgDmhVT9SHA=="],
 
-    "@opentelemetry/otlp-exporter-base": ["@opentelemetry/otlp-exporter-base@0.223.2", "", { "dependencies": { "@opentelemetry/core": "2.12.1", "@opentelemetry/otlp-transformer": "0.223.2" }, "peerDependencies": { "@opentelemetry/api": "^1.3.0" } }, "sha512-xiDR0ECXojG2zq5ZK2gnjP7FeHM0aLSfDVlpokbViY2BcgEySnbvazb/li8Ddd6XnUrt2g3kVVg5PFkvWYpFGw=="],
+    "@opentelemetry/otlp-transformer": ["@opentelemetry/otlp-transformer@0.302.0", "", { "dependencies": { "@opentelemetry/core": "3.1.2", "@opentelemetry/resources": "3.1.2", "@opentelemetry/sdk-logs": "3.1.2", "@opentelemetry/sdk-metrics": "3.1.2", "@opentelemetry/sdk-trace": "3.1.2" }, "peerDependencies": { "@opentelemetry/api": ">=1.10.0 <1.11.0" } }, "sha512-xla6PaPPlqqAGeHWv7c+J1Rk94fgaXynBTbDLnahzoVknyJO12wZ3Kd31+9qHkhefv+bZxjuwOwUFVFutfUPKw=="],
 
-    "@opentelemetry/otlp-transformer": ["@opentelemetry/otlp-transformer@0.223.2", "", { "dependencies": { "@opentelemetry/api-logs": "0.223.2", "@opentelemetry/core": "2.12.1", "@opentelemetry/resources": "2.12.1", "@opentelemetry/sdk-logs": "0.223.2", "@opentelemetry/sdk-metrics": "2.12.1", "@opentelemetry/sdk-trace": "2.12.1" }, "peerDependencies": { "@opentelemetry/api": "^1.3.0" } }, "sha512-EQcjay0lf1HDW0ykqOSakUpxpYyaV3URhWPhcFQCu19Dp5hYt8K44TOGp3ZAphZNQDBpRqLqMO8hkVyME54oXg=="],
+    "@opentelemetry/resources": ["@opentelemetry/resources@3.1.2", "", { "dependencies": { "@opentelemetry/core": "3.1.2", "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.10.0 <1.11.0" } }, "sha512-/ac9vd4ociBgZmFSJp/p6E5FR3FAf2/q0wHpybVZnw7o6Xm4HVNh83HUxvq8LzDftqREtMO8bkyl3bou6Hayiw=="],
 
-    "@opentelemetry/resources": ["@opentelemetry/resources@2.12.1", "", { "dependencies": { "@opentelemetry/core": "2.12.1", "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.3.0 <1.10.0" } }, "sha512-IwrNcuLCvnJAnNLkXxx0Uw+rjBkVW6VGQrhd7PanNf0LavOzkTk9sDAjdqegM7p/VdxefNRrii6d+wBRJfz35g=="],
+    "@opentelemetry/sdk-logs": ["@opentelemetry/sdk-logs@3.1.2", "", { "dependencies": { "@opentelemetry/core": "3.1.2", "@opentelemetry/resources": "3.1.2", "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.10.0 <1.11.0" } }, "sha512-7v4vYf/zjc/FH42IhkDoc+cEkAGkkH+40TqOwPoA7zmWxYHFTXe4ForjdiI4jHT84SKoeIOhHLOh2HRVMhs2Ug=="],
 
-    "@opentelemetry/sdk-logs": ["@opentelemetry/sdk-logs@0.223.2", "", { "dependencies": { "@opentelemetry/api-logs": "0.223.2", "@opentelemetry/core": "2.12.1", "@opentelemetry/resources": "2.12.1", "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.4.0 <1.10.0" } }, "sha512-gMCNZzXvb89w8MxZWYZLIRImgromnT6iloTQaSbQNyIdjtl9KPiZMrfBv3fYbR3sQl5EYBDJhFN/W3gycbEICw=="],
+    "@opentelemetry/sdk-metrics": ["@opentelemetry/sdk-metrics@3.1.2", "", { "dependencies": { "@opentelemetry/core": "3.1.2", "@opentelemetry/resources": "3.1.2" }, "peerDependencies": { "@opentelemetry/api": ">=1.10.0 <1.11.0" } }, "sha512-YtvERiB1MNAU3KXe0f5MEW1ShaVZz4avY8ugM0Tp2BQQ1H1MCMLy4cPmCig48mCsArrsxDxKkASZAw+vTHkGxQ=="],
 
-    "@opentelemetry/sdk-metrics": ["@opentelemetry/sdk-metrics@2.12.1", "", { "dependencies": { "@opentelemetry/core": "2.12.1", "@opentelemetry/resources": "2.12.1" }, "peerDependencies": { "@opentelemetry/api": ">=1.9.0 <1.10.0" } }, "sha512-HeSblYhpds4QWliBE7ANCfoa2p3QH83uUxX4vO2qtk6BhIcqP7qDYYT36z3LOXftEBpdfbDStZxv+Cw5mqKX5g=="],
-
-    "@opentelemetry/sdk-trace": ["@opentelemetry/sdk-trace@2.12.1", "", { "dependencies": { "@opentelemetry/core": "2.12.1", "@opentelemetry/resources": "2.12.1", "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.3.0 <1.10.0" } }, "sha512-vANdmCYnn+Ka/alBKxwICMl4Koa+aQBlRC9zAZy+Ig1Obbo3RZt2oiyv+8/gET5rrBBYrO3YniPcXfwZrN01rg=="],
-
-    "@opentelemetry/sdk-trace-base": ["@opentelemetry/sdk-trace-base@2.12.1", "", { "dependencies": { "@opentelemetry/core": "2.12.1", "@opentelemetry/resources": "2.12.1", "@opentelemetry/sdk-trace": "2.12.1", "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.3.0 <1.10.0" } }, "sha512-CMrcqFxTikYmYQCuHToBO4kQvWIseRk2ztzWidTd7VutIxj1rljvJZCZnFPJEGNOS7FvaSmRL21Jeuu3/wrCAQ=="],
-
-    "@opentelemetry/sdk-trace-node": ["@opentelemetry/sdk-trace-node@2.12.1", "", { "dependencies": { "@opentelemetry/context-async-hooks": "2.12.1", "@opentelemetry/core": "2.12.1", "@opentelemetry/sdk-trace-base": "2.12.1" }, "peerDependencies": { "@opentelemetry/api": ">=1.0.0 <1.10.0" } }, "sha512-nRe0mimXZHknAEW2PKN9VbmML+93il5okotyDIUMhgYJ0QPM999fsh7djH6HDheyAbXO/C24t/B4fOQbNap8Vw=="],
-
-    "@opentelemetry/sdk-trace-web": ["@opentelemetry/sdk-trace-web@2.12.1", "", { "dependencies": { "@opentelemetry/core": "2.12.1", "@opentelemetry/sdk-trace-base": "2.12.1" }, "peerDependencies": { "@opentelemetry/api": ">=1.0.0 <1.10.0" } }, "sha512-4X0e0VIch1Uk5dPcGZ3Lu/3RYrRSsEJTq5QwX01NQ61efG6qHAVwhOQoRgmKtqKL1x554JRtQJoAuxE5tEU/KA=="],
+    "@opentelemetry/sdk-trace": ["@opentelemetry/sdk-trace@3.1.2", "", { "dependencies": { "@opentelemetry/core": "3.1.2", "@opentelemetry/resources": "3.1.2", "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.10.0 <1.11.0" } }, "sha512-zRZ9ECT3aZnBlVW9cuvnHJzs1Vl6nMT3PeeJLzRapCrOJ/Y/MPkkSV0FYu/P3mXSmtf8MSWTxUiwLPppCiJscg=="],
 
     "@opentelemetry/semantic-conventions": ["@opentelemetry/semantic-conventions@1.45.0", "", {}, "sha512-aOP45mbcOKbQVvFWfQmgoOPT8R2iwbbbgl83k4CujGV9BrJhFr3qG55MFpwFs4YLabpuW3HhzUY9eQxPlDqaZw=="],
 
@@ -2292,6 +2300,8 @@
     "@pf/auth-session": ["@pf/auth-session@workspace:packages/auth-session"],
 
     "@pf/aws-common": ["@pf/aws-common@workspace:packages/aws-common"],
+
+    "@pf/bun-test": ["@pf/bun-test@workspace:packages/bun-test"],
 
     "@pf/business-calendar": ["@pf/business-calendar@workspace:packages/business-calendar"],
 
@@ -2791,7 +2801,7 @@
 
     "@tybys/wasm-util": ["@tybys/wasm-util@0.9.0", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-6+7nlbMVX/PVDCwaIQ8nTOPveOcFLSt8GcXdx8hD0bt39uWxYT88uXzqTd4fTvqta7oeUJqudepapKNt2DYJFw=="],
 
-    "@types/bun": ["@types/bun@1.4.5", "", { "dependencies": { "bun-types": "1.4.5" } }, "sha512-DpgwNI9z0L1S0gtb45QLCWgwCUcMLnsHYMJHQvpNj7erGiCGBvpggltAIeARrtobNMKMuy0UP7i56tKKgwFs/Q=="],
+    "@types/bun": ["@types/bun@1.5.0", "", { "dependencies": { "bun-types": "1.5.0" } }, "sha512-0M9ZFP/obsQnRCvch2JAtu4i4NOCs3Joij6C/vIeAnAql2Af90NZbgrFIOY/5KCZPQ0ModYyEfF6iCD95zsawQ=="],
 
     "@types/chai": ["@types/chai@5.2.3", "", { "dependencies": { "@types/deep-eql": "*", "assertion-error": "^2.0.1" } }, "sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA=="],
 
@@ -2870,22 +2880,6 @@
     "@types/validator": ["@types/validator@13.15.11", "", {}, "sha512-Hpk1k5wmmbVyQSJMDrr6p0BAoXEXQGwrruN6XIINxbN2EAK5RKhajZSWs3xqSSfU4+i/NhtF3EzlHE+KQt6n0Q=="],
 
     "@types/ws": ["@types/ws@8.18.2", "", { "dependencies": { "@types/node": "*" } }, "sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w=="],
-
-    "@typescript/native-preview": ["@typescript/native-preview@7.0.0-dev.20260707.2", "", { "optionalDependencies": { "@typescript/native-preview-darwin-arm64": "7.0.0-dev.20260707.2", "@typescript/native-preview-darwin-x64": "7.0.0-dev.20260707.2", "@typescript/native-preview-linux-arm": "7.0.0-dev.20260707.2", "@typescript/native-preview-linux-arm64": "7.0.0-dev.20260707.2", "@typescript/native-preview-linux-x64": "7.0.0-dev.20260707.2", "@typescript/native-preview-win32-arm64": "7.0.0-dev.20260707.2", "@typescript/native-preview-win32-x64": "7.0.0-dev.20260707.2" }, "bin": { "tsgo": "bin/tsgo" } }, "sha512-oUGp+Rep/hqMhPunyinsALUwSlzHINSxitifPiSaeqoKOKD2OlR9NE3TaPqwsl4NlGslsOSUXI1JotWQzpYCPg=="],
-
-    "@typescript/native-preview-darwin-arm64": ["@typescript/native-preview-darwin-arm64@7.0.0-dev.20260707.2", "", { "os": "darwin", "cpu": "arm64" }, "sha512-wny2pgKjGbiZtnOIHVa3tXC1UfDqxNEFzyPGmiqybedG8hipG2Nfp0l5UxbaKCjkLacUpH/W5bP2hBOMVhCOzg=="],
-
-    "@typescript/native-preview-darwin-x64": ["@typescript/native-preview-darwin-x64@7.0.0-dev.20260707.2", "", { "os": "darwin", "cpu": "x64" }, "sha512-Afc7M5zOwo+GpfcYwz5Z8HMB2tPVsui7nNIqEuuFB73MPdVqNn/Wmpe4tP4MRri0AtJnJknoHBaTJ/VDAp/Jhw=="],
-
-    "@typescript/native-preview-linux-arm": ["@typescript/native-preview-linux-arm@7.0.0-dev.20260707.2", "", { "os": "linux", "cpu": "arm" }, "sha512-hJm/UOqZTr9FHmR7uNm8VGX4oKtfWk0Jem0zPeJFNC8ckGUfSBueyiEYMZB+XmRc1aG4x1E46y3CplP4CLHvGQ=="],
-
-    "@typescript/native-preview-linux-arm64": ["@typescript/native-preview-linux-arm64@7.0.0-dev.20260707.2", "", { "os": "linux", "cpu": "arm64" }, "sha512-iITBa2WjjTI5N9t5l7Z4KoOSI+2zBlhbvFzsD/f8qX8QoKjz/Y4DPyBDgezYi8nkqjjksbgSOJ3/ykzhwrB9cg=="],
-
-    "@typescript/native-preview-linux-x64": ["@typescript/native-preview-linux-x64@7.0.0-dev.20260707.2", "", { "os": "linux", "cpu": "x64" }, "sha512-du0dzi6y97Po5vDNdPJTyyijHCpaS22JLRnKZEJXBDaO9gCIymOv/5QQokFRuOlQm0bWl3i9PF4OVdGP6uAOQA=="],
-
-    "@typescript/native-preview-win32-arm64": ["@typescript/native-preview-win32-arm64@7.0.0-dev.20260707.2", "", { "os": "win32", "cpu": "arm64" }, "sha512-SsAwfhyHJ1akgBc+99z4+hwdbHsdWaKB8EwCNIMA6JfSLMeUjffrYvxu+vfMyxVtOVOz7RrRXRoiDiu4a2sCtg=="],
-
-    "@typescript/native-preview-win32-x64": ["@typescript/native-preview-win32-x64@7.0.0-dev.20260707.2", "", { "os": "win32", "cpu": "x64" }, "sha512-DL4u27stv0fo71sVhOzHSwE+YMZsbBijVI+kg5dLDLilSH79WFTJ8RSQ46vJrCMt+Gjlv/JOZP1PuLJDfioYeQ=="],
 
     "@typescript/typescript-aix-ppc64": ["@typescript/typescript-aix-ppc64@7.1.2", "", { "os": "aix", "cpu": "ppc64" }, "sha512-YsNgZa+GznqU44qLeZgixR7cwSCJO9WHuI0bf7CtPV8Z1knfzy5kIU/I+P5b4BLtNNLyz6OAbDHLzCFN+jJLpg=="],
 
@@ -3177,7 +3171,7 @@
 
     "buildcheck": ["buildcheck@0.0.7", "", {}, "sha512-lHblz4ahamxpTmnsk+MNTRWsjYKv965MwOrSJyeD588rR3Jcu7swE+0wN5F+PbL5cjgu/9ObkhfzEPuofEMwLA=="],
 
-    "bun-types": ["bun-types@1.4.5", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-ECHn+9dhL3wv0G6u0+7dQvrnaimXiRDxxerYBmhTaLyJEEuvTPWk2Fye3XIf5Y++JIIiHKfQw4Z7V5D8KuiXbg=="],
+    "bun-types": ["bun-types@1.5.0", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-HRxf3tNMrtEtkN0nxmBQYyMGxXufB67mFDxuDqxjvBsPsl7w1sdegPZbB7m8I57YhK+wMCNQt3yaKI4NFATr6w=="],
 
     "bundle-name": ["bundle-name@4.1.1", "", { "dependencies": { "run-applescript": "^7.0.0" } }, "sha512-DdH81/zPLVS11EUgWq3tEu/xn+EzljlMYooDNdzWEnFha3R3NBMpMV1UqYIpjYHV/SgpFKMIX1Oh7o06SjM/oA=="],
 
@@ -3421,7 +3415,7 @@
 
     "ee-first": ["ee-first@1.1.1", "", {}, "sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow=="],
 
-    "effect": ["effect@4.1.7", "", {}, "sha512-8QUe2XO3auHF5r7+bfIDWxyXlLA0sso4Sia1QYP+vrYA7qb3sq1u2eJmhyXGmKc8yZ+TY2SNxPozeMdyKmWing=="],
+    "effect": ["effect@4.2.1", "", {}, "sha512-8iAVVp7ERkoZ/UnvdLryTMv84qJZTdcBHDJgKuPWsfZNrIvcE+otuWtFeEXvobvCmJqoJ++V18Va7ZjNbF2+xw=="],
 
     "ejs": ["ejs@5.0.1", "", { "bin": { "ejs": "bin/cli.js" } }, "sha512-COqBPFMxuPTPspXl2DkVYaDS3HtrD1GpzOGkNTJ1IYkifq/r9h8SVEFrjA3D9/VJGOEoMQcrlhpntcSUrM8k6A=="],
 
@@ -4937,26 +4931,6 @@
 
     "@opennextjs/aws/chalk": ["chalk@5.6.2", "", {}, "sha512-7NzBL0rN6fMUW+f7A6Io4h40qQlG+xGmtMxfbnH/K7TAtt8JQWVQK+6g0UXKMeVJoyV5EkkNsErQ8pVD3bLHbA=="],
 
-    "@opentelemetry/exporter-metrics-otlp-http/@opentelemetry/core": ["@opentelemetry/core@2.12.1", "", { "dependencies": { "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.0.0 <1.10.0" } }, "sha512-3hr6Pj0/G0oVgIGb97IVcw9BjZ6eudonKjrmQxw7JquyU/XmVbJelkmyoU0sT/OvHGkv+r1tcrwv8MbSX7aKHw=="],
-
-    "@opentelemetry/otlp-exporter-base/@opentelemetry/core": ["@opentelemetry/core@2.12.1", "", { "dependencies": { "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.0.0 <1.10.0" } }, "sha512-3hr6Pj0/G0oVgIGb97IVcw9BjZ6eudonKjrmQxw7JquyU/XmVbJelkmyoU0sT/OvHGkv+r1tcrwv8MbSX7aKHw=="],
-
-    "@opentelemetry/otlp-transformer/@opentelemetry/core": ["@opentelemetry/core@2.12.1", "", { "dependencies": { "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.0.0 <1.10.0" } }, "sha512-3hr6Pj0/G0oVgIGb97IVcw9BjZ6eudonKjrmQxw7JquyU/XmVbJelkmyoU0sT/OvHGkv+r1tcrwv8MbSX7aKHw=="],
-
-    "@opentelemetry/resources/@opentelemetry/core": ["@opentelemetry/core@2.12.1", "", { "dependencies": { "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.0.0 <1.10.0" } }, "sha512-3hr6Pj0/G0oVgIGb97IVcw9BjZ6eudonKjrmQxw7JquyU/XmVbJelkmyoU0sT/OvHGkv+r1tcrwv8MbSX7aKHw=="],
-
-    "@opentelemetry/sdk-logs/@opentelemetry/core": ["@opentelemetry/core@2.12.1", "", { "dependencies": { "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.0.0 <1.10.0" } }, "sha512-3hr6Pj0/G0oVgIGb97IVcw9BjZ6eudonKjrmQxw7JquyU/XmVbJelkmyoU0sT/OvHGkv+r1tcrwv8MbSX7aKHw=="],
-
-    "@opentelemetry/sdk-metrics/@opentelemetry/core": ["@opentelemetry/core@2.12.1", "", { "dependencies": { "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.0.0 <1.10.0" } }, "sha512-3hr6Pj0/G0oVgIGb97IVcw9BjZ6eudonKjrmQxw7JquyU/XmVbJelkmyoU0sT/OvHGkv+r1tcrwv8MbSX7aKHw=="],
-
-    "@opentelemetry/sdk-trace/@opentelemetry/core": ["@opentelemetry/core@2.12.1", "", { "dependencies": { "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.0.0 <1.10.0" } }, "sha512-3hr6Pj0/G0oVgIGb97IVcw9BjZ6eudonKjrmQxw7JquyU/XmVbJelkmyoU0sT/OvHGkv+r1tcrwv8MbSX7aKHw=="],
-
-    "@opentelemetry/sdk-trace-base/@opentelemetry/core": ["@opentelemetry/core@2.12.1", "", { "dependencies": { "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.0.0 <1.10.0" } }, "sha512-3hr6Pj0/G0oVgIGb97IVcw9BjZ6eudonKjrmQxw7JquyU/XmVbJelkmyoU0sT/OvHGkv+r1tcrwv8MbSX7aKHw=="],
-
-    "@opentelemetry/sdk-trace-node/@opentelemetry/core": ["@opentelemetry/core@2.12.1", "", { "dependencies": { "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.0.0 <1.10.0" } }, "sha512-3hr6Pj0/G0oVgIGb97IVcw9BjZ6eudonKjrmQxw7JquyU/XmVbJelkmyoU0sT/OvHGkv+r1tcrwv8MbSX7aKHw=="],
-
-    "@opentelemetry/sdk-trace-web/@opentelemetry/core": ["@opentelemetry/core@2.12.1", "", { "dependencies": { "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.0.0 <1.10.0" } }, "sha512-3hr6Pj0/G0oVgIGb97IVcw9BjZ6eudonKjrmQxw7JquyU/XmVbJelkmyoU0sT/OvHGkv+r1tcrwv8MbSX7aKHw=="],
-
     "@oslojs/jwt/@oslojs/encoding": ["@oslojs/encoding@0.4.1", "", {}, "sha512-hkjo6MuIK/kQR5CrGNdAPZhS01ZCXuWDRJ187zh6qqF2+yMHZpD9fAYpX8q2bOO6Ryhl3XpCT6kUX76N8hhm4Q=="],
 
     "@oxc-resolver/binding-wasm32-wasi/@emnapi/core": ["@emnapi/core@1.11.2", "", { "dependencies": { "@emnapi/wasi-threads": "1.2.2", "tslib": "^2.4.0" } }, "sha512-TC8MkTuZUtcTSiFeuC0ksCh9QIJ5+F21MvZ4Wn4ORfYaFJ/0dsiudv5tVkejgwZlwQ39jL9WWDe2lz8x0WglOA=="],
@@ -4965,17 +4939,11 @@
 
     "@oxc-resolver/binding-wasm32-wasi/@napi-rs/wasm-runtime": ["@napi-rs/wasm-runtime@1.2.7", "", { "dependencies": { "@tybys/wasm-util": "^0.10.3" }, "peerDependencies": { "@emnapi/core": "^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3", "@emnapi/runtime": "^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3" } }, "sha512-zJccwplOAbgfZju95IUHazLnx9RAPtPN2YGJXI6UbrgeaR9QfPjGrQL6ERkSAtnVCA4Q+83ApGyaX5zdpCaKkQ=="],
 
-    "@pf/frontend/@opentelemetry/core": ["@opentelemetry/core@2.12.1", "", { "dependencies": { "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.0.0 <1.10.0" } }, "sha512-3hr6Pj0/G0oVgIGb97IVcw9BjZ6eudonKjrmQxw7JquyU/XmVbJelkmyoU0sT/OvHGkv+r1tcrwv8MbSX7aKHw=="],
-
     "@pf/frontend/typescript": ["typescript@7.1.2", "", { "optionalDependencies": { "@typescript/typescript-aix-ppc64": "7.1.2", "@typescript/typescript-android-arm64": "7.1.2", "@typescript/typescript-darwin-arm64": "7.1.2", "@typescript/typescript-darwin-x64": "7.1.2", "@typescript/typescript-freebsd-arm64": "7.1.2", "@typescript/typescript-freebsd-x64": "7.1.2", "@typescript/typescript-linux-arm": "7.1.2", "@typescript/typescript-linux-arm64": "7.1.2", "@typescript/typescript-linux-loong64": "7.1.2", "@typescript/typescript-linux-mips64el": "7.1.2", "@typescript/typescript-linux-ppc64": "7.1.2", "@typescript/typescript-linux-riscv64": "7.1.2", "@typescript/typescript-linux-s390x": "7.1.2", "@typescript/typescript-linux-x64": "7.1.2", "@typescript/typescript-netbsd-arm64": "7.1.2", "@typescript/typescript-netbsd-x64": "7.1.2", "@typescript/typescript-openbsd-arm64": "7.1.2", "@typescript/typescript-openbsd-x64": "7.1.2", "@typescript/typescript-sunos-x64": "7.1.2", "@typescript/typescript-win32-arm64": "7.1.2", "@typescript/typescript-win32-x64": "7.1.2" }, "bin": { "tsc": "bin/tsc" } }, "sha512-cdQgy9zeZD9/O33DgeCRmRCC2Krndfwy28I/iE3smiIe94nXIxVHOHTWDa/uVFOXVjsUlc6IWAgtn7cGAVIEog=="],
-
-    "@pf/graphql-api/@opentelemetry/resources": ["@opentelemetry/resources@2.12.0", "", { "dependencies": { "@opentelemetry/core": "2.12.0", "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.3.0 <1.10.0" } }, "sha512-+rSRoOdln6NhXTVcBdHSlZxJDNzwxadeweK2ltZO3tVtfp6aklABc06xclDk6ovRR+EiGgIcSbh/6NgjFhnb3A=="],
 
     "@processfocus/cli/typescript": ["typescript@7.1.2", "", { "optionalDependencies": { "@typescript/typescript-aix-ppc64": "7.1.2", "@typescript/typescript-android-arm64": "7.1.2", "@typescript/typescript-darwin-arm64": "7.1.2", "@typescript/typescript-darwin-x64": "7.1.2", "@typescript/typescript-freebsd-arm64": "7.1.2", "@typescript/typescript-freebsd-x64": "7.1.2", "@typescript/typescript-linux-arm": "7.1.2", "@typescript/typescript-linux-arm64": "7.1.2", "@typescript/typescript-linux-loong64": "7.1.2", "@typescript/typescript-linux-mips64el": "7.1.2", "@typescript/typescript-linux-ppc64": "7.1.2", "@typescript/typescript-linux-riscv64": "7.1.2", "@typescript/typescript-linux-s390x": "7.1.2", "@typescript/typescript-linux-x64": "7.1.2", "@typescript/typescript-netbsd-arm64": "7.1.2", "@typescript/typescript-netbsd-x64": "7.1.2", "@typescript/typescript-openbsd-arm64": "7.1.2", "@typescript/typescript-openbsd-x64": "7.1.2", "@typescript/typescript-sunos-x64": "7.1.2", "@typescript/typescript-win32-arm64": "7.1.2", "@typescript/typescript-win32-x64": "7.1.2" }, "bin": { "tsc": "bin/tsc" } }, "sha512-cdQgy9zeZD9/O33DgeCRmRCC2Krndfwy28I/iE3smiIe94nXIxVHOHTWDa/uVFOXVjsUlc6IWAgtn7cGAVIEog=="],
 
     "@processfocus/pforg/typescript": ["typescript@7.1.2", "", { "optionalDependencies": { "@typescript/typescript-aix-ppc64": "7.1.2", "@typescript/typescript-android-arm64": "7.1.2", "@typescript/typescript-darwin-arm64": "7.1.2", "@typescript/typescript-darwin-x64": "7.1.2", "@typescript/typescript-freebsd-arm64": "7.1.2", "@typescript/typescript-freebsd-x64": "7.1.2", "@typescript/typescript-linux-arm": "7.1.2", "@typescript/typescript-linux-arm64": "7.1.2", "@typescript/typescript-linux-loong64": "7.1.2", "@typescript/typescript-linux-mips64el": "7.1.2", "@typescript/typescript-linux-ppc64": "7.1.2", "@typescript/typescript-linux-riscv64": "7.1.2", "@typescript/typescript-linux-s390x": "7.1.2", "@typescript/typescript-linux-x64": "7.1.2", "@typescript/typescript-netbsd-arm64": "7.1.2", "@typescript/typescript-netbsd-x64": "7.1.2", "@typescript/typescript-openbsd-arm64": "7.1.2", "@typescript/typescript-openbsd-x64": "7.1.2", "@typescript/typescript-sunos-x64": "7.1.2", "@typescript/typescript-win32-arm64": "7.1.2", "@typescript/typescript-win32-x64": "7.1.2" }, "bin": { "tsc": "bin/tsc" } }, "sha512-cdQgy9zeZD9/O33DgeCRmRCC2Krndfwy28I/iE3smiIe94nXIxVHOHTWDa/uVFOXVjsUlc6IWAgtn7cGAVIEog=="],
-
-    "@processfocus/runtime-local/@opentelemetry/core": ["@opentelemetry/core@2.12.1", "", { "dependencies": { "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.0.0 <1.10.0" } }, "sha512-3hr6Pj0/G0oVgIGb97IVcw9BjZ6eudonKjrmQxw7JquyU/XmVbJelkmyoU0sT/OvHGkv+r1tcrwv8MbSX7aKHw=="],
 
     "@processfocus/runtime-local/typescript": ["typescript@7.1.2", "", { "optionalDependencies": { "@typescript/typescript-aix-ppc64": "7.1.2", "@typescript/typescript-android-arm64": "7.1.2", "@typescript/typescript-darwin-arm64": "7.1.2", "@typescript/typescript-darwin-x64": "7.1.2", "@typescript/typescript-freebsd-arm64": "7.1.2", "@typescript/typescript-freebsd-x64": "7.1.2", "@typescript/typescript-linux-arm": "7.1.2", "@typescript/typescript-linux-arm64": "7.1.2", "@typescript/typescript-linux-loong64": "7.1.2", "@typescript/typescript-linux-mips64el": "7.1.2", "@typescript/typescript-linux-ppc64": "7.1.2", "@typescript/typescript-linux-riscv64": "7.1.2", "@typescript/typescript-linux-s390x": "7.1.2", "@typescript/typescript-linux-x64": "7.1.2", "@typescript/typescript-netbsd-arm64": "7.1.2", "@typescript/typescript-netbsd-x64": "7.1.2", "@typescript/typescript-openbsd-arm64": "7.1.2", "@typescript/typescript-openbsd-x64": "7.1.2", "@typescript/typescript-sunos-x64": "7.1.2", "@typescript/typescript-win32-arm64": "7.1.2", "@typescript/typescript-win32-x64": "7.1.2" }, "bin": { "tsc": "bin/tsc" } }, "sha512-cdQgy9zeZD9/O33DgeCRmRCC2Krndfwy28I/iE3smiIe94nXIxVHOHTWDa/uVFOXVjsUlc6IWAgtn7cGAVIEog=="],
 
